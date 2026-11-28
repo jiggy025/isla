@@ -1,9 +1,9 @@
-<UserControl x:Class="Isla.Widgets.Launcher.LauncherExpandedView"
+﻿<UserControl x:Class="Isla.Widgets.Launcher.LauncherExpandedView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:launcher="clr-namespace:Isla.Widgets.Launcher"
              x:Name="Root"
-             Foreground="White">
+             Foreground="{DynamicResource IslaForeground}">
     <UserControl.Resources>
         <!-- Shared look for every tile: transparent, rounded hover highlight. -->
         <ControlTemplate x:Key="TileTemplate" TargetType="Button">
@@ -12,7 +12,7 @@
             </Border>
             <ControlTemplate.Triggers>
                 <Trigger Property="IsMouseOver" Value="True">
-                    <Setter TargetName="Bg" Property="Background" Value="#22FFFFFF" />
+                    <Setter TargetName="Bg" Property="Background" Value="{DynamicResource IslaSubtle}" />
                 </Trigger>
                 <Trigger Property="IsEnabled" Value="False">
                     <Setter TargetName="Bg" Property="Opacity" Value="0.35" />
@@ -60,7 +60,7 @@
                                     <Image Source="{Binding Icon}" />
                                     <!-- Globe glyph for links / items without an icon. -->
                                     <TextBlock Text="&#xE774;" FontFamily="Segoe MDL2 Assets" FontSize="24"
-                                               Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                               Foreground="{DynamicResource IslaForeground}" HorizontalAlignment="Center" VerticalAlignment="Center">
                                         <TextBlock.Style>
                                             <Style TargetType="TextBlock">
                                                 <Setter Property="Visibility" Value="Collapsed" />
@@ -73,7 +73,7 @@
                                         </TextBlock.Style>
                                     </TextBlock>
                                 </Grid>
-                                <TextBlock Text="{Binding Name}" FontSize="11" Foreground="White"
+                                <TextBlock Text="{Binding Name}" FontSize="11" Foreground="{DynamicResource IslaForeground}"
                                            TextTrimming="CharacterEllipsis" MaxWidth="70"
                                            HorizontalAlignment="Center" Margin="0,4,0,0" />
                             </StackPanel>
@@ -86,16 +86,16 @@
                                 Width="76" Height="70" Margin="2" Cursor="Hand">
                             <Button.ContextMenu>
                                 <ContextMenu>
-                                    <MenuItem Header="Add app or file…" Click="OnAddFileClick" />
-                                    <MenuItem Header="Add folder…" Click="OnAddFolderClick" />
+                                    <MenuItem Header="Add app or fileâ€¦" Click="OnAddFileClick" />
+                                    <MenuItem Header="Add folderâ€¦" Click="OnAddFolderClick" />
                                 </ContextMenu>
                             </Button.ContextMenu>
                             <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-                                <Border Width="32" Height="32" CornerRadius="8" BorderBrush="#66FFFFFF" BorderThickness="1">
-                                    <TextBlock Text="&#xE710;" FontFamily="Segoe MDL2 Assets" FontSize="14" Foreground="White"
+                                <Border Width="32" Height="32" CornerRadius="8" BorderBrush="{DynamicResource IslaTrack}" BorderThickness="1">
+                                    <TextBlock Text="&#xE710;" FontFamily="Segoe MDL2 Assets" FontSize="14" Foreground="{DynamicResource IslaForeground}"
                                                HorizontalAlignment="Center" VerticalAlignment="Center" />
                                 </Border>
-                                <TextBlock Text="Add" FontSize="11" Foreground="White" Opacity="0.7"
+                                <TextBlock Text="Add" FontSize="11" Foreground="{DynamicResource IslaForeground}" Opacity="0.7"
                                            HorizontalAlignment="Center" Margin="0,4,0,0" />
                             </StackPanel>
                         </Button>

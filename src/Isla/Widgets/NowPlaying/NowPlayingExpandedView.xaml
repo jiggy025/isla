@@ -1,7 +1,7 @@
 ﻿<UserControl x:Class="Isla.Widgets.NowPlaying.NowPlayingExpandedView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             Foreground="White">
+             Foreground="{DynamicResource IslaForeground}">
 
     <Grid>
         <!-- Nothing playing: one quiet line, no controls. -->
@@ -26,7 +26,7 @@
             </Grid.ColumnDefinitions>
 
             <!-- Album art (music-note glyph shows through when there's none). -->
-            <Border Width="108" Height="108" CornerRadius="14" Background="#22FFFFFF" VerticalAlignment="Center">
+            <Border Width="108" Height="108" CornerRadius="14" Background="{DynamicResource IslaSubtle}" VerticalAlignment="Center">
                 <Border.Clip>
                     <RectangleGeometry Rect="0,0,108,108" RadiusX="14" RadiusY="14" />
                 </Border.Clip>

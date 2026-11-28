@@ -1,10 +1,10 @@
-<UserControl x:Class="Isla.Widgets.NowPlaying.NowPlayingPeekView"
+﻿<UserControl x:Class="Isla.Widgets.NowPlaying.NowPlayingPeekView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             Foreground="White">
+             Foreground="{DynamicResource IslaForeground}">
     <!-- The brief "new song" peek: art, title over artist, app name on the right. -->
     <DockPanel VerticalAlignment="Center">
-        <Border DockPanel.Dock="Left" Width="44" Height="44" CornerRadius="10" Background="#33FFFFFF" Margin="0,0,12,0">
+        <Border DockPanel.Dock="Left" Width="44" Height="44" CornerRadius="10" Background="{DynamicResource IslaSubtle}" Margin="0,0,12,0">
             <Border.Clip>
                 <RectangleGeometry Rect="0,0,44,44" RadiusX="10" RadiusY="10" />
             </Border.Clip>

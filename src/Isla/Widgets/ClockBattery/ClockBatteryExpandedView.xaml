@@ -1,7 +1,7 @@
-<UserControl x:Class="Isla.Widgets.ClockBattery.ClockBatteryExpandedView"
+﻿<UserControl x:Class="Isla.Widgets.ClockBattery.ClockBatteryExpandedView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             Foreground="White">
+             Foreground="{DynamicResource IslaForeground}">
     <UserControl.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVis" />
     </UserControl.Resources>
@@ -22,9 +22,9 @@
                         Visibility="{Binding ShowBattery, Converter={StaticResource BoolToVis}}">
                 <TextBlock Text="&#xE83F;" FontFamily="Segoe MDL2 Assets" FontSize="14" VerticalAlignment="Center" />
                 <TextBlock Text="{Binding BatteryText}" FontSize="13" Margin="6,0,0,0" />
-                <TextBlock Text=" · Charging" FontSize="13" Opacity="0.7"
+                <TextBlock Text=" Â· Charging" FontSize="13" Opacity="0.7"
                            Visibility="{Binding IsCharging, Converter={StaticResource BoolToVis}}" />
-                <TextBlock Text="{Binding RemainingText, StringFormat=' · {0}'}" FontSize="13" Opacity="0.7">
+                <TextBlock Text="{Binding RemainingText, StringFormat=' Â· {0}'}" FontSize="13" Opacity="0.7">
                     <TextBlock.Style>
                         <Style TargetType="TextBlock">
                             <Style.Triggers>

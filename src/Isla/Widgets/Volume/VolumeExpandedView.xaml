@@ -1,7 +1,7 @@
-<UserControl x:Class="Isla.Widgets.Volume.VolumeExpandedView"
+﻿<UserControl x:Class="Isla.Widgets.Volume.VolumeExpandedView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             Foreground="White">
+             Foreground="{DynamicResource IslaForeground}">
     <UserControl.Resources>
         <!-- Mute toggle: speaker glyph, crossed-out speaker when muted. -->
         <Style x:Key="MuteToggle" TargetType="ToggleButton" BasedOn="{StaticResource IslaIconButton}">

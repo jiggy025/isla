@@ -1,7 +1,7 @@
-<UserControl x:Class="Isla.Widgets.Timer.TimerExpandedView"
+﻿<UserControl x:Class="Isla.Widgets.Timer.TimerExpandedView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             Foreground="White">
+             Foreground="{DynamicResource IslaForeground}">
     <Grid>
         <Grid.ColumnDefinitions>
             <ColumnDefinition Width="*" />
@@ -19,7 +19,7 @@
             <TextBlock Text="{Binding RemainingText}" FontSize="34" FontWeight="SemiBold" />
             <TextBlock Text="{Binding PhaseText}" FontSize="12" Opacity="0.7" />
             <ProgressBar Value="{Binding Progress, Mode=OneWay}" Maximum="1" Height="3" Margin="0,6,12,0"
-                         Background="#33FFFFFF" Foreground="White" BorderThickness="0" />
+                         Background="{DynamicResource IslaSubtle}" Foreground="{DynamicResource IslaForeground}" BorderThickness="0" />
         </StackPanel>
 
         <!-- Right: controls, countdown presets, noise -->
@@ -65,7 +65,7 @@
                            VerticalAlignment="Center" Margin="0,0,6,0" ToolTip="Background noise" />
                 <RadioButton Style="{StaticResource IslaChip}" Content="Off" GroupName="Noise"
                              IsChecked="{Binding Noise, Converter={StaticResource EnumEquals}, ConverterParameter=Off}" />
-                <RadioButton Style="{StaticResource IslaChip}" Content="White" GroupName="Noise"
+                <RadioButton Style="{StaticResource IslaChip}" Content="{DynamicResource IslaForeground}" GroupName="Noise"
                              IsChecked="{Binding Noise, Converter={StaticResource EnumEquals}, ConverterParameter=White}" />
                 <RadioButton Style="{StaticResource IslaChip}" Content="Pink" GroupName="Noise"
                              IsChecked="{Binding Noise, Converter={StaticResource EnumEquals}, ConverterParameter=Pink}" />
