@@ -29,7 +29,7 @@
             <Border.ContextMenu>
                 <ContextMenu>
                     <MenuItem Header="Hide for now" Command="{Binding HideForNowCommand}" />
-                    <MenuItem Header="Open settings file (restart to apply)" Click="OnOpenSettingsClick" />
+                    <MenuItem Header="Settings…" Click="OnOpenSettingsClick" />
                     <Separator />
                     <MenuItem Header="Quit Isla" Click="OnQuitClick" />
                 </ContextMenu>

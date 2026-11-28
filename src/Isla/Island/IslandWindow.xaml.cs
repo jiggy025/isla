@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 using System.Windows.Input;
 using System.Windows.Interop;
 using Isla.Interop;
@@ -164,7 +164,8 @@ public partial class IslandWindow : Window
     /// <summary>The native window handle, once it exists.</summary>
     public IntPtr Handle => hwnd;
 
-    public event EventHandler? OpenSettingsRequested;
+    /// <summary>The user chose Settings… in the right-click menu.</summary>
+    public event EventHandler? SettingsRequested;
     public event EventHandler? QuitRequested;
 
     /// <summary>Raised when the window's position may be stale (e.g. display scaling changed).</summary>
@@ -308,7 +309,7 @@ public partial class IslandWindow : Window
         }
     }
 
-    private void OnOpenSettingsClick(object sender, RoutedEventArgs e) => OpenSettingsRequested?.Invoke(this, EventArgs.Empty);
+    private void OnOpenSettingsClick(object sender, RoutedEventArgs e) => SettingsRequested?.Invoke(this, EventArgs.Empty);
 
     private void OnQuitClick(object sender, RoutedEventArgs e) => QuitRequested?.Invoke(this, EventArgs.Empty);
 }

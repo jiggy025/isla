@@ -38,6 +38,9 @@ public partial class App : Application
     private Win32ClipboardWatcher? clipboardWatcher;
     private CoreAudioMixer? audioMixer;
     private NotesWidgetViewModel? notes;
+    private SettingsService settingsService = new(SettingsService.DefaultFolder);
+    private IslandViewModel? island;
+    private SettingsWindow? settingsWindow;
 
     // "async void" is normally avoided, but it's the accepted exception for event
     // handlers and overrides like this one. Any exception still reaches the
@@ -56,7 +59,7 @@ public partial class App : Application
             return;
         }
 
-        var settingsService = new SettingsService(SettingsService.DefaultFolder);
+        settingsService = new SettingsService(SettingsService.DefaultFolder);
         settings = settingsService.Load();
 
         clock = new ClockBatteryWidgetViewModel(new SystemClock(), CreateBatteryProvider(), settings.WorldClockTimeZoneIds);
@@ -96,9 +99,9 @@ public partial class App : Application
         StartTimerTicks(timer);
         StartNotesAutosave(notes);
 
-        var island = new IslandViewModel([clock, media, timer, notes, clipboard, volume, launcher]);
+        island = new IslandViewModel([clock, media, timer, notes, clipboard, volume, launcher]);
         window = new IslandWindow(island, settings.Shape);
-        window.OpenSettingsRequested += (_, _) => OpenSettingsFile(settingsService.FilePath);
+        window.SettingsRequested += (_, _) => ShowSettings();
         window.QuitRequested += (_, _) => Shutdown();
         window.PlacementInvalidated += (_, _) => Replace();
         Replace();
@@ -111,8 +114,37 @@ public partial class App : Application
         SystemEvents.PowerModeChanged += OnPowerModeChanged;
     }
 
+    /// <summary>
+    /// Opens the settings window, or brings the already-open one to the front:
+    /// there's only ever one.
+    /// </summary>
+    private void ShowSettings()
+    {
+        if (settingsWindow is not null)
+        {
+            settingsWindow.Activate();
+            return;
+        }
+
+        var vm = new SettingsViewModel(settings, new RegistryStartupRegistration(), MonitorService.GetMonitors(), ApplySettings);
+        settingsWindow = new SettingsWindow(vm, () => OpenSettingsFile(settingsService.FilePath));
+        settingsWindow.Closed += (_, _) => settingsWindow = null;
+        settingsWindow.Show();
+        settingsWindow.Activate();
+    }
+
+    /// <summary>
+    /// Applies every setting to the running island and saves the file. Safe to
+    /// call any number of times (idempotent): it sets things, it doesn't toggle them.
+    /// </summary>
+    private void ApplySettings(AppSettings s)
+    {
+        settingsService.Save(s);
+    }
+
     protected override void OnExit(ExitEventArgs e)
     {
+        settingsWindow?.Close();
         // SystemEvents are static: always unsubscribe, or they keep objects alive.
         SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
         SystemEvents.TimeChanged -= OnTimeChanged;

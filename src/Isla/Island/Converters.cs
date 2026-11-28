@@ -38,6 +38,26 @@ public sealed class TimeAgoConverter : IValueConverter
         throw new NotSupportedException();
 }
 
+/// <summary>Null or empty → Collapsed, otherwise Visible (for optional error lines).</summary>
+public sealed class NullToCollapsedConverter : IValueConverter
+{
+    public object Convert(object value, Type targetType, object parameter, CultureInfo culture) =>
+        value is null || value is string { Length: 0 } ? Visibility.Collapsed : Visibility.Visible;
+
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) =>
+        throw new NotSupportedException();
+}
+
+/// <summary>0 → "Off", n → "n s".</summary>
+public sealed class SecondsOrOffConverter : IValueConverter
+{
+    public object Convert(object value, Type targetType, object parameter, CultureInfo culture) =>
+        value is int s && s > 0 ? $"{s} s" : "Off";
+
+    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) =>
+        throw new NotSupportedException();
+}
+
 /// <summary>True → Collapsed, false → Visible (the opposite of BooleanToVisibilityConverter).</summary>
 public sealed class InverseBoolToVisibilityConverter : IValueConverter
 {
