@@ -38,6 +38,12 @@ public class FullScreenRulesTests
     public void Self_maximized_window_overhanging_edges_is_not_full_screen() =>
         Assert.False(FullScreenRules.IsFullScreen(new(-8, 0, 1936, 1088), Mon, "Chrome_WidgetWin_1", false, false, AcceptsNotifications));
 
+    // Review fix: Windows' "busy" state is system-wide. A video full-screen on the
+    // OTHER monitor must not hide the island on this one.
+    [Fact]
+    public void Busy_state_from_a_window_on_the_other_monitor_does_not_count() =>
+        Assert.False(FullScreenRules.IsFullScreen(new(1920, 0, 1920, 1080), Mon, "Chrome_WidgetWin_1", false, false, Busy));
+
     [Fact]
     public void D3D_full_screen_state_counts_even_if_rect_differs() =>
         Assert.True(FullScreenRules.IsFullScreen(new(0, 0, 800, 600), Mon, "UnityWndClass", false, false, D3DFullScreen));

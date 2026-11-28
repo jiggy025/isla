@@ -25,10 +25,12 @@ public static class FullScreenRules
             return false;
         }
 
-        // Windows itself says a game/presentation is running full-screen.
+        // Windows itself says a game/presentation is running full-screen. That
+        // state is system-wide, so only trust it when the foreground window is
+        // actually on the island's monitor.
         if (notificationState is QUNS_BUSY or QUNS_RUNNING_D3D_FULL_SCREEN or QUNS_PRESENTATION_MODE)
         {
-            return true;
+            return Overlaps(foregroundPx, monitorPx);
         }
 
         // Real full-screen (F11 video, borderless game) is never in the
@@ -43,4 +45,8 @@ public static class FullScreenRules
         // self-maximized apps do with an auto-hide taskbar) don't count.
         return foregroundPx.Equals(monitorPx);
     }
+
+    private static bool Overlaps(Int32Rect a, Int32Rect b) =>
+        a.X < b.X + b.Width && b.X < a.X + a.Width
+        && a.Y < b.Y + b.Height && b.Y < a.Y + a.Height;
 }
