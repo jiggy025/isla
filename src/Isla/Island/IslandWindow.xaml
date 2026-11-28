@@ -80,5 +80,14 @@
                 </DockPanel>
             </Grid>
         </Border>
+
+        <!-- While hidden: an almost-invisible strip around the bump. The 1/255
+             alpha is enough for Windows to send it mouse input (fully transparent
+             pixels let clicks through), so it can be hovered, clicked or pulled
+             down even though the bump itself is only 6 px tall. -->
+        <Border x:Name="HiddenHitArea" Width="160" Height="12"
+                HorizontalAlignment="Center" VerticalAlignment="Top"
+                Background="#01000000" Cursor="Hand" Visibility="Collapsed"
+                ToolTip="Click or pull down to show Isla" />
     </Grid>
 </Window>

@@ -38,7 +38,15 @@ public partial class IslandWindow : Window
             }
         };
         KeyDown += OnKeyDown;
-        Pill.MouseLeftButtonUp += OnPillClick;
+        // The pill and the (invisible) hidden-bump strip share the same gesture handlers.
+        foreach (UIElement target in new UIElement[] { Pill, HiddenHitArea })
+        {
+            target.MouseLeftButtonDown += OnPressed;
+            target.MouseMove += OnDragMoved;
+            target.MouseLeftButtonUp += OnReleased;
+        }
+        HiddenHitArea.MouseEnter += OnHiddenAreaEnter;
+        hideAgainTimer.Tick += OnHideAgainTick;
         Pill.PreviewMouseWheel += OnPillWheel;
 
         Pill.DragEnter += OnPillDragOver;
@@ -218,6 +226,7 @@ public partial class IslandWindow : Window
     {
         CollapsedContent.Visibility = state == IslandState.Collapsed ? Visibility.Visible : Visibility.Collapsed;
         PeekContent.Visibility = state == IslandState.Peek ? Visibility.Visible : Visibility.Collapsed;
+        HiddenHitArea.Visibility = state == IslandState.Hidden ? Visibility.Visible : Visibility.Collapsed;
         ExpandedContent.Visibility = state == IslandState.Expanded ? Visibility.Visible : Visibility.Collapsed;
 
         UIElement content = state switch
@@ -251,7 +260,63 @@ public partial class IslandWindow : Window
         }
     }
 
-    private void OnPillClick(object sender, MouseButtonEventArgs e)
+    // ---- Click and drag gestures (spec 5.1 "getting out of the way") ----
+
+    private Point? dragStart; // set while the mouse button is down on the pill/bump
+
+    private void OnPressed(object sender, MouseButtonEventArgs e)
+    {
+        if (vm.State == IslandState.Expanded)
+        {
+            return; // let the buttons and sliders inside work normally
+        }
+        dragStart = e.GetPosition(this);
+        ((UIElement)sender).CaptureMouse(); // keep getting moves even outside the pill
+        e.Handled = true;
+    }
+
+    private void OnDragMoved(object sender, MouseEventArgs e)
+    {
+        if (dragStart is not { } start)
+        {
+            return;
+        }
+        var delta = e.GetPosition(this) - start;
+        switch (IslandGestures.Classify(vm.State, delta.X, delta.Y, released: false))
+        {
+            case GestureResult.HideUp:
+                EndDrag(sender);
+                vm.HideForNowCommand.Execute(null);
+                break;
+            case GestureResult.RevealDown:
+                EndDrag(sender);
+                RestoreFromHidden();
+                break;
+        }
+    }
+
+    private void OnReleased(object sender, MouseButtonEventArgs e)
+    {
+        if (dragStart is not { } start)
+        {
+            return;
+        }
+        var delta = e.GetPosition(this) - start;
+        EndDrag(sender);
+        if (IslandGestures.Classify(vm.State, delta.X, delta.Y, released: true) == GestureResult.Click)
+        {
+            OnPillClick();
+        }
+        e.Handled = true;
+    }
+
+    private void EndDrag(object sender)
+    {
+        dragStart = null;
+        ((UIElement)sender).ReleaseMouseCapture();
+    }
+
+    private void OnPillClick()
     {
         switch (vm.State)
         {
@@ -262,12 +327,66 @@ public partial class IslandWindow : Window
                 WindowStyles.SetNoActivate(hwnd, false);
                 vm.ExpandCommand.Execute(null);
                 Activate();
-                e.Handled = true;
                 break;
             case IslandState.Hidden:
-                vm.RestoreCommand.Execute(null);
-                e.Handled = true;
+                RestoreFromHidden();
                 break;
+        }
+    }
+
+    // ---- Hover to show / hide again ----
+
+    private bool hoverToShow;
+    private int hideAgainSeconds;
+    private DateTime restoredAt;
+    private readonly System.Windows.Threading.DispatcherTimer hideAgainTimer = new() { Interval = TimeSpan.FromSeconds(1) };
+
+    /// <summary>Applies the behaviour settings (called by App when settings change).</summary>
+    public void ApplyBehaviour(bool hoverToShowEnabled, int hideAgainAfterSeconds)
+    {
+        hoverToShow = hoverToShowEnabled;
+        hideAgainSeconds = hideAgainAfterSeconds;
+        if (hideAgainSeconds == 0)
+        {
+            hideAgainTimer.Stop();
+        }
+    }
+
+    private void OnHiddenAreaEnter(object sender, MouseEventArgs e)
+    {
+        if (hoverToShow && vm.State == IslandState.Hidden && dragStart is null)
+        {
+            RestoreFromHidden();
+        }
+    }
+
+    /// <summary>Brings the island back and, if set, starts the "hide again" countdown.</summary>
+    private void RestoreFromHidden()
+    {
+        vm.RestoreCommand.Execute(null);
+        if (hideAgainSeconds > 0)
+        {
+            restoredAt = DateTime.Now;
+            hideAgainTimer.Start(); // only runs while a countdown is pending
+        }
+    }
+
+    private void OnHideAgainTick(object? sender, EventArgs e)
+    {
+        if (vm.State == IslandState.Hidden || hideAgainSeconds == 0)
+        {
+            hideAgainTimer.Stop(); // already hidden some other way
+            return;
+        }
+        if (Pill.IsMouseOver || vm.State != IslandState.Collapsed)
+        {
+            restoredAt = DateTime.Now; // still in use: count from when you leave
+            return;
+        }
+        if (HoverPolicy.ShouldHideAgain(vm.State, Pill.IsMouseOver, DateTime.Now - restoredAt, hideAgainSeconds))
+        {
+            hideAgainTimer.Stop();
+            vm.HideForNowCommand.Execute(null);
         }
     }
 
