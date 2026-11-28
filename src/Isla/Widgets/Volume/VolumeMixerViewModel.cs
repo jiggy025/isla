@@ -72,16 +72,12 @@ public sealed class VolumeMixerViewModel : ObservableObject, IWidget, IPeekSourc
     private readonly Func<string, ImageSource?> iconFor;
     private bool syncing;
 
-    // What Isla itself last sent. When Windows echoes exactly this back, the
-    // change was ours (a slider), so no peek.
-    private (float Volume, bool Muted)? lastPushed;
-
     public VolumeMixerViewModel(IAudioMixer mixer, Func<string, ImageSource?>? iconFor = null)
     {
         this.mixer = mixer;
         this.iconFor = iconFor ?? (_ => null);
         SyncMaster();
-        mixer.MasterChanged += (_, _) => OnMasterChanged();
+        mixer.MasterChanged += (_, e) => OnMasterChanged(e);
         mixer.AppsChanged += (_, _) => RefreshApps();
     }
 
@@ -106,7 +102,7 @@ public sealed class VolumeMixerViewModel : ObservableObject, IWidget, IPeekSourc
                 OnPropertyChanged(nameof(MasterText));
                 if (!syncing)
                 {
-                    Push(() => mixer.SetMasterVolume((float)(masterVolume / 100)));
+                    mixer.SetMasterVolume((float)(masterVolume / 100));
                 }
             }
         }
@@ -123,7 +119,7 @@ public sealed class VolumeMixerViewModel : ObservableObject, IWidget, IPeekSourc
                 OnPropertyChanged(nameof(MasterText));
                 if (!syncing)
                 {
-                    Push(() => mixer.SetMasterMuted(value));
+                    mixer.SetMasterMuted(value);
                 }
             }
         }
@@ -156,21 +152,18 @@ public sealed class VolumeMixerViewModel : ObservableObject, IWidget, IPeekSourc
         }
     }
 
-    private void Push(Action send)
+    private void OnMasterChanged(MasterChangedEventArgs e)
     {
-        lastPushed = ((float)(masterVolume / 100), masterMuted);
-        send();
-    }
+        if (e.FromIsla)
+        {
+            // Our own slider's echo. The slider already shows the right value,
+            // and a late echo would drag it back to an older position mid-drag.
+            return;
+        }
 
-    private void OnMasterChanged()
-    {
-        var now = (mixer.MasterVolume, mixer.MasterMuted);
-        var fromIsla = lastPushed is { } p && Math.Abs(p.Volume - now.MasterVolume) < 0.005f && p.Muted == now.MasterMuted;
-        lastPushed = null;
-
-        var changed = Math.Abs(masterVolume - now.MasterVolume * 100) > 0.4 || masterMuted != now.MasterMuted;
+        var changed = Math.Abs(masterVolume - mixer.MasterVolume * 100) > 0.4 || masterMuted != mixer.MasterMuted;
         SyncMaster();
-        if (!fromIsla && changed)
+        if (changed)
         {
             PeekRequested?.Invoke(this, EventArgs.Empty);
         }

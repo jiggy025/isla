@@ -248,6 +248,13 @@ public sealed class FocusTimerViewModel : ObservableObject, IWidget, IPeekSource
 
     private void UpdateTexts()
     {
+        if (IsRunning && endsAt - clock.Now > phaseLength)
+        {
+            // The PC clock was set backwards: re-anchor so we never show more
+            // time left than the phase has (and the bar never goes negative).
+            endsAt = clock.Now + phaseLength;
+        }
+
         var remaining = IsRunning ? Max(endsAt - clock.Now, TimeSpan.Zero) : remainingWhenPaused;
         var time = TimeFormat.Format(RoundUpToSecond(remaining));
         RemainingText = time;

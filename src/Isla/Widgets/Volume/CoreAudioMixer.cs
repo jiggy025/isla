@@ -43,8 +43,17 @@ public sealed class CoreAudioMixer : IAudioMixer, IDisposable
         Bind();
     }
 
-    public event EventHandler? MasterChanged;
+    /// <summary>
+    /// Isla's "event context" id. Every volume change Isla makes carries it, and
+    /// Windows hands it back in the notification, so our own echoes are recognised.
+    /// </summary>
+    private static readonly Guid IslaContext = new("5f1c0a52-7b1e-4a7e-9d3c-1a5a1e1a0001");
+
+    public event EventHandler<MasterChangedEventArgs>? MasterChanged;
     public event EventHandler? AppsChanged;
+
+    /// <summary>The default output device changed (e.g. headphones plugged in).</summary>
+    public event EventHandler? DefaultDeviceChanged;
 
     public float MasterVolume => Guard(() => device?.AudioEndpointVolume.MasterVolumeLevelScalar ?? 0f, 0f);
 
@@ -97,6 +106,7 @@ public sealed class CoreAudioMixer : IAudioMixer, IDisposable
                 return;
             }
             device = enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
+            device.AudioEndpointVolume.NotificationGuid = IslaContext; // our changes carry this id
             device.AudioEndpointVolume.OnVolumeNotification += OnVolumeNotification;
             device.AudioSessionManager.OnSessionCreated += OnSessionCreated;
         });
@@ -118,15 +128,21 @@ public sealed class CoreAudioMixer : IAudioMixer, IDisposable
         });
     }
 
-    private void OnVolumeNotification(AudioVolumeNotificationData data) => Post(() => MasterChanged?.Invoke(this, EventArgs.Empty));
+    private void OnVolumeNotification(AudioVolumeNotificationData data)
+    {
+        var fromIsla = data.EventContext == IslaContext;
+        Post(() => MasterChanged?.Invoke(this, new MasterChangedEventArgs(fromIsla)));
+    }
 
     private void OnSessionCreated(object sender, IAudioSessionControl newSession) => Post(() => AppsChanged?.Invoke(this, EventArgs.Empty));
 
     private void OnDefaultDeviceChanged() => Post(() =>
     {
         Bind();
-        MasterChanged?.Invoke(this, EventArgs.Empty);
+        // Not from Isla: the island peeks with the new device's volume.
+        MasterChanged?.Invoke(this, new MasterChangedEventArgs(FromIsla: false));
         AppsChanged?.Invoke(this, EventArgs.Empty);
+        DefaultDeviceChanged?.Invoke(this, EventArgs.Empty);
     });
 
     private void WithSession(string id, Action<AudioSessionControl> action) => Guard(() =>

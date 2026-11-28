@@ -167,6 +167,20 @@ public class FocusTimerViewModelTests
         Assert.Equal("5:00", vm.RemainingText); // break counts from wake-up
     }
 
+    // Review fix: setting the PC clock back mid-session must not show 85:00 or a negative bar.
+    [Fact]
+    public void Clock_set_backwards_keeps_remaining_and_progress_in_range()
+    {
+        var vm = Make();
+        vm.StartCommand.Execute(null);
+
+        clock.Now -= TimeSpan.FromHours(1);
+        vm.Tick();
+
+        Assert.Equal("25:00", vm.RemainingText);
+        Assert.Equal(0, vm.Progress, 3);
+    }
+
     [Fact]
     public void Countdown_mode_runs_chosen_minutes_then_done()
     {

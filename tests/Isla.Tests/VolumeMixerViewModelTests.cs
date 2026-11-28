@@ -5,29 +5,33 @@ namespace Isla.Tests;
 public class VolumeMixerViewModelTests
 {
     // Pretends to be Windows' audio. Like the real one, setting the master volume
-    // echoes a MasterChanged event back.
+    // echoes a MasterChanged event back, tagged as coming from Isla. With
+    // DelayEchoes the echoes queue up and arrive later, as they do in reality.
     private sealed class FakeMixer : IAudioMixer
     {
+        private readonly Queue<(float Volume, bool Muted)> pendingEchoes = new();
+
         public float MasterVolume { get; set; } = 0.45f;
         public bool MasterMuted { get; set; }
         public List<AppAudio> Apps { get; set; } = [];
         public List<string> Calls { get; } = [];
+        public bool DelayEchoes { get; set; }
 
-        public event EventHandler? MasterChanged;
+        public event EventHandler<MasterChangedEventArgs>? MasterChanged;
         public event EventHandler? AppsChanged;
 
         public void SetMasterVolume(float v)
         {
             Calls.Add($"master:{v:0.00}");
             MasterVolume = v;
-            MasterChanged?.Invoke(this, EventArgs.Empty);
+            Echo();
         }
 
         public void SetMasterMuted(bool m)
         {
             Calls.Add($"mute:{m}");
             MasterMuted = m;
-            MasterChanged?.Invoke(this, EventArgs.Empty);
+            Echo();
         }
 
         public IReadOnlyList<AppAudio> GetApps() => Apps;
@@ -39,10 +43,34 @@ public class VolumeMixerViewModelTests
         {
             MasterVolume = v;
             MasterMuted = muted;
-            MasterChanged?.Invoke(this, EventArgs.Empty);
+            MasterChanged?.Invoke(this, new MasterChangedEventArgs(FromIsla: false));
+        }
+
+        /// <summary>Delivers queued echoes, each reporting the value Windows had at that moment.</summary>
+        public void DeliverEchoes()
+        {
+            var latest = (MasterVolume, MasterMuted);
+            while (pendingEchoes.TryDequeue(out var echo))
+            {
+                (MasterVolume, MasterMuted) = echo;
+                MasterChanged?.Invoke(this, new MasterChangedEventArgs(FromIsla: true));
+            }
+            (MasterVolume, MasterMuted) = latest;
         }
 
         public void RaiseAppsChanged() => AppsChanged?.Invoke(this, EventArgs.Empty);
+
+        private void Echo()
+        {
+            if (DelayEchoes)
+            {
+                pendingEchoes.Enqueue((MasterVolume, MasterMuted));
+            }
+            else
+            {
+                MasterChanged?.Invoke(this, new MasterChangedEventArgs(FromIsla: true));
+            }
+        }
     }
 
     private readonly FakeMixer mixer = new();
@@ -88,6 +116,23 @@ public class VolumeMixerViewModelTests
 
         Assert.Equal(0, peeks);
         Assert.Equal(["master:0.30", "mute:True"], mixer.Calls);
+    }
+
+    // Review fix: while dragging, Windows' echo of an EARLIER slider value arrives
+    // late. It must not snap the slider back or peek.
+    [Fact]
+    public void Late_echoes_while_dragging_do_not_snap_back_or_peek()
+    {
+        mixer.DelayEchoes = true;
+        var vm = Make();
+
+        vm.MasterVolume = 30;
+        vm.MasterVolume = 35;
+        vm.MasterVolume = 40;
+        mixer.DeliverEchoes();
+
+        Assert.Equal(40, vm.MasterVolume, 3);
+        Assert.Equal(0, peeks);
     }
 
     [Fact]
