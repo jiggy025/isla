@@ -23,6 +23,7 @@ public static class IslandLayout
         var (width, height) = state switch
         {
             IslandState.Expanded => (400d, 200d),
+            IslandState.Peek => (340d, 64d),
             IslandState.Hidden => (80d, 6d),
             _ => (200d, 36d),
         };

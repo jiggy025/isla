@@ -32,6 +32,94 @@ public class IslandViewModelTests
         }
     }
 
+    private sealed class FakePeekWidget() : ObservableObject, IWidget, IPeekSource
+    {
+        public event EventHandler? PeekRequested;
+        public string Id => "peeker";
+        public string Title => "Peeker";
+        public int Priority => 0;
+        public bool IsActive => false;
+        public void RaisePeek() => PeekRequested?.Invoke(this, EventArgs.Empty);
+    }
+
+    [Fact]
+    public void Peek_from_collapsed_shows_that_widget_then_EndPeek_collapses()
+    {
+        var vm = new IslandViewModel([W("clock"), W("media")]);
+        var media = vm.Widgets[1];
+
+        vm.Peek(media);
+        Assert.Equal(IslandState.Peek, vm.State);
+        Assert.Same(media, vm.PeekWidget);
+
+        vm.EndPeek();
+        Assert.Equal(IslandState.Collapsed, vm.State);
+    }
+
+    [Fact]
+    public void Peek_is_ignored_when_expanded_or_hidden()
+    {
+        var vm = new IslandViewModel([W("a"), W("b")]);
+
+        vm.ExpandCommand.Execute(null);
+        vm.Peek(vm.Widgets[1]);
+        Assert.Equal(IslandState.Expanded, vm.State);
+
+        vm.HideForNowCommand.Execute(null);
+        vm.Peek(vm.Widgets[1]);
+        Assert.Equal(IslandState.Hidden, vm.State);
+    }
+
+    [Fact]
+    public void Expand_during_peek_opens_on_the_peeked_widget()
+    {
+        var vm = new IslandViewModel([W("a"), W("b")]);
+        vm.Peek(vm.Widgets[1]);
+
+        vm.ExpandCommand.Execute(null);
+
+        Assert.Equal(IslandState.Expanded, vm.State);
+        Assert.Equal(1, vm.SelectedIndex);
+    }
+
+    [Fact]
+    public void EndPeek_after_user_expanded_does_nothing()
+    {
+        var vm = new IslandViewModel([W("a")]);
+        vm.Peek(vm.Widgets[0]);
+        vm.ExpandCommand.Execute(null);
+
+        vm.EndPeek();
+
+        Assert.Equal(IslandState.Expanded, vm.State);
+    }
+
+    [Fact]
+    public void Peek_while_peeking_swaps_widget_and_raises_StateChanged_again()
+    {
+        var vm = new IslandViewModel([W("a"), W("b")]);
+        var raised = 0;
+        vm.StateChanged += (_, s) => { if (s == IslandState.Peek) raised++; };
+
+        vm.Peek(vm.Widgets[0]);
+        vm.Peek(vm.Widgets[1]);
+
+        Assert.Same(vm.Widgets[1], vm.PeekWidget);
+        Assert.Equal(2, raised);
+    }
+
+    [Fact]
+    public void PeekRequested_from_a_widget_triggers_peek()
+    {
+        var src = new FakePeekWidget();
+        var vm = new IslandViewModel([W("a"), src]);
+
+        src.RaisePeek();
+
+        Assert.Same(src, vm.PeekWidget);
+        Assert.Equal(IslandState.Peek, vm.State);
+    }
+
     [Fact]
     public void BeginDrag_expands_and_selects_the_drop_widget()
     {

@@ -1,12 +1,13 @@
 namespace Isla.Island;
 
-/// <summary>
-/// The island's states. Spec's "Peek" (brief grow for events) arrives in Stage 2.
-/// </summary>
+/// <summary>The island's states.</summary>
 public enum IslandState
 {
     /// <summary>Small pill showing the top-priority widget.</summary>
     Collapsed,
+
+    /// <summary>Briefly grown on its own for an event (new song...), then back to Collapsed.</summary>
+    Peek,
 
     /// <summary>Opened by a click; one widget at a time with page dots.</summary>
     Expanded,

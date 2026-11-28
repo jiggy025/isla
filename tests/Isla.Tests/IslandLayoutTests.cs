@@ -33,6 +33,15 @@ public class IslandLayoutTests
     }
 
     [Fact]
+    public void Peek_is_340_by_64()
+    {
+        var p = IslandLayout.Compute(IslandShape.Notch, IslandState.Peek);
+
+        Assert.Equal((340d, 64d, 0d), (p.Width, p.Height, p.Top));
+        Assert.Equal(new CornerRadius(0, 0, 28, 28), p.Radius);
+    }
+
+    [Fact]
     public void Hidden_is_a_thin_bump()
     {
         var p = IslandLayout.Compute(IslandShape.Notch, IslandState.Hidden);
