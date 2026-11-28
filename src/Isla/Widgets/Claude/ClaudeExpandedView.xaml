@@ -1,0 +1,95 @@
+<UserControl x:Class="Isla.Widgets.Claude.ClaudeExpandedView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Name="Root"
+             Foreground="{DynamicResource IslaForeground}">
+    <Grid>
+        <TextBlock Text="No active Claude sessions" FontSize="12"
+                   Foreground="{DynamicResource IslaForeground}" Opacity="0.5"
+                   HorizontalAlignment="Center" VerticalAlignment="Center">
+            <TextBlock.Style>
+                <Style TargetType="TextBlock">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding Sessions.Count}" Value="0">
+                            <Setter Property="Visibility" Value="Visible" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </TextBlock.Style>
+        </TextBlock>
+
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <ItemsControl ItemsSource="{Binding Sessions}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Border CornerRadius="8" Padding="8,5" Margin="0,1">
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Setter Property="Background" Value="Transparent" />
+                                    <Style.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter Property="Background" Value="{DynamicResource IslaSubtle}" />
+                                        </Trigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                            <DockPanel>
+                                <!-- Status dot: amber (NeedsYou), green (Working), muted (Done). -->
+                                <Ellipse DockPanel.Dock="Left" Width="8" Height="8"
+                                         VerticalAlignment="Center" Margin="0,0,10,0">
+                                    <Ellipse.Style>
+                                        <Style TargetType="Ellipse">
+                                            <Setter Property="Fill" Value="{DynamicResource IslaForeground}" />
+                                            <Setter Property="Opacity" Value="0.35" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsNeedsYou}" Value="True">
+                                                    <Setter Property="Fill" Value="#FFF59E0B" />
+                                                    <Setter Property="Opacity" Value="1" />
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding IsWorking}" Value="True">
+                                                    <Setter Property="Fill" Value="#FF22C55E" />
+                                                    <Setter Property="Opacity" Value="1" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Ellipse.Style>
+                                </Ellipse>
+
+                                <!-- Relative time + dismiss -->
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="6,0,0,0">
+                                    <TextBlock Text="{Binding UpdatedAt, Converter={StaticResource TimeAgo}}"
+                                               FontSize="10" Foreground="{DynamicResource IslaForeground}" Opacity="0.45"
+                                               VerticalAlignment="Center" Margin="0,0,4,0" />
+                                    <Button Style="{StaticResource IslaIconButton}" Width="24" Height="24"
+                                            FontSize="10" Opacity="0.5" Content="&#xE711;" ToolTip="Dismiss"
+                                            Command="{Binding DataContext.DismissCommand, ElementName=Root}"
+                                            CommandParameter="{Binding}" />
+                                </StackPanel>
+
+                                <!-- Project + status label over detail -->
+                                <StackPanel VerticalAlignment="Center">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="{Binding ProjectName}" FontSize="12" FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource IslaForeground}"
+                                                   TextTrimming="CharacterEllipsis" />
+                                        <TextBlock Grid.Column="1" Text="{Binding StatusText}" FontSize="10"
+                                                   Foreground="{DynamicResource IslaForeground}" Opacity="0.55"
+                                                   Margin="8,0,0,0" VerticalAlignment="Center" />
+                                    </Grid>
+                                    <TextBlock Text="{Binding Detail}" FontSize="11"
+                                               Foreground="{DynamicResource IslaForeground}" Opacity="0.65"
+                                               TextTrimming="CharacterEllipsis" />
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </ScrollViewer>
+    </Grid>
+</UserControl>

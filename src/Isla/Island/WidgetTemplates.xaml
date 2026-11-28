@@ -6,7 +6,8 @@
                     xmlns:timer="clr-namespace:Isla.Widgets.Timer"
                     xmlns:notes="clr-namespace:Isla.Widgets.Notes"
                     xmlns:clip="clr-namespace:Isla.Widgets.Clipboard"
-                    xmlns:volume="clr-namespace:Isla.Widgets.Volume">
+                    xmlns:volume="clr-namespace:Isla.Widgets.Volume"
+                    xmlns:claude="clr-namespace:Isla.Widgets.Claude">
     <!-- Keys follow "{ViewModelTypeName}.{Collapsed|Expanded}" (see WidgetTemplateSelector). -->
 
     <DataTemplate x:Key="ClockBatteryWidgetViewModel.Collapsed">
@@ -88,6 +89,19 @@
 
     <DataTemplate x:Key="VolumeMixerViewModel.Expanded">
         <volume:VolumeExpandedView />
+    </DataTemplate>
+
+    <!-- ===== Claude Code ===== -->
+    <DataTemplate x:Key="ClaudeCodeWidgetViewModel.Collapsed">
+        <claude:ClaudeCollapsedView />
+    </DataTemplate>
+
+    <DataTemplate x:Key="ClaudeCodeWidgetViewModel.Peek">
+        <claude:ClaudePeekView />
+    </DataTemplate>
+
+    <DataTemplate x:Key="ClaudeCodeWidgetViewModel.Expanded">
+        <claude:ClaudeExpandedView />
     </DataTemplate>
 
     <!-- Used when a widget has no template for the requested mode. -->

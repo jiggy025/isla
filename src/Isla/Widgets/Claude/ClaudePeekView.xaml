@@ -1,0 +1,23 @@
+<UserControl x:Class="Isla.Widgets.Claude.ClaudePeekView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Foreground="{DynamicResource IslaForeground}">
+    <!-- Brief peek when a Claude Code session needs attention. -->
+    <DockPanel VerticalAlignment="Center"
+               DataContext="{Binding LatestPeek}"
+               Visibility="{Binding Converter={StaticResource NullToCollapsed}}">
+        <Ellipse DockPanel.Dock="Left" Width="10" Height="10" Fill="#FFF59E0B"
+                 VerticalAlignment="Center" Margin="4,0,12,0" />
+        <TextBlock DockPanel.Dock="Right" Text="Claude Code" FontSize="10"
+                   Foreground="{DynamicResource IslaForeground}" Opacity="0.5"
+                   VerticalAlignment="Center" Margin="8,0,0,0" />
+        <StackPanel VerticalAlignment="Center">
+            <TextBlock Text="{Binding ProjectName}" FontSize="14" FontWeight="SemiBold"
+                       Foreground="{DynamicResource IslaForeground}"
+                       TextTrimming="CharacterEllipsis" />
+            <TextBlock Text="{Binding Detail}" FontSize="12"
+                       Foreground="{DynamicResource IslaForeground}" Opacity="0.7"
+                       TextTrimming="CharacterEllipsis" />
+        </StackPanel>
+    </DockPanel>
+</UserControl>

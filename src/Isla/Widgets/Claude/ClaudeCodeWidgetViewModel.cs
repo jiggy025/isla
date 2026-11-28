@@ -1,0 +1,368 @@
+using System.Collections.ObjectModel;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Isla.Audio;
+using Isla.Settings;
+using Isla.Widgets.ClockBattery;
+
+namespace Isla.Widgets.Claude;
+
+/// <summary>
+/// Tracks live Claude Code sessions from <see cref="IClaudeEventSource"/>, claims
+/// the collapsed pill and requests a peek with chime whenever a session enters
+/// <see cref="ClaudeSessionStatus.NeedsYou"/>, and keeps sessions sorted by urgency.
+/// </summary>
+public sealed class ClaudeCodeWidgetViewModel : ObservableObject, IWidget, IPeekSource
+{
+    private static readonly TimeSpan DoneMaxAge = TimeSpan.FromMinutes(30);
+    private static readonly TimeSpan AnyMaxAge = TimeSpan.FromHours(2);
+
+    private readonly IClock clock;
+    private readonly ISoundPlayer sound;
+    private readonly Func<bool> alertSoundOn;
+    private long nextSequence;
+
+    public ClaudeCodeWidgetViewModel(
+        IClaudeEventSource source,
+        IClock clock,
+        ISoundPlayer sound,
+        Func<bool> alertSoundOn)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(clock);
+        ArgumentNullException.ThrowIfNull(sound);
+        ArgumentNullException.ThrowIfNull(alertSoundOn);
+
+        this.clock = clock;
+        this.sound = sound;
+        this.alertSoundOn = alertSoundOn;
+
+        DismissCommand = new RelayCommand<ClaudeSessionViewModel>(Dismiss);
+        source.EventReceived += (_, evt) => OnEventReceived(evt);
+    }
+
+    public string Id => WidgetIds.Claude;
+    public string Title => "Claude Code";
+    public int Priority => WidgetPriority.ClaudeNeedsYou;
+
+    public event EventHandler? PeekRequested;
+
+    public ObservableCollection<ClaudeSessionViewModel> Sessions { get; } = [];
+
+    public bool IsAlertingEnabled { get; set; } = true;
+
+    public IRelayCommand<ClaudeSessionViewModel> DismissCommand { get; }
+
+    private bool isActive;
+    public bool IsActive { get => isActive; private set => SetProperty(ref isActive, value); }
+
+    private string collapsedText = "";
+    public string CollapsedText { get => collapsedText; private set => SetProperty(ref collapsedText, value); }
+
+    private ClaudeSessionViewModel? latestPeek;
+    public ClaudeSessionViewModel? LatestPeek { get => latestPeek; private set => SetProperty(ref latestPeek, value); }
+
+    /// <summary>Removes Done sessions older than 30 min and any session older than 2 h.</summary>
+    public void PruneStale()
+    {
+        var now = clock.Now;
+        var removedAny = false;
+        for (var i = Sessions.Count - 1; i >= 0; i--)
+        {
+            var session = Sessions[i];
+            var age = now - session.UpdatedAt;
+            var expired = session.Status == ClaudeSessionStatus.Done
+                ? age > DoneMaxAge
+                : age > AnyMaxAge;
+            if (expired)
+            {
+                Sessions.RemoveAt(i);
+                removedAny = true;
+            }
+        }
+
+        if (removedAny)
+        {
+            RefreshDerivedState(newlyNeedingSession: null);
+        }
+    }
+
+    /// <summary>Extracts a display project name from a working directory, falling back to session id.</summary>
+    public static string ProjectNameFrom(string cwd, string sessionId)
+    {
+        if (!string.IsNullOrWhiteSpace(cwd))
+        {
+            var trimmed = cwd.Trim().TrimEnd('\\', '/');
+            if (trimmed.Length > 0 && !trimmed.EndsWith(':'))
+            {
+                var sep = trimmed.LastIndexOfAny(['\\', '/']);
+                var name = sep >= 0 ? trimmed[(sep + 1)..] : trimmed;
+                if (!string.IsNullOrWhiteSpace(name))
+                {
+                    return name;
+                }
+            }
+        }
+
+        return string.IsNullOrWhiteSpace(sessionId) ? "Claude" : sessionId;
+    }
+
+    private void Dismiss(ClaudeSessionViewModel? session)
+    {
+        if (session is null || !Sessions.Remove(session))
+        {
+            return;
+        }
+
+        RefreshDerivedState(newlyNeedingSession: null);
+    }
+
+    private void OnEventReceived(ClaudeHookEvent evt)
+    {
+        var existing = FindSession(evt.SessionId);
+
+        if (evt.EventName == "SessionStart")
+        {
+            if (existing is null)
+            {
+                ApplyTransition(null, evt, ClaudeSessionStatus.Done, "Ready");
+            }
+            return;
+        }
+
+        if (evt.EventName == "SessionEnd")
+        {
+            if (existing is not null && Sessions.Remove(existing))
+            {
+                RefreshDerivedState(newlyNeedingSession: null);
+            }
+            return;
+        }
+
+        var transition = ResolveTransition(evt, existing);
+        if (transition is null)
+        {
+            return;
+        }
+
+        ApplyTransition(existing, evt, transition.Value.Status, transition.Value.Detail);
+    }
+
+    private static (ClaudeSessionStatus Status, string Detail)? ResolveTransition(
+        ClaudeHookEvent evt,
+        ClaudeSessionViewModel? existing) =>
+        evt.EventName switch
+        {
+            "UserPromptSubmit" or "PostToolUse" or "PostToolUseFailure" or "ElicitationResult" =>
+                (ClaudeSessionStatus.Working, "Working"),
+
+            "PreToolUse" =>
+                (ClaudeSessionStatus.Working, FormatWithTool(evt.ToolName, "Running", "Working")),
+
+            "PermissionRequest" =>
+                (ClaudeSessionStatus.NeedsYou, FormatWithTool(evt.ToolName, "Approve", "Needs approval")),
+
+            "Elicitation" =>
+                (ClaudeSessionStatus.NeedsYou, NonEmptyOr(evt.Message, "Needs input")),
+
+            "Notification" => ResolveNotification(evt, existing),
+
+            "Stop" =>
+                (ClaudeSessionStatus.Done, "Finished"),
+
+            "StopFailure" =>
+                (ClaudeSessionStatus.NeedsYou, NonEmptyOr(evt.Message, "Stopped with error")),
+
+            _ => null,
+        };
+
+    private static (ClaudeSessionStatus Status, string Detail)? ResolveNotification(
+        ClaudeHookEvent evt,
+        ClaudeSessionViewModel? existing) =>
+        evt.NotificationType switch
+        {
+            "permission_prompt" =>
+                (ClaudeSessionStatus.NeedsYou, NonEmptyOr(evt.Message, "Needs approval")),
+
+            "elicitation_dialog" =>
+                (ClaudeSessionStatus.NeedsYou, NonEmptyOr(evt.Message, "Needs input")),
+
+            "idle_prompt" or "auth_success" => null,
+
+            _ when !string.IsNullOrWhiteSpace(evt.Message) && existing?.Status == ClaudeSessionStatus.Working =>
+                (ClaudeSessionStatus.NeedsYou, evt.Message),
+
+            _ => null,
+        };
+
+    private void ApplyTransition(
+        ClaudeSessionViewModel? existing,
+        ClaudeHookEvent evt,
+        ClaudeSessionStatus nextStatus,
+        string nextDetail)
+    {
+        var wasNeedsYou = existing is not null && existing.Status == ClaudeSessionStatus.NeedsYou;
+        var becameNeedsYou = !wasNeedsYou && nextStatus == ClaudeSessionStatus.NeedsYou;
+        var now = clock.Now;
+        var seq = ++nextSequence;
+
+        ClaudeSessionViewModel session;
+        if (existing is null)
+        {
+            var cwd = evt.Cwd ?? "";
+            session = new ClaudeSessionViewModel(
+                evt.SessionId,
+                cwd,
+                ProjectNameFrom(cwd, evt.SessionId),
+                nextStatus,
+                nextDetail,
+                now,
+                seq);
+            InsertSorted(session);
+        }
+        else
+        {
+            session = existing;
+            if (!string.IsNullOrWhiteSpace(evt.Cwd) && !string.Equals(session.Cwd, evt.Cwd, StringComparison.Ordinal))
+            {
+                session.Cwd = evt.Cwd;
+                session.ProjectName = ProjectNameFrom(evt.Cwd, evt.SessionId);
+            }
+
+            session.Status = nextStatus;
+            session.Detail = nextDetail;
+            session.UpdatedAt = now;
+            session.Sequence = seq;
+            MoveSorted(session);
+        }
+
+        RefreshDerivedState(becameNeedsYou ? session : null);
+
+        if (becameNeedsYou && IsAlertingEnabled)
+        {
+            if (alertSoundOn())
+            {
+                sound.PlayChime();
+            }
+
+            PeekRequested?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    private void RefreshDerivedState(ClaudeSessionViewModel? newlyNeedingSession)
+    {
+        ClaudeSessionViewModel? firstNeeding = null;
+        var needingCount = 0;
+        foreach (var session in Sessions)
+        {
+            if (session.Status == ClaudeSessionStatus.NeedsYou)
+            {
+                firstNeeding ??= session;
+                needingCount++;
+            }
+        }
+
+        if (newlyNeedingSession is not null)
+        {
+            LatestPeek = newlyNeedingSession;
+        }
+        else if (LatestPeek is null || !Sessions.Contains(LatestPeek) || LatestPeek.Status != ClaudeSessionStatus.NeedsYou)
+        {
+            LatestPeek = firstNeeding;
+        }
+
+        CollapsedText = needingCount switch
+        {
+            0 => "",
+            1 => $"{firstNeeding!.ProjectName} needs you",
+            _ => $"Claude · {needingCount} need you",
+        };
+
+        IsActive = needingCount > 0;
+    }
+
+    private ClaudeSessionViewModel? FindSession(string sessionId)
+    {
+        foreach (var session in Sessions)
+        {
+            if (string.Equals(session.SessionId, sessionId, StringComparison.Ordinal))
+            {
+                return session;
+            }
+        }
+
+        return null;
+    }
+
+    private void InsertSorted(ClaudeSessionViewModel session)
+    {
+        for (var i = 0; i < Sessions.Count; i++)
+        {
+            if (CompareSessions(session, Sessions[i]) < 0)
+            {
+                Sessions.Insert(i, session);
+                return;
+            }
+        }
+
+        Sessions.Add(session);
+    }
+
+    private void MoveSorted(ClaudeSessionViewModel session)
+    {
+        var currentIndex = Sessions.IndexOf(session);
+        if (currentIndex < 0)
+        {
+            return;
+        }
+
+        var targetIndex = 0;
+        for (var i = 0; i < Sessions.Count; i++)
+        {
+            if (i == currentIndex)
+            {
+                continue;
+            }
+
+            if (CompareSessions(Sessions[i], session) < 0)
+            {
+                targetIndex++;
+            }
+        }
+
+        if (targetIndex != currentIndex)
+        {
+            Sessions.Move(currentIndex, targetIndex);
+        }
+    }
+
+    private static int CompareSessions(ClaudeSessionViewModel a, ClaudeSessionViewModel b)
+    {
+        var rankCmp = StatusRank(a.Status).CompareTo(StatusRank(b.Status));
+        if (rankCmp != 0)
+        {
+            return rankCmp;
+        }
+
+        var timeCmp = b.UpdatedAt.CompareTo(a.UpdatedAt);
+        if (timeCmp != 0)
+        {
+            return timeCmp;
+        }
+
+        return b.Sequence.CompareTo(a.Sequence);
+    }
+
+    private static int StatusRank(ClaudeSessionStatus status) => status switch
+    {
+        ClaudeSessionStatus.NeedsYou => 0,
+        ClaudeSessionStatus.Working => 1,
+        _ => 2,
+    };
+
+    private static string FormatWithTool(string? toolName, string prefix, string fallback) =>
+        string.IsNullOrWhiteSpace(toolName) ? fallback : $"{prefix} {toolName}";
+
+    private static string NonEmptyOr(string? value, string fallback) =>
+        string.IsNullOrWhiteSpace(value) ? fallback : value;
+}
