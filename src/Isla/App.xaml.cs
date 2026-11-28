@@ -44,11 +44,17 @@ public partial class App : Application
 
         clock = new ClockBatteryWidgetViewModel(new SystemClock(), CreateBatteryProvider(), settings.WorldClockTimeZoneIds);
         var launcher = new LauncherWidgetViewModel(
-            settings.LauncherItems, new ShellProcessLauncher(), t => File.Exists(t) || Directory.Exists(t));
-        foreach (var entry in launcher.Entries)
+            settings.LauncherItems,
+            new ShellProcessLauncher(),
+            t => File.Exists(t) || Directory.Exists(t),
+            iconFor: IconProvider.GetIcon);
+
+        // Pin/unpin saves straight away: no need to touch settings.json or restart.
+        launcher.ItemsChanged += (_, _) =>
         {
-            entry.Icon = IconProvider.GetIcon(entry.Target);
-        }
+            settings.LauncherItems = [.. launcher.Items];
+            settingsService.Save(settings);
+        };
 
         var island = new IslandViewModel([clock, launcher]);
         window = new IslandWindow(island, settings.Shape);
