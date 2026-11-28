@@ -99,6 +99,34 @@ public class ClipboardHistoryViewModelTests
         Assert.Equal(5005, vm.Items[0].Content.Text!.Length); // the full text is kept for re-copying
     }
 
+    // Review fix: memory must stay bounded even for heavy copy-pasting.
+    [Fact]
+    public void Text_over_1_MB_is_not_kept()
+    {
+        var vm = Make();
+
+        clipboard.Copy(new string('x', ClipboardHistoryViewModel.MaxTextChars + 1));
+
+        Assert.Empty(vm.Items);
+    }
+
+    [Fact]
+    public void Total_size_budget_evicts_oldest_unpinned()
+    {
+        var vm = Make();
+        var image = new byte[4 * 1024 * 1024]; // 4 MB each
+
+        for (var i = 0; i < 10; i++)
+        {
+            image[0] = (byte)i; // different images
+            clipboard.CopyImage([.. image]);
+        }
+
+        var totalBytes = vm.Items.Sum(item => item.Content.ImagePng!.Length);
+        Assert.True(totalBytes <= ClipboardHistoryViewModel.MaxTotalBytes, $"{totalBytes} bytes kept");
+        Assert.Equal((byte)9, vm.Items[0].Content.ImagePng![0]); // newest kept
+    }
+
     [Fact]
     public void Newlines_become_spaces_in_preview() =>
         Assert.Equal("line one line two", CopyAndGet("line one\r\nline two").Preview);

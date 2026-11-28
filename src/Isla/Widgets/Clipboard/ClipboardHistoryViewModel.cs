@@ -15,6 +15,12 @@ public sealed class ClipboardHistoryViewModel : ObservableObject, IWidget
 {
     public const int MaxUnpinned = 50;
 
+    /// <summary>Texts longer than this (~1 MB) aren't kept: rare, and costly to hold.</summary>
+    public const int MaxTextChars = 512 * 1024;
+
+    /// <summary>Unpinned history may use at most this much memory in total.</summary>
+    public const long MaxTotalBytes = 24L * 1024 * 1024;
+
     private readonly IClipboardAccess clipboard;
     private readonly IPinStore pins;
     private readonly IClock clock;
@@ -56,7 +62,7 @@ public sealed class ClipboardHistoryViewModel : ObservableObject, IWidget
 
     private void OnCopied(ClipContent content)
     {
-        if (!content.IsImage && string.IsNullOrWhiteSpace(content.Text))
+        if (!content.IsImage && (string.IsNullOrWhiteSpace(content.Text) || content.Text.Length > MaxTextChars))
         {
             return;
         }
@@ -74,12 +80,30 @@ public sealed class ClipboardHistoryViewModel : ObservableObject, IWidget
 
         Items.Insert(PinnedCount, new ClipItemViewModel(content, clock.Now, Thumb(content)));
 
-        // Drop the oldest unpinned items beyond the limit (pins never count).
-        while (Items.Count - PinnedCount > MaxUnpinned)
+        // Drop the oldest unpinned items beyond the count or memory budget
+        // (pins never count). The newest item is always kept.
+        while (Items.Count - PinnedCount > 1
+               && (Items.Count - PinnedCount > MaxUnpinned || UnpinnedBytes() > MaxTotalBytes))
         {
             Items.RemoveAt(Items.Count - 1);
         }
     }
+
+    private long UnpinnedBytes()
+    {
+        long total = 0;
+        foreach (var item in Items)
+        {
+            if (!item.IsPinned)
+            {
+                total += SizeOf(item.Content);
+            }
+        }
+        return total;
+    }
+
+    // .NET strings are UTF-16: 2 bytes per character.
+    private static long SizeOf(ClipContent c) => c.ImagePng?.Length ?? (c.Text?.Length ?? 0) * 2L;
 
     private void Copy(ClipItemViewModel? item)
     {
