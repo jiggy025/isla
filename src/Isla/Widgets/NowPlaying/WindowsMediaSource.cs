@@ -13,7 +13,8 @@ namespace Isla.Widgets.NowPlaying;
 /// </para>
 /// <para>
 /// Every WinRT call is guarded: GSMTC throws COM exceptions when an app closes
-/// mid-call. Errors are logged and we fall back to "nothing playing".
+/// mid-call. A one-off error keeps the last good snapshot; only a session that
+/// is really gone becomes "nothing playing".
 /// </para>
 /// </summary>
 public sealed class WindowsMediaSource : IMediaSource, IDisposable
@@ -23,11 +24,15 @@ public sealed class WindowsMediaSource : IMediaSource, IDisposable
     private readonly GlobalSystemMediaTransportControlsSessionManager? manager;
     private readonly SynchronizationContext? uiContext;
     private readonly ErrorLog log;
+    private readonly object sessionLock = new(); // events can arrive on several threads at once
 
     private GlobalSystemMediaTransportControlsSession? session;
-    private int refreshVersion; // only the newest refresh may publish its result
-    private (string Title, string Artist) lastTrack;
-    private byte[]? lastThumbnail;
+    private int refreshVersion; // only the newest refresh may publish / cache its result
+
+    // Album art cached together with the track it belongs to: one immutable
+    // object swapped as a whole, so a reader can never see track A with art B.
+    private sealed record CachedArt(string Title, string Artist, byte[]? Bytes);
+    private CachedArt? cachedArt;
 
     private WindowsMediaSource(GlobalSystemMediaTransportControlsSessionManager? manager, SynchronizationContext? uiContext, ErrorLog log)
     {
@@ -60,9 +65,15 @@ public sealed class WindowsMediaSource : IMediaSource, IDisposable
         var source = new WindowsMediaSource(manager, ui, log);
         if (manager is not null)
         {
-            manager.CurrentSessionChanged += source.OnCurrentSessionChanged;
             source.AttachTo(source.SafeGetCurrentSession());
-            await source.RefreshAsync();
+
+            // The first snapshot is set directly (we're back on the UI thread after
+            // the await), so the widget starts from the real state and doesn't
+            // mistake "already playing at startup" for a new track.
+            source.Current = await source.ReadSnapshotAsync(source.session, readArt: true) ?? MediaSnapshot.None;
+
+            manager.CurrentSessionChanged += source.OnSessionsChanged;
+            manager.SessionsChanged += source.OnSessionsChanged; // backstop: fires when an app closes
         }
         return source;
     }
@@ -80,7 +91,8 @@ public sealed class WindowsMediaSource : IMediaSource, IDisposable
     {
         if (manager is not null)
         {
-            manager.CurrentSessionChanged -= OnCurrentSessionChanged;
+            manager.CurrentSessionChanged -= OnSessionsChanged;
+            manager.SessionsChanged -= OnSessionsChanged;
         }
         AttachTo(null);
     }
@@ -115,59 +127,100 @@ public sealed class WindowsMediaSource : IMediaSource, IDisposable
         }
     }
 
-    private void OnCurrentSessionChanged(GlobalSystemMediaTransportControlsSessionManager sender, CurrentSessionChangedEventArgs args)
+    /// <summary>True if Windows still lists this session (it may linger briefly after the app closes).</summary>
+    private bool StillExists(GlobalSystemMediaTransportControlsSession s)
+    {
+        try
+        {
+            foreach (var other in manager!.GetSessions())
+            {
+                if (other.SourceAppUserModelId == s.SourceAppUserModelId)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    // Generic signature so it can serve both CurrentSessionChanged and SessionsChanged.
+    private void OnSessionsChanged<TArgs>(GlobalSystemMediaTransportControlsSessionManager sender, TArgs args)
     {
         AttachTo(SafeGetCurrentSession());
-        _ = RefreshAsync(); // "_ =" : fire and forget on purpose; RefreshAsync never throws
+        _ = RefreshAsync(readArt: true); // "_ =" : fire and forget on purpose; RefreshAsync never throws
     }
 
     /// <summary>Moves our event subscriptions from the old session to the new one.</summary>
     private void AttachTo(GlobalSystemMediaTransportControlsSession? next)
     {
-        var old = session;
-        if (old is not null)
+        // A lock: two "session changed" events on two threads must not both
+        // move subscriptions at once (double-subscribe, or never unsubscribe).
+        lock (sessionLock)
         {
-            try
+            var old = session;
+            if (ReferenceEquals(old, next))
             {
-                old.MediaPropertiesChanged -= OnSessionChanged;
-                old.PlaybackInfoChanged -= OnSessionChanged;
-                old.TimelinePropertiesChanged -= OnSessionChanged;
+                return;
             }
-            catch (Exception)
-            {
-                // The old app may already be gone; nothing to unsubscribe from.
-            }
-        }
 
-        session = next;
-        if (next is not null)
-        {
-            try
+            if (old is not null)
             {
-                next.MediaPropertiesChanged += OnSessionChanged;
-                next.PlaybackInfoChanged += OnSessionChanged;
-                next.TimelinePropertiesChanged += OnSessionChanged;
+                try
+                {
+                    old.MediaPropertiesChanged -= OnMediaPropertiesChanged;
+                    old.PlaybackInfoChanged -= OnPlaybackOrTimelineChanged;
+                    old.TimelinePropertiesChanged -= OnPlaybackOrTimelineChanged;
+                }
+                catch (Exception)
+                {
+                    // The old app may already be gone; nothing to unsubscribe from.
+                }
             }
-            catch (Exception ex)
+
+            session = next;
+            if (next is not null)
             {
-                log.Append(ex);
+                try
+                {
+                    next.MediaPropertiesChanged += OnMediaPropertiesChanged;
+                    next.PlaybackInfoChanged += OnPlaybackOrTimelineChanged;
+                    next.TimelinePropertiesChanged += OnPlaybackOrTimelineChanged;
+                }
+                catch (Exception ex)
+                {
+                    log.Append(ex);
+                }
             }
         }
     }
 
-    // One handler for three event types: each just means "re-read everything".
-    private void OnSessionChanged(GlobalSystemMediaTransportControlsSession sender, object args) => _ = RefreshAsync();
+    // Title/artist/art changed: re-read the art too. Apps often send the art a
+    // moment after the title, in a second MediaPropertiesChanged.
+    private void OnMediaPropertiesChanged(GlobalSystemMediaTransportControlsSession sender, MediaPropertiesChangedEventArgs args) =>
+        _ = RefreshAsync(readArt: true);
 
-    private async Task RefreshAsync()
+    // Play/pause or position changed: reuse cached art (cheap, these fire often).
+    private void OnPlaybackOrTimelineChanged<TArgs>(GlobalSystemMediaTransportControlsSession sender, TArgs args) =>
+        _ = RefreshAsync(readArt: false);
+
+    private async Task RefreshAsync(bool readArt)
     {
         var version = Interlocked.Increment(ref refreshVersion);
-        var snapshot = await ReadSnapshotAsync(session);
-        Publish(version, snapshot);
+        var snapshot = await ReadSnapshotAsync(session, readArt, version);
+        if (snapshot is not null) // null = transient error: keep showing what we had
+        {
+            Publish(version, snapshot);
+        }
     }
 
-    private async Task<MediaSnapshot> ReadSnapshotAsync(GlobalSystemMediaTransportControlsSession? s)
+    /// <returns>The snapshot, or null to keep the previous one (a one-off error on a live session).</returns>
+    private async Task<MediaSnapshot?> ReadSnapshotAsync(GlobalSystemMediaTransportControlsSession? s, bool readArt, int version = 0)
     {
-        if (s is null)
+        if (s is null || !StillExists(s))
         {
             return MediaSnapshot.None;
         }
@@ -181,11 +234,21 @@ public sealed class WindowsMediaSource : IMediaSource, IDisposable
             var title = props?.Title ?? "";
             var artist = props?.Artist ?? "";
 
-            // Album art is only re-read when the track changes (it's the slow part).
-            byte[]? thumbnail = lastThumbnail;
-            if ((title, artist) != lastTrack)
+            // Reuse cached art only if it belongs to this same track and nothing
+            // says the art changed; otherwise read it (the slow part).
+            var cached = cachedArt;
+            byte[]? thumbnail;
+            if (!readArt && cached is not null && cached.Title == title && cached.Artist == artist)
+            {
+                thumbnail = cached.Bytes;
+            }
+            else
             {
                 thumbnail = await ReadThumbnailAsync(props?.Thumbnail);
+                if (version == 0 || version == Volatile.Read(ref refreshVersion))
+                {
+                    cachedArt = new CachedArt(title, artist, thumbnail); // newest read only
+                }
             }
 
             var controls = playback?.Controls;
@@ -207,7 +270,9 @@ public sealed class WindowsMediaSource : IMediaSource, IDisposable
         catch (Exception ex)
         {
             log.Append(ex);
-            return MediaSnapshot.None;
+            // Still listed by Windows → probably a hiccup mid track change: keep the
+            // last snapshot (no flicker, no second peek). Gone → nothing playing.
+            return StillExists(s) ? null : MediaSnapshot.None;
         }
     }
 
@@ -245,8 +310,6 @@ public sealed class WindowsMediaSource : IMediaSource, IDisposable
             {
                 return; // a newer refresh started meanwhile; its result wins
             }
-            lastTrack = (snapshot.Title, snapshot.Artist);
-            lastThumbnail = snapshot.Thumbnail;
             Current = snapshot;
             Changed?.Invoke(this, EventArgs.Empty);
         }
