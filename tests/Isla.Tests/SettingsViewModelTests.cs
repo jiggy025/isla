@@ -225,4 +225,13 @@ public class SettingsViewModelTests
         Assert.Equal(["Europe/London"], vm.WorldClocks);
         Assert.Equal(1, applies);
     }
+
+    [Fact]
+    public void Widget_rows_include_inbox_and_claude_with_friendly_names()
+    {
+        var vm = Make();
+
+        Assert.Contains(vm.Widgets, w => w.Id == "inbox" && w.DisplayName == "Inbox");
+        Assert.Contains(vm.Widgets, w => w.Id == "claude" && w.DisplayName == "Claude Code");
+    }
 }

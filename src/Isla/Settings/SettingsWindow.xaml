@@ -149,7 +149,7 @@
             <TextBlock Text="BEHAVIOUR" Style="{StaticResource Section}" />
             <CheckBox Content="Start Isla when I sign in to Windows" IsChecked="{Binding StartWithWindows}" />
             <CheckBox Content="Hide while a game or video is full screen" IsChecked="{Binding HideInFullScreen}" />
-            <CheckBox Content="Play a sound for alerts (timer finished)" IsChecked="{Binding AlertSound}" />
+            <CheckBox Content="Play a sound for alerts (timer finished, Claude Code needs you)" IsChecked="{Binding AlertSound}" />
             <CheckBox Content="When hidden, point at the top edge to show the island" IsChecked="{Binding HoverToShow}" />
             <DockPanel Margin="0,8,0,0">
                 <TextBlock DockPanel.Dock="Left" Text="Hide again after" Width="120" VerticalAlignment="Center" />

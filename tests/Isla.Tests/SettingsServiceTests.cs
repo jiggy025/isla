@@ -141,7 +141,7 @@ public sealed class SettingsServiceTests : IDisposable
 
         var w = new SettingsService(tempDir).Load().Widgets;
 
-        Assert.Equal(["timer", "clock", "media", "notes", "clipboard", "volume", "launcher"], w.Select(x => x.Id));
+        Assert.Equal(["timer", "clock", "media", "notes", "clipboard", "volume", "launcher", "inbox", "claude"], w.Select(x => x.Id));
         Assert.False(w[0].Enabled);
         Assert.All(w.Skip(1), x => Assert.True(x.Enabled));
     }

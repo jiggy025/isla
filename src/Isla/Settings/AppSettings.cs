@@ -60,8 +60,10 @@ public static class WidgetIds
     public const string Clipboard = "clipboard";
     public const string Volume = "volume";
     public const string Launcher = "launcher";
+    public const string Inbox = "inbox";
+    public const string Claude = "claude";
 
-    public static IReadOnlyList<string> DefaultOrder { get; } = [Clock, Media, Timer, Notes, Clipboard, Volume, Launcher];
+    public static IReadOnlyList<string> DefaultOrder { get; } = [Clock, Media, Timer, Notes, Clipboard, Volume, Launcher, Inbox, Claude];
 }
 
 /// <summary>Pomodoro lengths. Minutes are clamped to 1..180 when loaded.</summary>

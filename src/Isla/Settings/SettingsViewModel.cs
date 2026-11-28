@@ -68,6 +68,8 @@ public sealed class SettingsViewModel : ObservableObject
         [WidgetIds.Clipboard] = "Clipboard",
         [WidgetIds.Volume] = "Volume",
         [WidgetIds.Launcher] = "Launcher",
+        [WidgetIds.Inbox] = "Inbox",
+        [WidgetIds.Claude] = "Claude Code",
     };
 
     private readonly AppSettings settings;
