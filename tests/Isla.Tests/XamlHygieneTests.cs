@@ -58,4 +58,18 @@ public class XamlHygieneTests
         Assert.Contains("x:Name=\"SettingsButton\"", text);
         Assert.Contains("OnOpenSettingsClick", text);
     }
+
+    [Fact]
+    public void NowPlayingCollapsedView_defines_four_beat_bars_with_foreground_fallback()
+    {
+        var path = Path.Combine(SourceRoot(), "Widgets", "NowPlaying", "NowPlayingCollapsedView.xaml");
+        var text = File.ReadAllText(path, Encoding.UTF8);
+
+        Assert.Contains("x:Name=\"Bar0\"", text);
+        Assert.Contains("x:Name=\"Bar1\"", text);
+        Assert.Contains("x:Name=\"Bar2\"", text);
+        Assert.Contains("x:Name=\"Bar3\"", text);
+        Assert.Contains("AccentBrush", text);
+        Assert.Contains("{DynamicResource IslaForeground}", text);
+    }
 }
