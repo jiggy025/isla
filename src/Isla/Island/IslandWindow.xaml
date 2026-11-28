@@ -24,7 +24,7 @@
         <Border x:Name="Pill"
                 Background="#FF0E0E0E"
                 HorizontalAlignment="Center" VerticalAlignment="Top"
-                ClipToBounds="True" Cursor="Hand">
+                ClipToBounds="True" Cursor="Hand" AllowDrop="True">
             <Border.ContextMenu>
                 <ContextMenu>
                     <MenuItem Header="Hide for now" Command="{Binding HideForNowCommand}" />

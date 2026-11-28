@@ -30,12 +30,127 @@ public partial class IslandWindow : Window
         vm.StateChanged += (_, state) => ApplyState(state, animate: SystemParameters.ClientAreaAnimation);
 
         SourceInitialized += OnSourceInitialized;
-        Deactivated += (_, _) => vm.CollapseCommand.Execute(null);
+        Deactivated += (_, _) =>
+        {
+            if (holdOpenCount == 0)
+            {
+                vm.CollapseCommand.Execute(null);
+            }
+        };
         KeyDown += OnKeyDown;
         Pill.MouseLeftButtonUp += OnPillClick;
         Pill.PreviewMouseWheel += OnPillWheel;
 
+        Pill.DragEnter += OnPillDragOver;
+        Pill.DragOver += OnPillDragOver;
+        Pill.DragLeave += (_, _) => dragLeaveTimer.Start();
+        Pill.Drop += OnPillDrop;
+        dragLeaveTimer.Tick += (_, _) => EndDrag();
+        dropCloseTimer.Tick += (_, _) => EndDrag();
+
         ApplyState(vm.State, animate: false);
+    }
+
+    // ---- Drag and drop (spec 5.6) ----
+
+    // DragLeave also fires when the mouse moves between elements INSIDE the pill,
+    // so we wait a moment: if DragOver arrives again, it was only an inner move.
+    private readonly System.Windows.Threading.DispatcherTimer dragLeaveTimer = new() { Interval = TimeSpan.FromMilliseconds(300) };
+
+    // After a drop, stay open briefly so you can see the new tile, then close.
+    private readonly System.Windows.Threading.DispatcherTimer dropCloseTimer = new() { Interval = TimeSpan.FromMilliseconds(1200) };
+
+    private bool openedByDrag;
+
+    private void OnPillDragOver(object sender, DragEventArgs e)
+    {
+        dragLeaveTimer.Stop();
+        var paths = ExtractDroppedPaths(e.Data);
+        if (paths.Count == 0)
+        {
+            e.Effects = DragDropEffects.None;
+        }
+        else
+        {
+            e.Effects = DragDropEffects.Copy | DragDropEffects.Link;
+            if (vm.State == IslandState.Collapsed && vm.BeginDrag())
+            {
+                openedByDrag = true;
+            }
+        }
+        e.Handled = true;
+    }
+
+    private void OnPillDrop(object sender, DragEventArgs e)
+    {
+        dragLeaveTimer.Stop();
+        vm.Drop(ExtractDroppedPaths(e.Data));
+        if (openedByDrag)
+        {
+            dropCloseTimer.Start();
+        }
+        e.Handled = true;
+    }
+
+    private void EndDrag()
+    {
+        dragLeaveTimer.Stop();
+        dropCloseTimer.Stop();
+        if (openedByDrag)
+        {
+            openedByDrag = false;
+            vm.CollapseCommand.Execute(null);
+        }
+    }
+
+    /// <summary>Files/folders from Explorer, or a single http(s) link dragged from a browser.</summary>
+    private static IReadOnlyList<string> ExtractDroppedPaths(IDataObject data)
+    {
+        if (data.GetDataPresent(DataFormats.FileDrop) && data.GetData(DataFormats.FileDrop) is string[] files)
+        {
+            return files;
+        }
+
+        if (data.GetDataPresent(DataFormats.UnicodeText) && data.GetData(DataFormats.UnicodeText) is string text)
+        {
+            var firstLine = text.Split('\n')[0].Trim();
+            if (firstLine.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
+                || firstLine.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+            {
+                return [firstLine];
+            }
+        }
+        return [];
+    }
+
+    // ---- Holding the island open (e.g. while a file picker is showing) ----
+
+    private int holdOpenCount;
+
+    /// <summary>
+    /// Keeps the island expanded while a dialog has focus. Use with "using":
+    /// <c>using (window.HoldOpen()) { dialog.ShowDialog(); }</c>. Dispose ends the hold.
+    /// </summary>
+    public IDisposable HoldOpen()
+    {
+        holdOpenCount++;
+        return new HoldOpenToken(this);
+    }
+
+    private sealed class HoldOpenToken(IslandWindow owner) : IDisposable
+    {
+        private bool disposed;
+
+        public void Dispose()
+        {
+            if (disposed)
+            {
+                return;
+            }
+            disposed = true;
+            owner.holdOpenCount--;
+            owner.Activate(); // take focus back from the closed dialog
+        }
     }
 
     /// <summary>The native window handle, once it exists.</summary>
