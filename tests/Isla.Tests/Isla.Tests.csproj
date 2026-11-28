@@ -23,6 +23,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Isla\Isla.csproj" />
+    <ProjectReference Include="..\..\src\Isla.Hook\Isla.Hook.csproj" />
   </ItemGroup>
 
 </Project>
