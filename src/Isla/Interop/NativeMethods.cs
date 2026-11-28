@@ -84,4 +84,11 @@ internal static class NativeMethods
 
     [DllImport("user32.dll")]
     public static extern bool SetWindowPos(IntPtr hWnd, IntPtr insertAfter, int x, int y, int cx, int cy, uint flags);
+
+    public const int ERROR_SUCCESS = 0;
+    public const int ERROR_INSUFFICIENT_BUFFER = 122;
+    public const int APPMODEL_ERROR_NO_PACKAGE = 15700;
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    public static extern int GetCurrentPackageFullName(ref uint packageFullNameLength, StringBuilder? packageFullName);
 }

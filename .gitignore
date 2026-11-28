@@ -483,3 +483,6 @@ $RECYCLE.BIN/
 
 # Superpowers plan workspaces
 .superpowers/
+
+# Code-signing certificates exported during local sparse package setup
+*.cer
