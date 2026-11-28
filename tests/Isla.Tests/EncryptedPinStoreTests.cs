@@ -1,0 +1,44 @@
+using System.Text;
+using Isla.Widgets.Clipboard;
+
+namespace Isla.Tests;
+
+public sealed class EncryptedPinStoreTests : IDisposable
+{
+    private readonly string tempDir =
+        Path.Combine(Path.GetTempPath(), "IslaTests", Guid.NewGuid().ToString("N"));
+
+    public void Dispose()
+    {
+        if (Directory.Exists(tempDir))
+        {
+            Directory.Delete(tempDir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Round_trips_text_and_image_and_file_is_not_plain_text()
+    {
+        var store = new EncryptedPinStore(tempDir);
+
+        store.Save([new ClipContent("my home address", null), new ClipContent(null, [9, 8, 7])]);
+        var loaded = new EncryptedPinStore(tempDir).Load();
+
+        Assert.Equal("my home address", loaded[0].Text);
+        Assert.Equal(new byte[] { 9, 8, 7 }, loaded[1].ImagePng);
+
+        var raw = File.ReadAllBytes(Path.Combine(tempDir, "pins.dat"));
+        Assert.DoesNotContain("home address", Encoding.UTF8.GetString(raw));
+    }
+
+    [Fact]
+    public void Missing_or_corrupt_file_loads_empty()
+    {
+        Assert.Empty(new EncryptedPinStore(tempDir).Load());
+
+        Directory.CreateDirectory(tempDir);
+        File.WriteAllBytes(Path.Combine(tempDir, "pins.dat"), [1, 2, 3, 4]);
+
+        Assert.Empty(new EncryptedPinStore(tempDir).Load());
+    }
+}
