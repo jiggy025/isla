@@ -24,6 +24,7 @@ public sealed class NowPlayingWidgetViewModel : ObservableObject, IWidget, IPeek
         this.source = source;
         this.clock = clock;
         this.imageFor = imageFor ?? (_ => null);
+        snapshot = source.Current; // before the commands: their CanExecute reads it
 
         // AsyncRelayCommand: like RelayCommand, but for methods that return a Task.
         // The second argument decides whether the button is enabled.
@@ -34,7 +35,6 @@ public sealed class NowPlayingWidgetViewModel : ObservableObject, IWidget, IPeek
             fraction => source.SeekAsync(TimeSpan.FromTicks((long)(snapshot.Duration.Ticks * Math.Clamp(fraction, 0, 1)))),
             _ => snapshot.CanSeek && snapshot.Duration > TimeSpan.Zero);
 
-        snapshot = source.Current;
         Apply(snapshot);
         source.Changed += (_, _) => OnSourceChanged();
     }
