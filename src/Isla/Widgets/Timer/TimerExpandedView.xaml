@@ -1,0 +1,77 @@
+<UserControl x:Class="Isla.Widgets.Timer.TimerExpandedView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Foreground="White">
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="Auto" />
+        </Grid.ColumnDefinitions>
+
+        <!-- Left: mode, big time, phase, progress -->
+        <StackPanel VerticalAlignment="Center">
+            <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                <RadioButton Style="{StaticResource IslaChip}" Content="Pomodoro" GroupName="Mode"
+                             IsChecked="{Binding Mode, Converter={StaticResource EnumEquals}, ConverterParameter=Pomodoro}" />
+                <RadioButton Style="{StaticResource IslaChip}" Content="Countdown" GroupName="Mode"
+                             IsChecked="{Binding Mode, Converter={StaticResource EnumEquals}, ConverterParameter=Countdown}" />
+            </StackPanel>
+            <TextBlock Text="{Binding RemainingText}" FontSize="34" FontWeight="SemiBold" />
+            <TextBlock Text="{Binding PhaseText}" FontSize="12" Opacity="0.7" />
+            <ProgressBar Value="{Binding Progress, Mode=OneWay}" Maximum="1" Height="3" Margin="0,6,12,0"
+                         Background="#33FFFFFF" Foreground="White" BorderThickness="0" />
+        </StackPanel>
+
+        <!-- Right: controls, countdown presets, noise -->
+        <StackPanel Grid.Column="1" VerticalAlignment="Center" HorizontalAlignment="Right">
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button Style="{StaticResource IslaIconButton}" Content="&#xE768;" ToolTip="Start"
+                        Command="{Binding StartCommand}"
+                        Visibility="{Binding IsRunning, Converter={StaticResource InverseBoolToVis}}" />
+                <Button Style="{StaticResource IslaIconButton}" Content="&#xE769;" ToolTip="Pause"
+                        Command="{Binding PauseCommand}"
+                        Visibility="{Binding IsRunning, Converter={StaticResource BoolToVis}}" />
+                <Button Style="{StaticResource IslaIconButton}" Content="&#xE72C;" ToolTip="Reset" Command="{Binding ResetCommand}" />
+                <Button Style="{StaticResource IslaIconButton}" Content="&#xE893;" ToolTip="Skip" Command="{Binding SkipCommand}" />
+            </StackPanel>
+
+            <!-- Countdown lengths: only in Countdown mode -->
+            <ItemsControl ItemsSource="{Binding CountdownPresets}" Margin="0,6,0,0" HorizontalAlignment="Right">
+                <ItemsControl.Style>
+                    <Style TargetType="ItemsControl">
+                        <Setter Property="Visibility" Value="Collapsed" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding Mode}" Value="Countdown">
+                                <Setter Property="Visibility" Value="Visible" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </ItemsControl.Style>
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <StackPanel Orientation="Horizontal" />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <RadioButton Style="{StaticResource IslaChip}" GroupName="Preset"
+                                     Content="{Binding}" Checked="OnPresetChecked" />
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <StackPanel Orientation="Horizontal" Margin="0,6,0,0" HorizontalAlignment="Right">
+                <TextBlock Text="&#xE995;" FontFamily="Segoe MDL2 Assets" FontSize="12" Opacity="0.6"
+                           VerticalAlignment="Center" Margin="0,0,6,0" ToolTip="Background noise" />
+                <RadioButton Style="{StaticResource IslaChip}" Content="Off" GroupName="Noise"
+                             IsChecked="{Binding Noise, Converter={StaticResource EnumEquals}, ConverterParameter=Off}" />
+                <RadioButton Style="{StaticResource IslaChip}" Content="White" GroupName="Noise"
+                             IsChecked="{Binding Noise, Converter={StaticResource EnumEquals}, ConverterParameter=White}" />
+                <RadioButton Style="{StaticResource IslaChip}" Content="Pink" GroupName="Noise"
+                             IsChecked="{Binding Noise, Converter={StaticResource EnumEquals}, ConverterParameter=Pink}" />
+                <RadioButton Style="{StaticResource IslaChip}" Content="Brown" GroupName="Noise"
+                             IsChecked="{Binding Noise, Converter={StaticResource EnumEquals}, ConverterParameter=Brown}" />
+            </StackPanel>
+        </StackPanel>
+    </Grid>
+</UserControl>

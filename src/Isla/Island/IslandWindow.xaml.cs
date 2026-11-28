@@ -272,12 +272,32 @@ public partial class IslandWindow : Window
 
     private void OnPillWheel(object sender, MouseWheelEventArgs e)
     {
-        if (vm.State != IslandState.Expanded)
+        if (vm.State != IslandState.Expanded || IsOverScrollableContent(e.OriginalSource as DependencyObject))
         {
-            return;
+            return; // let lists / long notes scroll normally
         }
         (e.Delta > 0 ? vm.PreviousWidgetCommand : vm.NextWidgetCommand).Execute(null);
         e.Handled = true;
+    }
+
+    /// <summary>
+    /// Walks up from the element under the mouse: is it inside a ScrollViewer
+    /// that actually has something to scroll? Then the wheel belongs to it.
+    /// </summary>
+    private bool IsOverScrollableContent(DependencyObject? element)
+    {
+        while (element is not null && !ReferenceEquals(element, Pill))
+        {
+            if (element is System.Windows.Controls.ScrollViewer { ScrollableHeight: > 0 })
+            {
+                return true;
+            }
+            // Text runs aren't "visuals", so step through the logical tree for those.
+            element = element is System.Windows.Media.Visual or System.Windows.Media.Media3D.Visual3D
+                ? System.Windows.Media.VisualTreeHelper.GetParent(element)
+                : LogicalTreeHelper.GetParent(element);
+        }
+        return false;
     }
 
     private void OnKeyDown(object sender, KeyEventArgs e)

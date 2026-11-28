@@ -2,7 +2,11 @@
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:clock="clr-namespace:Isla.Widgets.ClockBattery"
                     xmlns:launcher="clr-namespace:Isla.Widgets.Launcher"
-                    xmlns:media="clr-namespace:Isla.Widgets.NowPlaying">
+                    xmlns:media="clr-namespace:Isla.Widgets.NowPlaying"
+                    xmlns:timer="clr-namespace:Isla.Widgets.Timer"
+                    xmlns:notes="clr-namespace:Isla.Widgets.Notes"
+                    xmlns:clip="clr-namespace:Isla.Widgets.Clipboard"
+                    xmlns:volume="clr-namespace:Isla.Widgets.Volume">
     <!-- Keys follow "{ViewModelTypeName}.{Collapsed|Expanded}" (see WidgetTemplateSelector). -->
 
     <DataTemplate x:Key="ClockBatteryWidgetViewModel.Collapsed">
@@ -27,6 +31,63 @@
 
     <DataTemplate x:Key="NowPlayingWidgetViewModel.Expanded">
         <media:NowPlayingExpandedView />
+    </DataTemplate>
+
+    <!-- ===== Focus timer ===== -->
+    <DataTemplate x:Key="FocusTimerViewModel.Collapsed">
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+            <TextBlock Text="&#xE916;" FontFamily="Segoe MDL2 Assets" FontSize="12" Foreground="White"
+                       VerticalAlignment="Center" Margin="0,0,8,0" />
+            <TextBlock Text="{Binding CollapsedText}" FontSize="13" FontWeight="SemiBold" Foreground="White" />
+        </StackPanel>
+    </DataTemplate>
+
+    <DataTemplate x:Key="FocusTimerViewModel.Peek">
+        <StackPanel VerticalAlignment="Center" Margin="6,0">
+            <TextBlock Text="{Binding PhaseText}" FontSize="14" FontWeight="SemiBold" Foreground="White" />
+            <TextBlock Text="{Binding RemainingText}" FontSize="12" Foreground="White" Opacity="0.7" />
+        </StackPanel>
+    </DataTemplate>
+
+    <DataTemplate x:Key="FocusTimerViewModel.Expanded">
+        <timer:TimerExpandedView />
+    </DataTemplate>
+
+    <!-- ===== Notes / Clipboard ===== -->
+    <DataTemplate x:Key="NotesWidgetViewModel.Expanded">
+        <notes:NotesExpandedView />
+    </DataTemplate>
+
+    <DataTemplate x:Key="ClipboardHistoryViewModel.Expanded">
+        <clip:ClipboardExpandedView />
+    </DataTemplate>
+
+    <!-- ===== Volume ===== -->
+    <DataTemplate x:Key="VolumeMixerViewModel.Peek">
+        <DockPanel VerticalAlignment="Center" Margin="6,0">
+            <TextBlock DockPanel.Dock="Left" FontFamily="Segoe MDL2 Assets" FontSize="18" Foreground="White"
+                       VerticalAlignment="Center" Margin="0,0,12,0">
+                <TextBlock.Style>
+                    <Style TargetType="TextBlock">
+                        <Setter Property="Text" Value="&#xE767;" />
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding MasterMuted}" Value="True">
+                                <Setter Property="Text" Value="&#xE74F;" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </TextBlock.Style>
+            </TextBlock>
+            <TextBlock DockPanel.Dock="Right" Text="{Binding MasterText}" FontSize="13" Foreground="White"
+                       Width="48" TextAlignment="Right" VerticalAlignment="Center" />
+            <!-- Display only: the peek isn't for dragging. -->
+            <Slider Style="{StaticResource IslaSlider}" Maximum="100" IsHitTestVisible="False"
+                    Value="{Binding MasterVolume, Mode=OneWay}" VerticalAlignment="Center" />
+        </DockPanel>
+    </DataTemplate>
+
+    <DataTemplate x:Key="VolumeMixerViewModel.Expanded">
+        <volume:VolumeExpandedView />
     </DataTemplate>
 
     <!-- Used when a widget has no template for the requested mode. -->
