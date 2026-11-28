@@ -7,6 +7,7 @@ using Isla.Island;
 using Isla.Settings;
 using Isla.Widgets.Claude;
 using Isla.Widgets.ClockBattery;
+using Isla.Widgets.General;
 using Isla.Widgets.Inbox;
 using Isla.Widgets.Launcher;
 using Isla.Audio;
@@ -49,6 +50,8 @@ public partial class App : Application
     private ClaudePipeServer? claudePipe;
     private ClaudeCodeWidgetViewModel? claude;
     private DispatcherTimer? claudePruneTimer;
+    private Win32RecentAppsTracker? recentApps;
+    private GeneralSpaceViewModel? general;
 
     // "async void" is normally avoided, but it's the accepted exception for event
     // handlers and overrides like this one. Any exception still reaches the
@@ -121,7 +124,21 @@ public partial class App : Application
         claudePipe.Start(); // subscribe ClaudeCodeWidgetViewModel first so no early event is missed
         StartClaudePruneTimer(claude);
 
-        island = new IslandViewModel([clock, media, timer, notes, clipboard, volume, launcher, inbox, claude]);
+        // Construct on the WPF UI thread so WINEVENT_OUTOFCONTEXT delivers callbacks directly on it.
+        recentApps = new Win32RecentAppsTracker(errorLog);
+        general = new GeneralSpaceViewModel(clock, recentApps, notificationSource, claude, new Win32WindowActivator(), BytesToImage);
+        general.WindowActivated += (_, _) => window?.SuppressRestoreFocus();
+
+        island = new IslandViewModel([general, media, timer, notes, clipboard, volume, launcher, inbox, claude]);
+        island.StateChanged += (_, _) => SyncGeneralExpanded();
+        island.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(IslandViewModel.SelectedWidget))
+            {
+                SyncGeneralExpanded();
+            }
+        };
+
         window = new IslandWindow(island, settings.Shape);
         window.SettingsRequested += (_, _) => ShowSettings();
         window.QuitRequested += (_, _) => Shutdown();
@@ -214,6 +231,18 @@ public partial class App : Application
         }
     }
 
+    private void SyncGeneralExpanded()
+    {
+        if (island is null || general is null)
+        {
+            return;
+        }
+
+        general.OnIslandExpandedChanged(
+            island.State == IslandState.Expanded
+            && ReferenceEquals(island.SelectedWidget, general));
+    }
+
     protected override void OnExit(ExitEventArgs e)
     {
         settingsWindow?.Close();
@@ -229,6 +258,7 @@ public partial class App : Application
         claudePruneTimer?.Stop();
         claudePipe?.Dispose();
         notificationSource?.Dispose();
+        recentApps?.Dispose();
         singleInstance?.Dispose();
         base.OnExit(e);
     }

@@ -235,6 +235,12 @@ public partial class IslandWindow : Window
         ApplyState(vm.State, animate: false);
     }
 
+    /// <summary>
+    /// Clears the saved prior foreground window so collapsing after General Space
+    /// activates another app window does not bounce focus back to the previous window.
+    /// </summary>
+    public void SuppressRestoreFocus() => previousForeground = IntPtr.Zero;
+
     private void OnSourceInitialized(object? sender, EventArgs e)
     {
         hwnd = new WindowInteropHelper(this).Handle;
