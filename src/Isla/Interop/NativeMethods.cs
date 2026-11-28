@@ -91,4 +91,15 @@ internal static class NativeMethods
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
     public static extern int GetCurrentPackageFullName(ref uint packageFullNameLength, StringBuilder? packageFullName);
+
+    public const ulong WNF_SHEL_QUIETHOURS_ACTIVE_PROFILE_CHANGED = 0x0d83063ea3bf1c75UL;
+
+    [DllImport("ntdll.dll")]
+    public static extern int NtQueryWnfStateData(
+        ref ulong stateName,
+        IntPtr typeId,
+        IntPtr explicitScope,
+        out uint changeStamp,
+        out int buffer,
+        ref uint bufferSize);
 }
