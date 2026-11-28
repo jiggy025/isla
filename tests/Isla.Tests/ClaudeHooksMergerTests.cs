@@ -384,6 +384,9 @@ public sealed class ClaudeHooksMergerTests : IDisposable
 
         string removed = ClaudeHooksMerger.Remove(mergedAgain);
         Assert.Empty(JsonNode.Parse(removed)!["hooks"]!.AsObject());
+        Assert.True(ClaudeHooksMerger.IsInstalled(mergedAgain));
+        Assert.False(ClaudeHooksMerger.IsInstalled(removed));
+        Assert.False(ClaudeHooksMerger.IsInstalled("{not-json"));
 
         string unquotedResult = ClaudeHooksMerger.Merge("{}", quotedWithoutSpaces);
         var unquotedStop = FindHooksByCommand(

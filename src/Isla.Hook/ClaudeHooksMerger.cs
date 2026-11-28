@@ -135,6 +135,59 @@ public static class ClaudeHooksMerger
         return root.ToJsonString(SerializerOptions);
     }
 
+    /// <summary>
+    /// Returns <see langword="true"/> when the given Claude settings JSON contains at least one
+    /// Isla hook entry. Never throws on empty or malformed JSON.
+    /// </summary>
+    public static bool IsInstalled(string? existingJson)
+    {
+        if (string.IsNullOrWhiteSpace(existingJson))
+        {
+            return false;
+        }
+
+        try
+        {
+            if (JsonNode.Parse(existingJson, documentOptions: ParseOptions) is not JsonObject root
+                || root["hooks"] is not JsonObject hooksObj)
+            {
+                return false;
+            }
+
+            foreach (var (_, eventNode) in hooksObj)
+            {
+                if (eventNode is not JsonArray eventArray)
+                {
+                    continue;
+                }
+
+                foreach (JsonNode? wrapperNode in eventArray)
+                {
+                    if (wrapperNode is not JsonObject wrapper || wrapper["hooks"] is not JsonArray innerHooks)
+                    {
+                        continue;
+                    }
+
+                    foreach (JsonNode? hookNode in innerHooks)
+                    {
+                        if (hookNode is JsonObject hookObj
+                            && TryGetString(hookObj, "command", out string? cmd)
+                            && IsIslaHookCommand(cmd))
+                        {
+                            return true;
+                        }
+                    }
+                }
+            }
+
+            return false;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
     private static void MergeEvent(JsonObject hooksObj, string eventName, string normalizedPath, bool matched)
     {
         if (hooksObj[eventName] is null)
@@ -221,7 +274,7 @@ public static class ClaudeHooksMerger
         }
     }
 
-    private static string FormatHookCommand(string hookExePath)
+    internal static string FormatHookCommand(string hookExePath)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(hookExePath);
 

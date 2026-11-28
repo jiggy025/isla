@@ -19,6 +19,12 @@ public static class Program
         Remove
     }
 
+    private enum HookCliTarget
+    {
+        Claude,
+        Antigravity
+    }
+
     private const string HookExeFileName = "Isla.Hook.exe";
     private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
 
@@ -96,6 +102,7 @@ public static class Program
         try
         {
             HookCliAction action = HookCliAction.None;
+            HookCliTarget target = HookCliTarget.Claude;
             string? settingsPath = null;
             string? hookExePath = null;
 
@@ -105,13 +112,22 @@ public static class Program
                 switch (arg)
                 {
                     case "--preview-hooks":
-                        if (!TrySetAction(ref action, HookCliAction.Preview, err)) return 1;
+                        if (!TrySetAction(ref action, ref target, HookCliAction.Preview, HookCliTarget.Claude, err)) return 1;
                         break;
                     case "--install-hooks":
-                        if (!TrySetAction(ref action, HookCliAction.Install, err)) return 1;
+                        if (!TrySetAction(ref action, ref target, HookCliAction.Install, HookCliTarget.Claude, err)) return 1;
                         break;
                     case "--remove-hooks":
-                        if (!TrySetAction(ref action, HookCliAction.Remove, err)) return 1;
+                        if (!TrySetAction(ref action, ref target, HookCliAction.Remove, HookCliTarget.Claude, err)) return 1;
+                        break;
+                    case "--preview-antigravity-hooks":
+                        if (!TrySetAction(ref action, ref target, HookCliAction.Preview, HookCliTarget.Antigravity, err)) return 1;
+                        break;
+                    case "--install-antigravity-hooks":
+                        if (!TrySetAction(ref action, ref target, HookCliAction.Install, HookCliTarget.Antigravity, err)) return 1;
+                        break;
+                    case "--remove-antigravity-hooks":
+                        if (!TrySetAction(ref action, ref target, HookCliAction.Remove, HookCliTarget.Antigravity, err)) return 1;
                         break;
                     default:
                         if (TryReadFlagValue(args, ref i, "--settings", out string? parsedSettings, out bool missingSettingsValue))
@@ -145,11 +161,13 @@ public static class Program
 
             if (action == HookCliAction.None)
             {
-                err.WriteLine("Expected one of --preview-hooks, --install-hooks, or --remove-hooks.");
+                err.WriteLine("Expected one of --preview-hooks, --install-hooks, --remove-hooks, --preview-antigravity-hooks, --install-antigravity-hooks, or --remove-antigravity-hooks.");
                 return 1;
             }
 
-            settingsPath ??= GetDefaultSettingsPath();
+            settingsPath ??= target == HookCliTarget.Antigravity
+                ? GetDefaultAntigravityHooksPath()
+                : GetDefaultSettingsPath();
 
             if (action is HookCliAction.Preview or HookCliAction.Install)
             {
@@ -172,12 +190,16 @@ public static class Program
             switch (action)
             {
                 case HookCliAction.Preview:
-                    stdout.WriteLine(ClaudeHooksMerger.Merge(existingJson, hookExePath!));
+                    stdout.WriteLine(target == HookCliTarget.Antigravity
+                        ? AntigravityHooksMerger.Merge(existingJson, hookExePath!)
+                        : ClaudeHooksMerger.Merge(existingJson, hookExePath!));
                     return 0;
 
                 case HookCliAction.Install:
                 {
-                    string mergedJson = ClaudeHooksMerger.Merge(existingJson, hookExePath!);
+                    string mergedJson = target == HookCliTarget.Antigravity
+                        ? AntigravityHooksMerger.Merge(existingJson, hookExePath!)
+                        : ClaudeHooksMerger.Merge(existingJson, hookExePath!);
                     string? parentDir = Path.GetDirectoryName(settingsPath);
                     if (!string.IsNullOrEmpty(parentDir))
                     {
@@ -195,7 +217,9 @@ public static class Program
 
                 case HookCliAction.Remove:
                 {
-                    string cleanedJson = ClaudeHooksMerger.Remove(existingJson);
+                    string cleanedJson = target == HookCliTarget.Antigravity
+                        ? AntigravityHooksMerger.Remove(existingJson)
+                        : ClaudeHooksMerger.Remove(existingJson);
                     File.Copy(settingsPath, settingsPath + ".bak", overwrite: true);
                     File.WriteAllText(settingsPath, cleanedJson, Utf8NoBom);
                     return 0;
@@ -218,11 +242,19 @@ public static class Program
             ".claude",
             "settings.json");
 
+    internal static string GetDefaultAntigravityHooksPath()
+        => Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+            ".gemini",
+            "config",
+            "hooks.json");
+
     private static bool HasHookManagementFlag(string[] args)
     {
         foreach (string arg in args)
         {
-            if (arg is "--preview-hooks" or "--install-hooks" or "--remove-hooks")
+            if (arg is "--preview-hooks" or "--install-hooks" or "--remove-hooks"
+                or "--preview-antigravity-hooks" or "--install-antigravity-hooks" or "--remove-antigravity-hooks")
             {
                 return true;
             }
@@ -254,15 +286,21 @@ public static class Program
         return null;
     }
 
-    private static bool TrySetAction(ref HookCliAction current, HookCliAction next, TextWriter err)
+    private static bool TrySetAction(
+        ref HookCliAction current,
+        ref HookCliTarget currentTarget,
+        HookCliAction next,
+        HookCliTarget nextTarget,
+        TextWriter err)
     {
-        if (current != HookCliAction.None && current != next)
+        if (current != HookCliAction.None && (current != next || currentTarget != nextTarget))
         {
-            err.WriteLine("Specify only one of --preview-hooks, --install-hooks, or --remove-hooks.");
+            err.WriteLine("Specify only one hook management action.");
             return false;
         }
 
         current = next;
+        currentTarget = nextTarget;
         return true;
     }
 
