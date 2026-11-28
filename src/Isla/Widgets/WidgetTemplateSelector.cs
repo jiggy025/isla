@@ -10,7 +10,7 @@ namespace Isla.Widgets;
 /// </summary>
 public sealed class WidgetTemplateSelector : DataTemplateSelector
 {
-    /// <summary>"Collapsed" or "Expanded".</summary>
+    /// <summary>"Collapsed", "Peek" or "Expanded".</summary>
     public string Mode { get; set; } = "Expanded";
 
     public override DataTemplate? SelectTemplate(object? item, DependencyObject container)
@@ -20,7 +20,10 @@ public sealed class WidgetTemplateSelector : DataTemplateSelector
             return null;
         }
 
-        return element.TryFindResource($"{item.GetType().Name}.{Mode}") as DataTemplate
+        var type = item.GetType().Name;
+        return element.TryFindResource($"{type}.{Mode}") as DataTemplate
+            // A widget without its own peek view peeks with its collapsed view.
+            ?? (Mode == "Peek" ? element.TryFindResource($"{type}.Collapsed") as DataTemplate : null)
             ?? element.TryFindResource("Widget.Fallback") as DataTemplate;
     }
 }

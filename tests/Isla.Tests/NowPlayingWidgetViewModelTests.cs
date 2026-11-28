@@ -183,6 +183,7 @@ public class NowPlayingWidgetViewModelTests
 
         Assert.False(vm.NextCommand.CanExecute(null));
         Assert.False(vm.SeekCommand.CanExecute(0.5));
+        Assert.False(vm.CanSeek); // the seek bar binds to this (bindings can't call CanExecute)
         Assert.True(vm.PlayPauseCommand.CanExecute(null));
     }
 

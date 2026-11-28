@@ -1,7 +1,8 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:clock="clr-namespace:Isla.Widgets.ClockBattery"
-                    xmlns:launcher="clr-namespace:Isla.Widgets.Launcher">
+                    xmlns:launcher="clr-namespace:Isla.Widgets.Launcher"
+                    xmlns:media="clr-namespace:Isla.Widgets.NowPlaying">
     <!-- Keys follow "{ViewModelTypeName}.{Collapsed|Expanded}" (see WidgetTemplateSelector). -->
 
     <DataTemplate x:Key="ClockBatteryWidgetViewModel.Collapsed">
@@ -14,6 +15,18 @@
 
     <DataTemplate x:Key="LauncherWidgetViewModel.Expanded">
         <launcher:LauncherExpandedView />
+    </DataTemplate>
+
+    <DataTemplate x:Key="NowPlayingWidgetViewModel.Collapsed">
+        <media:NowPlayingCollapsedView />
+    </DataTemplate>
+
+    <DataTemplate x:Key="NowPlayingWidgetViewModel.Peek">
+        <media:NowPlayingPeekView />
+    </DataTemplate>
+
+    <DataTemplate x:Key="NowPlayingWidgetViewModel.Expanded">
+        <media:NowPlayingExpandedView />
     </DataTemplate>
 
     <!-- Used when a widget has no template for the requested mode. -->

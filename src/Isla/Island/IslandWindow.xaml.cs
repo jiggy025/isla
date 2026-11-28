@@ -47,6 +47,11 @@ public partial class IslandWindow : Window
         Pill.Drop += OnPillDrop;
         dragLeaveTimer.Tick += (_, _) => EndDrag();
         dropCloseTimer.Tick += (_, _) => EndDrag();
+        peekTimer.Tick += (_, _) =>
+        {
+            peekTimer.Stop();
+            vm.EndPeek();
+        };
 
         ApplyState(vm.State, animate: false);
     }
@@ -62,6 +67,9 @@ public partial class IslandWindow : Window
 
     private bool openedByDrag;
 
+    // How long a peek stays open (spec: a brief grow, then back).
+    private readonly System.Windows.Threading.DispatcherTimer peekTimer = new() { Interval = TimeSpan.FromSeconds(3) };
+
     private void OnPillDragOver(object sender, DragEventArgs e)
     {
         dragLeaveTimer.Stop();
@@ -73,7 +81,7 @@ public partial class IslandWindow : Window
         else
         {
             e.Effects = DragDropEffects.Copy | DragDropEffects.Link;
-            if (vm.State == IslandState.Collapsed && vm.BeginDrag())
+            if (vm.State is IslandState.Collapsed or IslandState.Peek && vm.BeginDrag())
             {
                 openedByDrag = true;
             }
@@ -208,10 +216,24 @@ public partial class IslandWindow : Window
     private void ApplyState(IslandState state, bool animate)
     {
         CollapsedContent.Visibility = state == IslandState.Collapsed ? Visibility.Visible : Visibility.Collapsed;
+        PeekContent.Visibility = state == IslandState.Peek ? Visibility.Visible : Visibility.Collapsed;
         ExpandedContent.Visibility = state == IslandState.Expanded ? Visibility.Visible : Visibility.Collapsed;
 
-        UIElement content = state == IslandState.Expanded ? ExpandedContent : CollapsedContent;
+        UIElement content = state switch
+        {
+            IslandState.Expanded => ExpandedContent,
+            IslandState.Peek => PeekContent,
+            _ => CollapsedContent,
+        };
         IslandAnimator.AnimateTo(Pill, content, IslandLayout.Compute(shape, state), animate);
+
+        // A peek lasts a few seconds, then the view model shrinks it back.
+        // Every new peek (e.g. skipping songs quickly) restarts the countdown.
+        peekTimer.Stop();
+        if (state == IslandState.Peek)
+        {
+            peekTimer.Start();
+        }
 
         if (state != IslandState.Expanded && hwnd != IntPtr.Zero)
         {
@@ -233,6 +255,7 @@ public partial class IslandWindow : Window
         switch (vm.State)
         {
             case IslandState.Collapsed:
+            case IslandState.Peek: // clicking a peek opens the island on what it showed
                 // Allow focus only while expanded, so Esc and click-outside work.
                 previousForeground = NativeMethods.GetForegroundWindow();
                 WindowStyles.SetNoActivate(hwnd, false);

@@ -17,6 +17,7 @@
     <Window.Resources>
         <widgets:WidgetTemplateSelector x:Key="CollapsedSelector" Mode="Collapsed" />
         <widgets:WidgetTemplateSelector x:Key="ExpandedSelector" Mode="Expanded" />
+        <widgets:WidgetTemplateSelector x:Key="PeekSelector" Mode="Peek" />
         <island:SelectedDotConverter x:Key="DotOpacity" />
     </Window.Resources>
 
@@ -40,6 +41,12 @@
                                 Content="{Binding CollapsedWidget}"
                                 ContentTemplateSelector="{StaticResource CollapsedSelector}"
                                 Margin="14,0" />
+
+                <!-- Peek: a brief, bigger look at one widget (e.g. a new song). -->
+                <ContentControl x:Name="PeekContent"
+                                Content="{Binding PeekWidget}"
+                                ContentTemplateSelector="{StaticResource PeekSelector}"
+                                Margin="12,8,18,8" Visibility="Collapsed" />
 
                 <!-- Expanded: header with title + page dots, then the selected widget. -->
                 <DockPanel x:Name="ExpandedContent" Margin="20,14,20,16" Visibility="Collapsed">

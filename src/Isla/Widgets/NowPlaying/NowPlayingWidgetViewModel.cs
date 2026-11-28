@@ -76,6 +76,10 @@ public sealed class NowPlayingWidgetViewModel : ObservableObject, IWidget, IPeek
     /// <summary>False for live streams (no duration) and when nothing plays.</summary>
     public bool ShowTimeline { get => showTimeline; private set => SetProperty(ref showTimeline, value); }
 
+    private bool canSeek;
+    /// <summary>Whether the app allows seeking (for the seek bar's IsEnabled).</summary>
+    public bool CanSeek { get => canSeek; private set => SetProperty(ref canSeek, value); }
+
     private string positionText = "0:00";
     public string PositionText { get => positionText; private set => SetProperty(ref positionText, value); }
 
@@ -116,6 +120,7 @@ public sealed class NowPlayingWidgetViewModel : ObservableObject, IWidget, IPeek
         AppName = s.AppName;
         CollapsedText = s.Artist.Length > 0 ? $"{s.Title} — {s.Artist}" : s.Title;
         ShowTimeline = s.HasSession && s.Duration > TimeSpan.Zero;
+        CanSeek = ShowTimeline && s.CanSeek;
         DurationText = TimeFormat.Format(s.Duration);
 
         // Only decode the image again when the bytes actually changed.
