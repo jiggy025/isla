@@ -11,6 +11,12 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
 
+  <!-- WPF leaves System.IO out of implicit usings (Path clashes with WPF's Shapes.Path).
+       We never use Shapes.Path in code, so bring System.IO back project-wide. -->
+  <ItemGroup>
+    <Using Include="System.IO" />
+  </ItemGroup>
+
   <ItemGroup>
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.0" />
   </ItemGroup>
