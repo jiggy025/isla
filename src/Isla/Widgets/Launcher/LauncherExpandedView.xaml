@@ -1,4 +1,4 @@
-﻿<UserControl x:Class="Isla.Widgets.Launcher.LauncherExpandedView"
+<UserControl x:Class="Isla.Widgets.Launcher.LauncherExpandedView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:launcher="clr-namespace:Isla.Widgets.Launcher"
@@ -86,8 +86,8 @@
                                 Width="76" Height="70" Margin="2" Cursor="Hand">
                             <Button.ContextMenu>
                                 <ContextMenu>
-                                    <MenuItem Header="Add app or fileâ€¦" Click="OnAddFileClick" />
-                                    <MenuItem Header="Add folderâ€¦" Click="OnAddFolderClick" />
+                                    <MenuItem Header="Add app or file…" Click="OnAddFileClick" />
+                                    <MenuItem Header="Add folder…" Click="OnAddFolderClick" />
                                 </ContextMenu>
                             </Button.ContextMenu>
                             <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">

@@ -65,7 +65,7 @@
                            VerticalAlignment="Center" Margin="0,0,6,0" ToolTip="Background noise" />
                 <RadioButton Style="{StaticResource IslaChip}" Content="Off" GroupName="Noise"
                              IsChecked="{Binding Noise, Converter={StaticResource EnumEquals}, ConverterParameter=Off}" />
-                <RadioButton Style="{StaticResource IslaChip}" Content="{DynamicResource IslaForeground}" GroupName="Noise"
+                <RadioButton Style="{StaticResource IslaChip}" Content="White" GroupName="Noise"
                              IsChecked="{Binding Noise, Converter={StaticResource EnumEquals}, ConverterParameter=White}" />
                 <RadioButton Style="{StaticResource IslaChip}" Content="Pink" GroupName="Noise"
                              IsChecked="{Binding Noise, Converter={StaticResource EnumEquals}, ConverterParameter=Pink}" />

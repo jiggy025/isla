@@ -1,0 +1,40 @@
+using System.Runtime.CompilerServices;
+using System.Text;
+
+namespace Isla.Tests;
+
+// Guards against the two ways a scripted edit of the XAML broke the UI once:
+// text saved in the wrong encoding ("—" became "â€”"), and a label replaced by
+// a colour resource. Scans every .xaml file in src/Isla.
+public class XamlHygieneTests
+{
+    private static string SourceRoot([CallerFilePath] string thisFile = "") =>
+        Path.GetFullPath(Path.Combine(Path.GetDirectoryName(thisFile)!, "..", "..", "src", "Isla"));
+
+    private static IEnumerable<(string File, string Text)> XamlFiles() =>
+        Directory.EnumerateFiles(SourceRoot(), "*.xaml", SearchOption.AllDirectories)
+            .Where(f => !f.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}")
+                        && !f.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}"))
+            .Select(f => (f, File.ReadAllText(f, Encoding.UTF8)));
+
+    [Fact]
+    public void Xaml_files_exist() => Assert.NotEmpty(XamlFiles());
+
+    [Fact]
+    public void No_mojibake_in_xaml()
+    {
+        // "Â" and "â€" are what UTF-8 punctuation looks like when misread as ANSI.
+        var bad = XamlFiles().Where(x => x.Text.Contains('Â') || x.Text.Contains("â€")).Select(x => Path.GetFileName(x.File));
+        Assert.Empty(bad);
+    }
+
+    [Fact]
+    public void No_label_points_at_a_colour_resource()
+    {
+        var bad = XamlFiles()
+            .Where(x => x.Text.Contains("Content=\"{DynamicResource Isla") || x.Text.Contains("Text=\"{DynamicResource Isla")
+                        || x.Text.Contains("Header=\"{DynamicResource Isla"))
+            .Select(x => Path.GetFileName(x.File));
+        Assert.Empty(bad);
+    }
+}

@@ -1,4 +1,4 @@
-﻿<UserControl x:Class="Isla.Widgets.Clipboard.ClipboardExpandedView"
+<UserControl x:Class="Isla.Widgets.Clipboard.ClipboardExpandedView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Name="Root"
@@ -20,7 +20,7 @@
         </Button>
 
         <Grid>
-            <TextBlock Text="Copy something â€” it shows up here" FontSize="12" Opacity="0.5"
+            <TextBlock Text="Copy something — it shows up here" FontSize="12" Opacity="0.5"
                        HorizontalAlignment="Center" VerticalAlignment="Center">
                 <TextBlock.Style>
                     <Style TargetType="TextBlock">

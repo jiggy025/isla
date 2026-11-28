@@ -1,4 +1,4 @@
-﻿<UserControl x:Class="Isla.Widgets.NowPlaying.NowPlayingExpandedView"
+<UserControl x:Class="Isla.Widgets.NowPlaying.NowPlayingExpandedView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              Foreground="{DynamicResource IslaForeground}">
@@ -41,7 +41,7 @@
                 <TextBlock Text="{Binding TitleText}" FontSize="15" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
                 <TextBlock FontSize="12" Opacity="0.7" TextTrimming="CharacterEllipsis">
                     <Run Text="{Binding ArtistText, Mode=OneWay}" />
-                    <Run Text="  Â·  " /><Run Text="{Binding AppName, Mode=OneWay}" />
+                    <Run Text="  ·  " /><Run Text="{Binding AppName, Mode=OneWay}" />
                 </TextBlock>
 
                 <!-- Seek bar + times: hidden for live streams (no duration). -->
