@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Isla.Island;
 
 namespace Isla.Settings;
 
@@ -111,7 +112,46 @@ public sealed class SettingsService
         t.LongBreakMinutes = Math.Clamp(t.LongBreakMinutes, 1, 180);
         t.RoundsBeforeLongBreak = Math.Clamp(t.RoundsBeforeLongBreak, 1, 12);
         s.Timer = t;
+
+        s.Widgets = NormalizeWidgets(s.Widgets);
+        s.HideAgainSeconds = Math.Clamp(s.HideAgainSeconds, 0, 60);
+        if (!ThemeColors.TryParse(s.BackgroundColor, out _))
+        {
+            s.BackgroundColor = AppSettings.DefaultBackground;
+        }
+        if (s.TextColor is not null && !ThemeColors.TryParse(s.TextColor, out _))
+        {
+            s.TextColor = null; // back to "automatic"
+        }
         return s;
+    }
+
+    /// <summary>
+    /// Keeps the user's order, drops unknown/duplicate/null entries, appends any
+    /// widget that's missing (enabled), and guarantees at least one is shown.
+    /// </summary>
+    private static List<WidgetSetting> NormalizeWidgets(List<WidgetSetting>? input)
+    {
+        var result = new List<WidgetSetting>();
+        foreach (var w in input ?? [])
+        {
+            if (w is not null && WidgetIds.DefaultOrder.Contains(w.Id) && result.All(r => r.Id != w.Id))
+            {
+                result.Add(new WidgetSetting { Id = w.Id, Enabled = w.Enabled });
+            }
+        }
+        foreach (var id in WidgetIds.DefaultOrder)
+        {
+            if (result.All(r => r.Id != id))
+            {
+                result.Add(new WidgetSetting { Id = id });
+            }
+        }
+        if (!result.Any(r => r.Enabled))
+        {
+            result.First(r => r.Id == WidgetIds.Clock).Enabled = true;
+        }
+        return result;
     }
 
     private static void TryIo(Action action)

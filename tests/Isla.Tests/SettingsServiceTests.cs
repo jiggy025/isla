@@ -120,6 +120,66 @@ public sealed class SettingsServiceTests : IDisposable
     }
 
     [Fact]
+    public void Load_defaults_widgets_colours_and_behaviour()
+    {
+        var s = new SettingsService(tempDir).Load();
+
+        Assert.Equal(WidgetIds.DefaultOrder, s.Widgets.Select(w => w.Id));
+        Assert.All(s.Widgets, w => Assert.True(w.Enabled));
+        Assert.Equal("#FF0E0E0E", s.BackgroundColor);
+        Assert.Null(s.TextColor);
+        Assert.True(s.HideInFullScreen);
+        Assert.False(s.HoverToShow);
+        Assert.Equal(0, s.HideAgainSeconds);
+    }
+
+    [Fact]
+    public void Load_normalizes_widget_list()
+    {
+        File.WriteAllText(SettingsFile,
+            "{ \"Widgets\": [ {\"Id\":\"timer\",\"Enabled\":false}, {\"Id\":\"bogus\"}, {\"Id\":\"timer\"}, {\"Id\":\"clock\"}, null ] }");
+
+        var w = new SettingsService(tempDir).Load().Widgets;
+
+        Assert.Equal(["timer", "clock", "media", "notes", "clipboard", "volume", "launcher"], w.Select(x => x.Id));
+        Assert.False(w[0].Enabled);
+        Assert.All(w.Skip(1), x => Assert.True(x.Enabled));
+    }
+
+    [Fact]
+    public void Load_with_all_widgets_disabled_enables_clock()
+    {
+        var all = string.Join(",", WidgetIds.DefaultOrder.Select(id => $"{{\"Id\":\"{id}\",\"Enabled\":false}}"));
+        File.WriteAllText(SettingsFile, $"{{ \"Widgets\": [ {all} ] }}");
+
+        var w = new SettingsService(tempDir).Load().Widgets;
+
+        Assert.True(w.Single(x => x.Id == WidgetIds.Clock).Enabled);
+        Assert.Equal(1, w.Count(x => x.Enabled));
+    }
+
+    [Fact]
+    public void Load_clamps_hide_again_seconds()
+    {
+        File.WriteAllText(SettingsFile, "{ \"HideAgainSeconds\": -5 }");
+        Assert.Equal(0, new SettingsService(tempDir).Load().HideAgainSeconds);
+
+        File.WriteAllText(SettingsFile, "{ \"HideAgainSeconds\": 500 }");
+        Assert.Equal(60, new SettingsService(tempDir).Load().HideAgainSeconds);
+    }
+
+    [Fact]
+    public void Load_resets_unparseable_colours()
+    {
+        File.WriteAllText(SettingsFile, "{ \"BackgroundColor\": \"nope\", \"TextColor\": \"#12\" }");
+
+        var s = new SettingsService(tempDir).Load();
+
+        Assert.Equal("#FF0E0E0E", s.BackgroundColor);
+        Assert.Null(s.TextColor);
+    }
+
+    [Fact]
     public void Load_accepts_comments_trailing_commas_and_enum_names()
     {
         File.WriteAllText(SettingsFile, "{ // my settings\n \"Shape\": \"Floating\", }");

@@ -22,6 +22,46 @@ public sealed class AppSettings
 
     /// <summary>Play a short sound for urgent events (timer finished...). Spec 5.4.</summary>
     public bool AlertSound { get; set; } = true;
+
+    /// <summary>Every widget, in display order, each on or off.</summary>
+    public List<WidgetSetting> Widgets { get; set; } = WidgetIds.DefaultOrder.Select(id => new WidgetSetting { Id = id }).ToList();
+
+    /// <summary>"#RRGGBB" or "#AARRGGBB".</summary>
+    public string BackgroundColor { get; set; } = DefaultBackground;
+
+    /// <summary>Null = pick white or near-black automatically to suit the background.</summary>
+    public string? TextColor { get; set; }
+
+    public bool HideInFullScreen { get; set; } = true;
+
+    /// <summary>While hidden, pointing at the top edge brings the island back.</summary>
+    public bool HoverToShow { get; set; }
+
+    /// <summary>0 = off; otherwise hide again this many seconds after being brought back.</summary>
+    public int HideAgainSeconds { get; set; }
+
+    public const string DefaultBackground = "#FF0E0E0E";
+}
+
+/// <summary>One row of the widget list: which widget, and whether it's shown.</summary>
+public sealed class WidgetSetting
+{
+    public string Id { get; set; } = "";
+    public bool Enabled { get; set; } = true;
+}
+
+/// <summary>The fixed ids of Isla's widgets (they match each widget's IWidget.Id).</summary>
+public static class WidgetIds
+{
+    public const string Clock = "clock";
+    public const string Media = "media";
+    public const string Timer = "timer";
+    public const string Notes = "notes";
+    public const string Clipboard = "clipboard";
+    public const string Volume = "volume";
+    public const string Launcher = "launcher";
+
+    public static IReadOnlyList<string> DefaultOrder { get; } = [Clock, Media, Timer, Notes, Clipboard, Volume, Launcher];
 }
 
 /// <summary>Pomodoro lengths. Minutes are clamped to 1..180 when loaded.</summary>
