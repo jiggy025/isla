@@ -105,6 +105,48 @@ public sealed class DoNotDisturbTests : IDisposable
     }
 
     [Fact]
+    public async Task WindowsNotificationSource_CreateUnstarted_returns_needs_identity_without_blocking_or_logging()
+    {
+        var launcher = new SpyLauncher();
+        var log = new ErrorLog(tempDir);
+
+        using var source = WindowsNotificationSource.CreateUnstarted(launcher, log);
+
+        Assert.Equal(NotificationAccessStatus.NeedsIdentity, source.AccessStatus);
+        Assert.Empty(source.Current);
+        Assert.False(File.Exists(Path.Combine(tempDir, "error.log")));
+
+        await source.RequestAccessAsync();
+        Assert.Equal(NotificationAccessStatus.NeedsIdentity, source.AccessStatus);
+        Assert.False(File.Exists(Path.Combine(tempDir, "error.log")));
+    }
+
+    [Fact]
+    public void WindowsNotificationSource_OpenApp_after_dispose_is_noop()
+    {
+        var spy = new SpyLauncher();
+        var log = new ErrorLog(tempDir);
+        var source = WindowsNotificationSource.CreateUnstarted(spy, log);
+
+        source.Dispose();
+        source.OpenApp("Microsoft.WindowsStore_8wekyb3d8bbwe!App");
+
+        Assert.Empty(spy.Started);
+    }
+
+    [Theory]
+    [InlineData("  Discord  ", "com.squirrel.Discord.Discord", "Discord")]
+    [InlineData("", "Spotify.exe", "Spotify")]
+    [InlineData("", "", "Notification")]
+    [InlineData("   ", "   ", "Notification")]
+    [InlineData(null, null, "Notification")]
+    [InlineData("", "Pkg!", "Notification")]
+    public void ResolveAppName_falls_back_to_aumid_then_Notification(string? displayName, string? aumid, string expected)
+    {
+        Assert.Equal(expected, WindowsNotificationSource.ResolveAppName(displayName, aumid));
+    }
+
+    [Fact]
     public async Task OpenApp_validates_aumid_launches_explorer_and_logs_failures()
     {
         var spy = new SpyLauncher();

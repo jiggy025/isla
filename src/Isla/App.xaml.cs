@@ -109,7 +109,7 @@ public partial class App : Application
         StartNotesAutosave(notes);
 
         // ---- Stage 4 widgets ----
-        notificationSource = await WindowsNotificationSource.CreateAsync(shellLauncher, errorLog);
+        notificationSource = WindowsNotificationSource.CreateUnstarted(shellLauncher, errorLog);
         inbox = new InboxWidgetViewModel(
             notificationSource,
             new WindowsDoNotDisturbProvider(),
@@ -137,6 +137,10 @@ public partial class App : Application
         SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
         SystemEvents.TimeChanged += OnTimeChanged;
         SystemEvents.PowerModeChanged += OnPowerModeChanged;
+
+        // Request notification access after the island and pipe server are live so
+        // Windows' modal permission prompt never blocks startup.
+        await notificationSource.RequestAccessAsync();
     }
 
     /// <summary>

@@ -50,9 +50,7 @@ public static class ClaudeHooksMerger
     /// </summary>
     public static string Merge(string existingJson, string hookExePath)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(hookExePath);
-
-        string normalizedPath = hookExePath.Trim().Replace('\\', '/');
+        string normalizedPath = FormatHookCommand(hookExePath);
         JsonObject root = ParseRootObject(existingJson);
 
         if (root["hooks"] is null)
@@ -221,6 +219,20 @@ public static class ClaudeHooksMerger
 
             eventArray.Add(wrapper);
         }
+    }
+
+    private static string FormatHookCommand(string hookExePath)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(hookExePath);
+
+        string unquoted = hookExePath.Trim().Trim('"').Trim();
+        if (string.IsNullOrWhiteSpace(unquoted))
+        {
+            throw new ArgumentException("Hook executable path cannot be empty.", nameof(hookExePath));
+        }
+
+        string normalized = unquoted.Replace('\\', '/');
+        return normalized.Any(char.IsWhiteSpace) ? $"\"{normalized}\"" : normalized;
     }
 
     private static JsonObject ParseRootObject(string existingJson)

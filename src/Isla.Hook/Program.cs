@@ -19,23 +19,39 @@ public static class Program
         Remove
     }
 
+    private const string HookExeFileName = "Isla.Hook.exe";
     private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
 
     public static int Main(string[] args)
+        => RunMain(args, Console.IsInputRedirected, Console.OpenStandardInput, Console.Out, Console.Error);
+
+    internal static int RunMain(
+        string[] args,
+        bool isInputRedirected,
+        Func<Stream> openStandardInput,
+        TextWriter stdout,
+        TextWriter stderr)
     {
         if (HasHookManagementFlag(args))
         {
-            return RunCli(args, Console.Out, Console.Error);
+            return RunCli(args, stdout, stderr);
+        }
+
+        if (!isInputRedirected)
+        {
+            if (args.Length > 0)
+            {
+                stderr.WriteLine(
+                    "Unrecognized arguments. Usage: Isla.Hook.exe --preview-hooks | --install-hooks | --remove-hooks [--settings <path>] [--hook-exe <path>]");
+                return 1;
+            }
+
+            return 0;
         }
 
         try
         {
-            if (!Console.IsInputRedirected)
-            {
-                return 0;
-            }
-
-            using Stream stdin = Console.OpenStandardInput();
+            using Stream stdin = openStandardInput();
             return Run(args, stdin);
         }
         catch
@@ -46,6 +62,15 @@ public static class Program
     }
 
     internal static int RunCli(string[] args, TextWriter stdout, TextWriter? stderr = null)
+        => RunCliWithHost(args, stdout, stderr, Environment.ProcessPath, AppContext.BaseDirectory, File.Exists);
+
+    internal static int RunCliWithHost(
+        string[] args,
+        TextWriter stdout,
+        TextWriter? stderr,
+        string? processPath,
+        string? baseDirectory,
+        Func<string, bool> fileExists)
     {
         TextWriter err = stderr ?? TextWriter.Null;
 
@@ -90,6 +115,11 @@ public static class Program
 
                             hookExePath = parsedHookExe;
                         }
+                        else
+                        {
+                            err.WriteLine($"Unrecognized argument '{arg}'.");
+                            return 1;
+                        }
                         break;
                 }
             }
@@ -101,12 +131,15 @@ public static class Program
             }
 
             settingsPath ??= GetDefaultSettingsPath();
-            hookExePath ??= Environment.ProcessPath;
 
-            if (action is HookCliAction.Preview or HookCliAction.Install && string.IsNullOrWhiteSpace(hookExePath))
+            if (action is HookCliAction.Preview or HookCliAction.Install)
             {
-                err.WriteLine("Could not determine Isla.Hook.exe path. Pass --hook-exe <path>.");
-                return 1;
+                hookExePath ??= ResolveDefaultHookExePath(processPath, baseDirectory, fileExists);
+                if (string.IsNullOrWhiteSpace(hookExePath))
+                {
+                    err.WriteLine("Could not determine Isla.Hook.exe path. Pass --hook-exe <path>.");
+                    return 1;
+                }
             }
 
             bool exists = File.Exists(settingsPath);
@@ -179,6 +212,29 @@ public static class Program
         return false;
     }
 
+    internal static string? ResolveDefaultHookExePath(
+        string? processPath,
+        string? baseDirectory,
+        Func<string, bool> fileExists)
+    {
+        if (!string.IsNullOrWhiteSpace(processPath) &&
+            Path.GetFileName(processPath).Equals(HookExeFileName, StringComparison.OrdinalIgnoreCase))
+        {
+            return processPath;
+        }
+
+        if (!string.IsNullOrWhiteSpace(baseDirectory))
+        {
+            string candidate = Path.Combine(baseDirectory, HookExeFileName);
+            if (fileExists(candidate))
+            {
+                return candidate;
+            }
+        }
+
+        return null;
+    }
+
     private static bool TrySetAction(ref HookCliAction current, HookCliAction next, TextWriter err)
     {
         if (current != HookCliAction.None && current != next)
@@ -201,7 +257,9 @@ public static class Program
         string arg = args[index];
         if (arg == flagName)
         {
-            if (index + 1 >= args.Length || string.IsNullOrWhiteSpace(args[index + 1]))
+            if (index + 1 >= args.Length ||
+                string.IsNullOrWhiteSpace(args[index + 1]) ||
+                args[index + 1].StartsWith("--", StringComparison.Ordinal))
             {
                 value = null;
                 missingValue = true;

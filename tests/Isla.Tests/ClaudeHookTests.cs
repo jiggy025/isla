@@ -184,6 +184,51 @@ public sealed class ClaudeHookTests
         Assert.Equal("eq-pipe", Program.ParsePipeName(["--pipe=eq-pipe"]));
     }
 
+    [Fact]
+    public void Program_RunMain_rejects_unknown_args_when_not_redirected_and_fails_open_when_redirected()
+    {
+        using var errBadArgs = new StringWriter();
+        using var outBadArgs = new StringWriter();
+        int badExit = Program.RunMain(
+            ["--instll-hooks"],
+            isInputRedirected: false,
+            () => throw new InvalidOperationException("stdin should not be opened"),
+            outBadArgs,
+            errBadArgs);
+        Assert.Equal(1, badExit);
+        Assert.Contains("Usage:", errBadArgs.ToString());
+
+        using var errEmpty = new StringWriter();
+        using var outEmpty = new StringWriter();
+        int emptyExit = Program.RunMain(
+            [],
+            isInputRedirected: false,
+            () => throw new InvalidOperationException("stdin should not be opened"),
+            outEmpty,
+            errEmpty);
+        Assert.Equal(0, emptyExit);
+        Assert.Equal("", errEmpty.ToString());
+
+        using var errHook = new StringWriter();
+        using var outHook = new StringWriter();
+        int hookExit = Program.RunMain(
+            ["--unknown-flag"],
+            isInputRedirected: true,
+            () => new MemoryStream(),
+            outHook,
+            errHook);
+        Assert.Equal(0, hookExit);
+        Assert.Equal("", errHook.ToString());
+
+        int throwingHookExit = Program.RunMain(
+            ["--unknown-flag"],
+            isInputRedirected: true,
+            () => throw new IOException("stdin unavailable"),
+            outHook,
+            errHook);
+        Assert.Equal(0, throwingHookExit);
+    }
+
     private sealed class ThrowingStream : Stream
     {
         public override bool CanRead => true;

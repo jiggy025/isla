@@ -61,6 +61,23 @@ public sealed class WindowsNotificationSource : INotificationSource, IDisposable
     public event EventHandler<NotificationItem>? Added;
 
     /// <summary>
+    /// Creates a source immediately without querying WinRT or prompting for access.
+    /// Captures <see cref="SynchronizationContext.Current"/> so a subsequent
+    /// <see cref="RequestAccessAsync"/> call marshals updates back to the UI thread.
+    /// </summary>
+    public static WindowsNotificationSource CreateUnstarted(IProcessLauncher launcher, ErrorLog log)
+    {
+        ArgumentNullException.ThrowIfNull(launcher);
+        ArgumentNullException.ThrowIfNull(log);
+
+        SynchronizationContext? ui = SynchronizationContext.Current;
+        NotificationAccessStatus initialStatus = PackageIdentity.HasIdentity
+            ? NotificationAccessStatus.Unavailable
+            : NotificationAccessStatus.NeedsIdentity;
+        return new WindowsNotificationSource(null, ui, launcher, log, initialStatus);
+    }
+
+    /// <summary>
     /// Call from the UI thread. Never throws: unpackaged runs return immediately
     /// with <see cref="NotificationAccessStatus.NeedsIdentity"/>.
     /// </summary>
@@ -171,6 +188,11 @@ public sealed class WindowsNotificationSource : INotificationSource, IDisposable
 
     public void OpenApp(string appUserModelId)
     {
+        if (Volatile.Read(ref disposed))
+        {
+            return;
+        }
+
         string? target = NotificationAppLauncher.BuildShellTarget(appUserModelId);
         if (target is null)
         {
@@ -200,6 +222,21 @@ public sealed class WindowsNotificationSource : INotificationSource, IDisposable
             disposed = true;
             UnsubscribeLocked();
         }
+    }
+
+    /// <summary>
+    /// Resolves a non-blank app display name from Windows' display info, falling back
+    /// to <see cref="AppNames.FromAppId"/> and finally <c>"Notification"</c>.
+    /// </summary>
+    public static string ResolveAppName(string? displayName, string? aumid)
+    {
+        if (!string.IsNullOrWhiteSpace(displayName))
+        {
+            return displayName.Trim();
+        }
+
+        string fromAumid = AppNames.FromAppId(aumid ?? "").Trim();
+        return fromAumid.Length > 0 ? fromAumid : "Notification";
     }
 
     /// <summary>
@@ -498,9 +535,7 @@ public sealed class WindowsNotificationSource : INotificationSource, IDisposable
             // AppInfo can fail for legacy Win32 or uninstalled apps; fall back to AUMID.
         }
 
-        string appName = string.IsNullOrWhiteSpace(displayName)
-            ? AppNames.FromAppId(aumid)
-            : displayName.Trim();
+        string appName = ResolveAppName(displayName, aumid);
 
         IReadOnlyList<string?> textValues = Array.Empty<string?>();
         try

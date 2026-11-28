@@ -82,6 +82,7 @@ try {
     $now = Get-Date
     $cert = Get-ChildItem -Path "Cert:\CurrentUser\My" |
         Where-Object {
+            $_.HasPrivateKey -and
             $_.Subject -eq "CN=Isla" -and
             $_.NotAfter -gt $now -and
             ($_.EnhancedKeyUsageList | Where-Object { $_.ObjectId -eq "1.3.6.1.5.5.7.3.3" })
@@ -132,6 +133,12 @@ try {
     & $signTool sign /fd SHA256 /sha1 $cert.Thumbprint $msixPath
     if ($LASTEXITCODE -ne 0) {
         throw "signtool.exe failed with exit code $LASTEXITCODE."
+    }
+
+    $existingPackages = Get-AppxPackage -Name "Jiggy.Isla"
+    if ($existingPackages) {
+        Write-Host "Removing existing sparse package registration for Jiggy.Isla..."
+        $existingPackages | Remove-AppxPackage
     }
 
     Write-Host "Registering sparse package Jiggy.Isla with ExternalLocation '$ExternalLocation'..."

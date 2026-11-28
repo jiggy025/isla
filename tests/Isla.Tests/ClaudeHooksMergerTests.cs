@@ -364,6 +364,132 @@ public sealed class ClaudeHooksMergerTests : IDisposable
         Assert.Empty(FindHooksByCommand(cleanedSessionStart, "/Isla.Hook.exe"));
     }
 
+    [Fact]
+    public void Merge_strips_surrounding_quotes_and_quotes_paths_with_spaces()
+    {
+        const string pathWithSpaces = @"C:\Program Files\Isla Tools\Isla.Hook.exe";
+        const string quotedWithSpaces = @"  ""C:\Program Files\Isla Tools\Isla.Hook.exe""  ";
+        const string quotedWithoutSpaces = @"""D:\Isla\Isla.Hook.exe""";
+
+        string merged = ClaudeHooksMerger.Merge("{}", pathWithSpaces);
+        string mergedAgain = ClaudeHooksMerger.Merge(merged, quotedWithSpaces);
+
+        var hooks = JsonNode.Parse(mergedAgain)!["hooks"]!.AsObject();
+        foreach (string eventName in ClaudeHooksMerger.UnmatchedEvents.Concat(ClaudeHooksMerger.MatchedEvents))
+        {
+            var matches = FindHooksByCommand(hooks[eventName]!.AsArray(), "Isla.Hook.exe");
+            Assert.Single(matches);
+            Assert.Equal("\"C:/Program Files/Isla Tools/Isla.Hook.exe\"", matches[0]["command"]!.GetValue<string>());
+        }
+
+        string removed = ClaudeHooksMerger.Remove(mergedAgain);
+        Assert.Empty(JsonNode.Parse(removed)!["hooks"]!.AsObject());
+
+        string unquotedResult = ClaudeHooksMerger.Merge("{}", quotedWithoutSpaces);
+        var unquotedStop = FindHooksByCommand(
+            JsonNode.Parse(unquotedResult)!["hooks"]!["Stop"]!.AsArray(),
+            "Isla.Hook.exe");
+        Assert.Equal("D:/Isla/Isla.Hook.exe", Assert.Single(unquotedStop)["command"]!.GetValue<string>());
+    }
+
+    [Theory]
+    [InlineData("--setings")]
+    [InlineData("extra-positional")]
+    [InlineData("-h")]
+    public void Cli_rejects_unknown_flags_and_positional_args_without_modifying_settings(string badArg)
+    {
+        string settingsPath = Path.Combine(_tempDir, "settings.json");
+        const string original = """{"model":"opus"}""";
+        File.WriteAllText(settingsPath, original, new UTF8Encoding(false));
+        string hookExePath = Path.Combine(_tempDir, "Isla.Hook.exe");
+
+        using var stdout = new StringWriter();
+        using var stderr = new StringWriter();
+        int exit = Program.RunCli(
+            ["--install-hooks", badArg, "--settings", settingsPath, "--hook-exe", hookExePath],
+            stdout,
+            stderr);
+
+        Assert.Equal(1, exit);
+        Assert.Contains(badArg, stderr.ToString());
+        Assert.Equal(original, File.ReadAllText(settingsPath, Encoding.UTF8));
+        Assert.False(File.Exists(settingsPath + ".bak"));
+    }
+
+    [Fact]
+    public void Cli_rejects_missing_flag_values_without_modifying_settings()
+    {
+        string settingsPath = Path.Combine(_tempDir, "missing-val-settings.json");
+        const string original = """{"model":"sonnet"}""";
+        File.WriteAllText(settingsPath, original, new UTF8Encoding(false));
+        string hookExePath = Path.Combine(_tempDir, "Isla.Hook.exe");
+
+        string[][] invalidInvocations =
+        [
+            ["--install-hooks", "--settings"],
+            ["--install-hooks", "--settings="],
+            ["--install-hooks", "--settings", "--hook-exe", hookExePath],
+            ["--install-hooks", "--settings", settingsPath, "--hook-exe"],
+            ["--install-hooks", "--settings", settingsPath, "--hook-exe="],
+            ["--settings", settingsPath]
+        ];
+
+        foreach (string[] args in invalidInvocations)
+        {
+            using var stdout = new StringWriter();
+            using var stderr = new StringWriter();
+            int exit = Program.RunCli(args, stdout, stderr);
+
+            Assert.Equal(1, exit);
+            Assert.False(string.IsNullOrWhiteSpace(stderr.ToString()));
+            Assert.Equal(original, File.ReadAllText(settingsPath, Encoding.UTF8));
+        }
+    }
+
+    [Fact]
+    public void Cli_resolves_hook_exe_from_base_directory_when_hosted_by_dotnet_and_fails_when_missing()
+    {
+        string settingsPath = Path.Combine(_tempDir, "host-settings.json");
+        File.WriteAllText(settingsPath, "{}", new UTF8Encoding(false));
+
+        string hostDirWithExe = Path.Combine(_tempDir, "with-exe");
+        Directory.CreateDirectory(hostDirWithExe);
+        string localExe = Path.Combine(hostDirWithExe, "Isla.Hook.exe");
+        File.WriteAllText(localExe, "");
+
+        using var okOut = new StringWriter();
+        using var okErr = new StringWriter();
+        int okExit = Program.RunCliWithHost(
+            ["--preview-hooks", "--settings", settingsPath],
+            okOut,
+            okErr,
+            @"C:\Program Files\dotnet\dotnet.exe",
+            hostDirWithExe,
+            File.Exists);
+
+        Assert.Equal(0, okExit);
+        Assert.Equal("", okErr.ToString());
+        var previewRoot = JsonNode.Parse(okOut.ToString())!.AsObject();
+        var stopHooks = FindHooksByCommand(previewRoot["hooks"]!["Stop"]!.AsArray(), "Isla.Hook.exe");
+        Assert.Equal(localExe.Replace('\\', '/'), Assert.Single(stopHooks)["command"]!.GetValue<string>());
+
+        string emptyDir = Path.Combine(_tempDir, "without-exe");
+        Directory.CreateDirectory(emptyDir);
+        using var failOut = new StringWriter();
+        using var failErr = new StringWriter();
+        int failExit = Program.RunCliWithHost(
+            ["--install-hooks", "--settings", settingsPath],
+            failOut,
+            failErr,
+            @"C:\Program Files\dotnet\dotnet.exe",
+            emptyDir,
+            File.Exists);
+
+        Assert.Equal(1, failExit);
+        Assert.Contains("--hook-exe", failErr.ToString());
+        Assert.Equal("{}", File.ReadAllText(settingsPath, Encoding.UTF8));
+    }
+
     private static List<JsonObject> FindHooksByCommand(JsonArray eventArray, string commandSubstring)
         => FindHooksWithWrapper(eventArray, commandSubstring).Select(x => x.Hook).ToList();
 
