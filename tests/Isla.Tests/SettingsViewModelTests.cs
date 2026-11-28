@@ -98,6 +98,7 @@ public class SettingsViewModelTests
         var vm = Make();
 
         Assert.Equal(["Primary monitor", "Display 2 (1920×1080)", "Display 1 (2560×1440)"], vm.Monitors.Select(m => m.Label));
+        Assert.Equal("Primary monitor", vm.Monitors[0].ToString());
         Assert.Equal(@"\\.\DISPLAY1", vm.SelectedMonitor.DeviceName);
 
         vm.SelectedMonitor = vm.Monitors[0];

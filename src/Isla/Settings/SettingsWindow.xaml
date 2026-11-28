@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
         Title="Settings"
-        Width="520" Height="560" MinWidth="460" MinHeight="420"
+        Width="520" Height="600" MinWidth="460" MinHeight="420"
         ResizeMode="CanResize"
         WindowStyle="None"
         WindowStartupLocation="CenterScreen"
@@ -103,14 +103,14 @@
             <Setter Property="BorderBrush" Value="#14FFFFFF" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="CornerRadius" Value="12" />
-            <Setter Property="Padding" Value="16,13" />
-            <Setter Property="Margin" Value="0,0,0,14" />
+            <Setter Property="Padding" Value="15,11" />
+            <Setter Property="Margin" Value="0,0,0,11" />
         </Style>
 
         <Style x:Key="CardDivider" TargetType="Border">
             <Setter Property="Height" Value="1" />
             <Setter Property="Background" Value="#12FFFFFF" />
-            <Setter Property="Margin" Value="0,11" />
+            <Setter Property="Margin" Value="0,9" />
         </Style>
 
         <Style x:Key="GroupTitle" TargetType="TextBlock">
@@ -289,6 +289,7 @@
             <Setter Property="Foreground" Value="#FFFFFFFF" />
             <Setter Property="FontSize" Value="12.5" />
             <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="ComboBox">
@@ -316,7 +317,8 @@
                                     </ControlTemplate>
                                 </ToggleButton.Template>
                             </ToggleButton>
-                            <ContentPresenter Content="{TemplateBinding SelectionBoxItem}"
+                            <ContentPresenter x:Name="ContentSite"
+                                              Content="{TemplateBinding SelectionBoxItem}"
                                               ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
                                               ContentStringFormat="{TemplateBinding SelectionBoxItemStringFormat}"
                                               Margin="11,6,28,6"
@@ -480,8 +482,13 @@
                             <DockPanel>
                                 <ComboBox DockPanel.Dock="Right" Width="230"
                                           ItemsSource="{Binding Monitors}"
-                                          SelectedItem="{Binding SelectedMonitor}"
-                                          DisplayMemberPath="Label" />
+                                          SelectedItem="{Binding SelectedMonitor}">
+                                    <ComboBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis" />
+                                        </DataTemplate>
+                                    </ComboBox.ItemTemplate>
+                                </ComboBox>
                                 <StackPanel Margin="0,0,12,0" VerticalAlignment="Center">
                                     <TextBlock Text="Monitor" Style="{StaticResource RowTitle}" />
                                     <TextBlock Text="Choose which screen shows Isla." Style="{StaticResource Hint}" />

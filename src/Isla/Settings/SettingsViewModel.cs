@@ -16,7 +16,10 @@ public enum SettingsSection
 }
 
 /// <summary>One choice in the monitor dropdown. DeviceName null = "whichever is primary".</summary>
-public sealed record MonitorOption(string? DeviceName, string Label);
+public sealed record MonitorOption(string? DeviceName, string Label)
+{
+    public override string ToString() => Label;
+}
 
 /// <summary>One row in the widget list: on/off checkbox plus ▲▼ buttons.</summary>
 public sealed class WidgetRowViewModel : ObservableObject
