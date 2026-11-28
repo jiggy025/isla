@@ -7,7 +7,12 @@ using Isla.Island;
 using Isla.Settings;
 using Isla.Widgets.ClockBattery;
 using Isla.Widgets.Launcher;
+using Isla.Audio;
+using Isla.Widgets.Clipboard;
+using Isla.Widgets.Notes;
 using Isla.Widgets.NowPlaying;
+using Isla.Widgets.Timer;
+using Isla.Widgets.Volume;
 using Microsoft.Win32;
 
 namespace Isla;
@@ -29,6 +34,10 @@ public partial class App : Application
     private bool hiddenForFullScreen;
 
     private WindowsMediaSource? mediaSource;
+    private NAudioSoundPlayer? soundPlayer;
+    private Win32ClipboardWatcher? clipboardWatcher;
+    private CoreAudioMixer? audioMixer;
+    private NotesWidgetViewModel? notes;
 
     // "async void" is normally avoided, but it's the accepted exception for event
     // handlers and overrides like this one. Any exception still reaches the
@@ -68,7 +77,25 @@ public partial class App : Application
         mediaSource = await WindowsMediaSource.CreateAsync(errorLog);
         var media = new NowPlayingWidgetViewModel(mediaSource, new SystemClock(), BytesToImage);
 
-        var island = new IslandViewModel([clock, media, launcher]);
+        // ---- Stage 3a widgets ----
+        var folder = SettingsService.DefaultFolder;
+        var systemClock = new SystemClock();
+
+        soundPlayer = new NAudioSoundPlayer(errorLog);
+        var timer = new FocusTimerViewModel(systemClock, soundPlayer, settings.Timer, () => settings.AlertSound);
+
+        notes = new NotesWidgetViewModel(new FileNotesStore(folder), errorLog);
+
+        clipboardWatcher = new Win32ClipboardWatcher(errorLog);
+        var clipboard = new ClipboardHistoryViewModel(clipboardWatcher, new EncryptedPinStore(folder), systemClock, BytesToImage);
+
+        audioMixer = new CoreAudioMixer(errorLog);
+        var volume = new VolumeMixerViewModel(audioMixer, IconProvider.GetIcon);
+
+        StartTimerTicks(timer);
+        StartNotesAutosave(notes);
+
+        var island = new IslandViewModel([clock, media, timer, notes, clipboard, volume, launcher]);
         window = new IslandWindow(island, settings.Shape);
         window.OpenSettingsRequested += (_, _) => OpenSettingsFile(settingsService.FilePath);
         window.QuitRequested += (_, _) => Shutdown();
@@ -89,7 +116,11 @@ public partial class App : Application
         SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
         SystemEvents.TimeChanged -= OnTimeChanged;
         SystemEvents.PowerModeChanged -= OnPowerModeChanged;
+        notes?.SaveIfDirty(); // last chance for anything typed in the final second
         mediaSource?.Dispose();
+        soundPlayer?.Dispose();
+        clipboardWatcher?.Dispose();
+        audioMixer?.Dispose();
         singleInstance?.Dispose();
         base.OnExit(e);
     }
@@ -167,6 +198,40 @@ public partial class App : Application
         {
             window?.PlaceOn(currentMonitor);
         }
+    }
+
+    /// <summary>Ticks the focus timer every second, but only while it's running.</summary>
+    private static void StartTimerTicks(FocusTimerViewModel timer)
+    {
+        var ticker = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        ticker.Tick += (_, _) => timer.Tick();
+        timer.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(FocusTimerViewModel.IsRunning))
+            {
+                ticker.IsEnabled = timer.IsRunning; // no ticking (no CPU) while idle or paused
+            }
+        };
+    }
+
+    /// <summary>Saves notes a second after typing stops (the timer only runs while there are changes).</summary>
+    private static void StartNotesAutosave(NotesWidgetViewModel notes)
+    {
+        var saver = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        saver.Tick += (_, _) =>
+        {
+            notes.SaveIfDirty();
+            saver.IsEnabled = notes.IsDirty; // still dirty (save failed)? try again next second
+        };
+        notes.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(NotesWidgetViewModel.Text))
+            {
+                // Restart the countdown on each keystroke: save 1 s after the LAST one.
+                saver.Stop();
+                saver.Start();
+            }
+        };
     }
 
     private void StartClockTimer()
