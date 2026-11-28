@@ -66,6 +66,42 @@ public sealed class IslandViewModel : ObservableObject
     private IWidget? collapsedWidget;
     public IWidget? CollapsedWidget { get => collapsedWidget; private set => SetProperty(ref collapsedWidget, value); }
 
+    /// <summary>
+    /// Something is being dragged over the island: open it on the widget that
+    /// accepts drops. Returns false when there is no such widget or the island is hidden.
+    /// </summary>
+    public bool BeginDrag()
+    {
+        var index = DropTargetIndex();
+        if (index < 0 || State == IslandState.Hidden)
+        {
+            return false;
+        }
+
+        SelectedIndex = index;
+        SetState(IslandState.Expanded);
+        return true;
+    }
+
+    /// <summary>Hands dropped paths/links to the drop widget. Returns how many were added.</summary>
+    public int Drop(IReadOnlyList<string> paths)
+    {
+        var index = DropTargetIndex();
+        return index < 0 ? 0 : ((IFileDropTarget)Widgets[index]).AddPaths(paths);
+    }
+
+    private int DropTargetIndex()
+    {
+        for (var i = 0; i < Widgets.Count; i++)
+        {
+            if (Widgets[i] is IFileDropTarget)
+            {
+                return i;
+            }
+        }
+        return -1;
+    }
+
     private void SetState(IslandState next)
     {
         if (State == next)

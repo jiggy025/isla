@@ -17,6 +17,64 @@ public class IslandViewModelTests
 
     private static FakeWidget W(string id) => new(id, 10, true);
 
+    private sealed class FakeDropWidget() : ObservableObject, IWidget, IFileDropTarget
+    {
+        public List<string> Received { get; } = [];
+        public string Id => "drop";
+        public string Title => "Drop";
+        public int Priority => 0;
+        public bool IsActive => false;
+
+        public int AddPaths(IReadOnlyList<string> paths)
+        {
+            Received.AddRange(paths);
+            return paths.Count;
+        }
+    }
+
+    [Fact]
+    public void BeginDrag_expands_and_selects_the_drop_widget()
+    {
+        var drop = new FakeDropWidget();
+        var vm = new IslandViewModel([W("clock"), drop]);
+
+        Assert.True(vm.BeginDrag());
+
+        Assert.Equal(IslandState.Expanded, vm.State);
+        Assert.Same(drop, vm.SelectedWidget);
+    }
+
+    [Fact]
+    public void BeginDrag_without_a_drop_widget_does_nothing()
+    {
+        var vm = new IslandViewModel([W("clock")]);
+
+        Assert.False(vm.BeginDrag());
+        Assert.Equal(IslandState.Collapsed, vm.State);
+    }
+
+    [Fact]
+    public void BeginDrag_on_hidden_island_does_nothing()
+    {
+        var vm = new IslandViewModel([W("clock"), new FakeDropWidget()]);
+        vm.HideForNowCommand.Execute(null);
+
+        Assert.False(vm.BeginDrag());
+        Assert.Equal(IslandState.Hidden, vm.State);
+    }
+
+    [Fact]
+    public void Drop_forwards_paths_to_the_drop_widget()
+    {
+        var drop = new FakeDropWidget();
+        var vm = new IslandViewModel([W("clock"), drop]);
+
+        var added = vm.Drop([@"C:\a.exe", @"C:\b"]);
+
+        Assert.Equal(2, added);
+        Assert.Equal([@"C:\a.exe", @"C:\b"], drop.Received);
+    }
+
     [Fact]
     public void Collapsed_widget_is_highest_priority_active_one()
     {
