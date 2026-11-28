@@ -1,6 +1,8 @@
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Xml.Linq;
 using Isla.Audio;
 using Isla.Settings;
 using Isla.Widgets;
@@ -562,4 +564,67 @@ public sealed class GeneralSpaceViewModelTests : IDisposable
         Assert.Equal(1, afterClear.BadgeCount);
         Assert.Equal("s2", Assert.Single(afterClear.PeekItems).ClaudeSession!.SessionId);
     }
+
+    [Fact]
+    public void WidgetTemplates_registers_general_collapsed_and_expanded_templates()
+    {
+        var templatesPath = Path.GetFullPath(Path.Combine(
+            Path.GetDirectoryName(CallerPath())!, "..", "..", "src", "Isla", "Island", "WidgetTemplates.xaml"));
+        var doc = XDocument.Load(templatesPath);
+        XNamespace x = "http://schemas.microsoft.com/winfx/2006/xaml";
+        var keys = doc.Descendants()
+            .Select(e => e.Attribute(x + "Key")?.Value)
+            .Where(k => k is not null)
+            .ToHashSet(StringComparer.Ordinal);
+
+        Assert.Contains($"{nameof(GeneralSpaceViewModel)}.Collapsed", keys);
+        Assert.Contains($"{nameof(GeneralSpaceViewModel)}.Expanded", keys);
+    }
+
+    [Fact]
+    public void General_view_references_only_defined_resources_and_theme_brushes()
+    {
+        var sharedPath = Path.GetFullPath(Path.Combine(
+            Path.GetDirectoryName(CallerPath())!, "..", "..", "src", "Isla", "Island", "SharedStyles.xaml"));
+        var sharedDoc = XDocument.Load(sharedPath);
+        XNamespace x = "http://schemas.microsoft.com/winfx/2006/xaml";
+        var sharedKeys = sharedDoc.Descendants()
+            .Select(e => e.Attribute(x + "Key")?.Value)
+            .Where(k => k is not null)
+            .ToHashSet(StringComparer.Ordinal);
+
+        var viewPath = Path.GetFullPath(Path.Combine(
+            Path.GetDirectoryName(CallerPath())!, "..", "..", "src", "Isla", "Widgets", "General", "GeneralSpaceExpandedView.xaml"));
+        var viewText = File.ReadAllText(viewPath);
+        Assert.DoesNotContain("Â", viewText);
+        Assert.DoesNotContain("â€", viewText);
+
+        var viewDoc = XDocument.Parse(viewText);
+        var localKeys = viewDoc.Descendants()
+            .Select(e => e.Attribute(x + "Key")?.Value)
+            .Where(k => k is not null)
+            .ToHashSet(StringComparer.Ordinal);
+
+        var allAttrValues = viewDoc.Descendants().Attributes().Select(a => a.Value).ToList();
+        foreach (var val in allAttrValues)
+        {
+            if (val.Contains("StaticResource ", StringComparison.Ordinal))
+            {
+                var key = val.Split("StaticResource ")[1].TrimEnd('}', ' ').Split(',')[0].Trim();
+                Assert.True(sharedKeys.Contains(key) || localKeys.Contains(key),
+                    $"GeneralSpaceExpandedView.xaml references missing StaticResource '{key}'");
+            }
+
+            if (val.Contains("DynamicResource ", StringComparison.Ordinal))
+            {
+                var key = val.Split("DynamicResource ")[1].TrimEnd('}', ' ').Split(',')[0].Trim();
+                Assert.True(sharedKeys.Contains(key),
+                    $"GeneralSpaceExpandedView.xaml references missing DynamicResource '{key}'");
+            }
+
+            Assert.DoesNotContain("White", val, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    private static string CallerPath([CallerFilePath] string path = "") => path;
 }

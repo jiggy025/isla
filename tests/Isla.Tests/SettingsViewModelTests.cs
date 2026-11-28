@@ -234,4 +234,12 @@ public class SettingsViewModelTests
         Assert.Contains(vm.Widgets, w => w.Id == "inbox" && w.DisplayName == "Inbox");
         Assert.Contains(vm.Widgets, w => w.Id == "claude" && w.DisplayName == "Claude Code");
     }
+
+    [Fact]
+    public void Widget_rows_label_clock_as_general_clock_and_apps()
+    {
+        var vm = Make();
+
+        Assert.Contains(vm.Widgets, w => w.Id == WidgetIds.Clock && w.DisplayName == "General (clock & apps)");
+    }
 }

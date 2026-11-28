@@ -61,7 +61,7 @@ public sealed class SettingsViewModel : ObservableObject
 {
     private static readonly Dictionary<string, string> WidgetNames = new()
     {
-        [WidgetIds.Clock] = "Clock & battery",
+        [WidgetIds.Clock] = "General (clock & apps)",
         [WidgetIds.Media] = "Now playing",
         [WidgetIds.Timer] = "Focus timer",
         [WidgetIds.Notes] = "Notes",

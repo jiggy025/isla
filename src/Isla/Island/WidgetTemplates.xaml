@@ -1,6 +1,7 @@
 ﻿<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:clock="clr-namespace:Isla.Widgets.ClockBattery"
+                    xmlns:general="clr-namespace:Isla.Widgets.General"
                     xmlns:launcher="clr-namespace:Isla.Widgets.Launcher"
                     xmlns:media="clr-namespace:Isla.Widgets.NowPlaying"
                     xmlns:timer="clr-namespace:Isla.Widgets.Timer"
@@ -17,6 +18,15 @@
 
     <DataTemplate x:Key="ClockBatteryWidgetViewModel.Expanded">
         <clock:ClockBatteryExpandedView />
+    </DataTemplate>
+
+    <!-- ===== General Space ===== -->
+    <DataTemplate x:Key="GeneralSpaceViewModel.Collapsed">
+        <clock:ClockBatteryCollapsedView />
+    </DataTemplate>
+
+    <DataTemplate x:Key="GeneralSpaceViewModel.Expanded">
+        <general:GeneralSpaceExpandedView />
     </DataTemplate>
 
     <DataTemplate x:Key="LauncherWidgetViewModel.Expanded">
