@@ -15,8 +15,9 @@ public sealed class IslandViewModel : ObservableObject
 {
     public IslandViewModel(IEnumerable<IWidget> widgets)
     {
-        Widgets = new ObservableCollection<IWidget>(widgets);
-        foreach (var w in Widgets)
+        AllWidgets = widgets.ToList();
+        Widgets = new ObservableCollection<IWidget>(AllWidgets);
+        foreach (var w in AllWidgets)
         {
             // Observer pattern: when a widget's IsActive/Priority changes,
             // re-decide who owns the collapsed pill.
@@ -46,7 +47,34 @@ public sealed class IslandViewModel : ObservableObject
         RecomputeCollapsedWidget();
     }
 
+    /// <summary>Every widget Isla has, shown or not.</summary>
+    public IReadOnlyList<IWidget> AllWidgets { get; }
+
+    /// <summary>The widgets currently shown, in the user's order (see <see cref="SetVisibleWidgets"/>).</summary>
     public ObservableCollection<IWidget> Widgets { get; }
+
+    /// <summary>
+    /// Shows only these widgets, in this order (ids as in IWidget.Id; unknown ids
+    /// are skipped). Keeps the selected page if it's still shown.
+    /// </summary>
+    public void SetVisibleWidgets(IReadOnlyList<string> orderedIds)
+    {
+        var selected = SelectedWidget;
+        Widgets.Clear();
+        foreach (var id in orderedIds)
+        {
+            var widget = AllWidgets.FirstOrDefault(w => w.Id == id);
+            if (widget is not null && !Widgets.Contains(widget))
+            {
+                Widgets.Add(widget);
+            }
+        }
+
+        var index = selected is null ? -1 : Widgets.IndexOf(selected);
+        selectedIndex = -1; // force the change notification below
+        SelectedIndex = Math.Max(index, 0);
+        RecomputeCollapsedWidget();
+    }
 
     public IRelayCommand ExpandCommand { get; }
     public IRelayCommand CollapseCommand { get; }
@@ -74,7 +102,8 @@ public sealed class IslandViewModel : ObservableObject
         }
     }
 
-    public IWidget? SelectedWidget => Widgets.Count == 0 ? null : Widgets[SelectedIndex];
+    public IWidget? SelectedWidget =>
+        SelectedIndex >= 0 && SelectedIndex < Widgets.Count ? Widgets[SelectedIndex] : null;
 
     private IWidget? collapsedWidget;
     public IWidget? CollapsedWidget { get => collapsedWidget; private set => SetProperty(ref collapsedWidget, value); }
@@ -90,9 +119,9 @@ public sealed class IslandViewModel : ObservableObject
     /// </summary>
     public void Peek(IWidget widget)
     {
-        if (State is not (IslandState.Collapsed or IslandState.Peek))
+        if (State is not (IslandState.Collapsed or IslandState.Peek) || !Widgets.Contains(widget))
         {
-            return;
+            return; // open, hidden, or the widget is switched off in settings
         }
 
         PeekWidget = widget;

@@ -139,6 +139,67 @@ public class IslandViewModelTests
         Assert.Equal(IslandState.Peek, vm.State);
     }
 
+    // ---- Stage 3b: chosen, ordered widgets ----
+
+    [Fact]
+    public void SetVisibleWidgets_orders_and_hides()
+    {
+        var vm = new IslandViewModel([W("a"), W("b"), W("c")]);
+
+        vm.SetVisibleWidgets(["c", "a"]);
+
+        Assert.Equal(["c", "a"], vm.Widgets.Select(w => w.Id));
+        Assert.Equal(3, vm.AllWidgets.Count);
+    }
+
+    [Fact]
+    public void Hidden_widget_never_takes_the_pill()
+    {
+        var clock = new FakeWidget("clock", 10, true);
+        var timer = new FakeWidget("timer", 80, true);
+        var vm = new IslandViewModel([clock, timer]);
+        Assert.Same(timer, vm.CollapsedWidget);
+
+        vm.SetVisibleWidgets(["clock"]);
+
+        Assert.Same(clock, vm.CollapsedWidget);
+    }
+
+    [Fact]
+    public void Peek_from_hidden_widget_is_ignored()
+    {
+        var src = new FakePeekWidget();
+        var vm = new IslandViewModel([W("a"), src]);
+        vm.SetVisibleWidgets(["a"]);
+
+        src.RaisePeek();
+
+        Assert.Equal(IslandState.Collapsed, vm.State);
+    }
+
+    [Fact]
+    public void Selection_survives_reorder_and_falls_back_when_hidden()
+    {
+        var vm = new IslandViewModel([W("a"), W("b"), W("c")]);
+        vm.NextWidgetCommand.Execute(null); // "b"
+
+        vm.SetVisibleWidgets(["c", "b", "a"]);
+        Assert.Equal("b", vm.SelectedWidget?.Id);
+
+        vm.SetVisibleWidgets(["c", "a"]);
+        Assert.Equal("c", vm.SelectedWidget?.Id); // fell back to the first
+    }
+
+    [Fact]
+    public void Hidden_launcher_is_not_a_drop_target()
+    {
+        var vm = new IslandViewModel([W("a"), new FakeDropWidget()]);
+        vm.SetVisibleWidgets(["a"]);
+
+        Assert.False(vm.BeginDrag());
+        Assert.Equal(0, vm.Drop([@"C:\x.exe"]));
+    }
+
     [Fact]
     public void BeginDrag_expands_and_selects_the_drop_widget()
     {

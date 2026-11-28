@@ -102,6 +102,16 @@ public sealed class ClockBatteryWidgetViewModelTests : IDisposable
     }
 
     [Fact]
+    public void SetWorldClocks_replaces_list()
+    {
+        var vm = new ClockBatteryWidgetViewModel(clock, noBattery, ["Asia/Tokyo"]);
+
+        vm.SetWorldClocks(["Europe/London", "America/New_York"]);
+
+        Assert.Equal(["London", "New York"], vm.WorldClocks.Select(w => w.City));
+    }
+
+    [Fact]
     public void Clock_is_always_active_with_clock_priority()
     {
         var vm = Make(new BatteryStatus(false, 0, false, null));

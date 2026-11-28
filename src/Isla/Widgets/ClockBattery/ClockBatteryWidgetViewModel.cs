@@ -17,7 +17,7 @@ public sealed class ClockBatteryWidgetViewModel : ObservableObject, IWidget
 {
     private readonly IClock clock;
     private readonly IBatteryProvider battery;
-    private readonly IReadOnlyList<(string City, TimeZoneInfo Zone)> zones;
+    private IReadOnlyList<(string City, TimeZoneInfo Zone)> zones;
 
     public ClockBatteryWidgetViewModel(IClock clock, IBatteryProvider battery, IReadOnlyList<string> worldClockTimeZoneIds)
     {
@@ -59,6 +59,13 @@ public sealed class ClockBatteryWidgetViewModel : ObservableObject, IWidget
 
     private IReadOnlyList<WorldClockEntry> worldClocks = [];
     public IReadOnlyList<WorldClockEntry> WorldClocks { get => worldClocks; private set => SetProperty(ref worldClocks, value); }
+
+    /// <summary>Replaces the world clocks (from the settings window) and redraws.</summary>
+    public void SetWorldClocks(IReadOnlyList<string> timeZoneIds)
+    {
+        zones = ResolveZones(timeZoneIds);
+        Refresh();
+    }
 
     /// <summary>Re-reads the clock and battery. Called every minute and on battery events.</summary>
     public void Refresh()
