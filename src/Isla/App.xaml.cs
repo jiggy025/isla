@@ -16,14 +16,19 @@ namespace Isla;
 /// </summary>
 public partial class App : Application
 {
+    private readonly ErrorLog errorLog = new(SettingsService.DefaultFolder);
     private Mutex? singleInstance;
     private IslandWindow? window;
     private AppSettings settings = new();
+    private MonitorInfo? currentMonitor;
+    private ClockBatteryWidgetViewModel? clock;
+    private DispatcherTimer? clockTimer;
     private bool hiddenForFullScreen;
 
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        InstallSafetyNet();
 
         // A named mutex is a system-wide flag. If another Isla already holds it,
         // this copy quietly exits (e.g. startup entry + manual launch).
@@ -37,7 +42,7 @@ public partial class App : Application
         var settingsService = new SettingsService(SettingsService.DefaultFolder);
         settings = settingsService.Load();
 
-        var clock = new ClockBatteryWidgetViewModel(new SystemClock(), CreateBatteryProvider(), settings.WorldClockTimeZoneIds);
+        clock = new ClockBatteryWidgetViewModel(new SystemClock(), CreateBatteryProvider(), settings.WorldClockTimeZoneIds);
         var launcher = new LauncherWidgetViewModel(
             settings.LauncherItems, new ShellProcessLauncher(), t => File.Exists(t) || Directory.Exists(t));
         foreach (var entry in launcher.Entries)
@@ -49,19 +54,50 @@ public partial class App : Application
         window = new IslandWindow(island, settings.Shape);
         window.OpenSettingsRequested += (_, _) => OpenSettingsFile(settingsService.FilePath);
         window.QuitRequested += (_, _) => Shutdown();
-        window.PlaceOn(PickMonitor());
+        window.PlacementInvalidated += (_, _) => Replace();
+        Replace();
         window.Show();
 
-        StartClockTimer(clock);
+        StartClockTimer();
         StartFullScreenWatcher();
         SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
+        SystemEvents.TimeChanged += OnTimeChanged;
+        SystemEvents.PowerModeChanged += OnPowerModeChanged;
     }
 
     protected override void OnExit(ExitEventArgs e)
     {
-        SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged; // static event: always unsubscribe
+        // SystemEvents are static: always unsubscribe, or they keep objects alive.
+        SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
+        SystemEvents.TimeChanged -= OnTimeChanged;
+        SystemEvents.PowerModeChanged -= OnPowerModeChanged;
         singleInstance?.Dispose();
         base.OnExit(e);
+    }
+
+    /// <summary>
+    /// Last line of defence for an always-on app: log unexpected errors instead
+    /// of silently disappearing. UI-thread errors are marked handled so Isla keeps running.
+    /// </summary>
+    private void InstallSafetyNet()
+    {
+        DispatcherUnhandledException += (_, args) =>
+        {
+            errorLog.Append(args.Exception);
+            args.Handled = true;
+        };
+        AppDomain.CurrentDomain.UnhandledException += (_, args) =>
+        {
+            if (args.ExceptionObject is Exception ex)
+            {
+                errorLog.Append(ex);
+            }
+        };
+        TaskScheduler.UnobservedTaskException += (_, args) =>
+        {
+            errorLog.Append(args.Exception);
+            args.SetObserved();
+        };
     }
 
     private IBatteryProvider CreateBatteryProvider()
@@ -72,21 +108,39 @@ public partial class App : Application
         return new DispatcherBatteryProvider(provider, Dispatcher);
     }
 
-    private MonitorInfo PickMonitor() =>
-        MonitorPicker.Pick(MonitorService.GetMonitors(), settings.MonitorDeviceName);
-
-    private void StartClockTimer(ClockBatteryWidgetViewModel clock)
+    /// <summary>
+    /// Re-reads the monitors and re-centers the island. Monitors only change on
+    /// display/DPI events, so this isn't done on every full-screen check.
+    /// If Windows briefly reports no monitors, the last known one is kept.
+    /// </summary>
+    private void Replace()
     {
-        // First tick lands exactly on the next minute, then every 60 s.
-        var timer = new DispatcherTimer();
-        var now = DateTime.Now;
-        timer.Interval = TimeSpan.FromSeconds(60 - now.Second) - TimeSpan.FromMilliseconds(now.Millisecond);
-        timer.Tick += (_, _) =>
+        var picked = MonitorPicker.Pick(MonitorService.GetMonitors(), settings.MonitorDeviceName);
+        if (picked is not null)
         {
-            timer.Interval = TimeSpan.FromMinutes(1);
-            clock.Refresh();
-        };
-        timer.Start();
+            currentMonitor = picked;
+        }
+        if (currentMonitor is not null)
+        {
+            window?.PlaceOn(currentMonitor);
+        }
+    }
+
+    private void StartClockTimer()
+    {
+        // Each tick re-aims at the next whole minute, so the clock never drifts.
+        clockTimer = new DispatcherTimer { Interval = ClockSchedule.DelayToNextMinute(DateTime.Now) };
+        clockTimer.Tick += (_, _) => RefreshClock();
+        clockTimer.Start();
+    }
+
+    private void RefreshClock()
+    {
+        clock?.Refresh();
+        if (clockTimer is not null)
+        {
+            clockTimer.Interval = ClockSchedule.DelayToNextMinute(DateTime.Now);
+        }
     }
 
     private void StartFullScreenWatcher()
@@ -94,12 +148,12 @@ public partial class App : Application
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(750) };
         timer.Tick += (_, _) =>
         {
-            if (window is null || window.Handle == IntPtr.Zero)
+            if (window is null || window.Handle == IntPtr.Zero || currentMonitor is null)
             {
                 return;
             }
 
-            var fullScreen = FullScreenDetector.IsForegroundFullScreen(PickMonitor(), window.Handle);
+            var fullScreen = FullScreenDetector.IsForegroundFullScreen(currentMonitor, window.Handle);
             if (fullScreen && !hiddenForFullScreen)
             {
                 hiddenForFullScreen = true;
@@ -115,11 +169,25 @@ public partial class App : Application
         timer.Start();
     }
 
-    private void OnDisplaySettingsChanged(object? sender, EventArgs e) =>
-        // Monitor unplugged / resolution or scaling changed: re-pick and re-center.
-        Dispatcher.BeginInvoke(() => window?.PlaceOn(PickMonitor()));
+    // SystemEvents fire on a background thread: hop to the UI thread first.
+    private void OnDisplaySettingsChanged(object? sender, EventArgs e) => Dispatcher.BeginInvoke(Replace);
 
-    private static void OpenSettingsFile(string path)
+    private void OnTimeChanged(object? sender, EventArgs e) => Dispatcher.BeginInvoke(RefreshClock);
+
+    private void OnPowerModeChanged(object? sender, PowerModeChangedEventArgs e)
+    {
+        if (e.Mode == PowerModes.Resume)
+        {
+            // After sleep the clock (and maybe the monitors) are stale.
+            Dispatcher.BeginInvoke(() =>
+            {
+                RefreshClock();
+                Replace();
+            });
+        }
+    }
+
+    private void OpenSettingsFile(string path)
     {
         try
         {
@@ -127,8 +195,15 @@ public partial class App : Application
         }
         catch (System.ComponentModel.Win32Exception)
         {
-            // No app associated with .json: fall back to Notepad.
-            new ShellProcessLauncher().Start("notepad.exe", $"\"{path}\"");
+            try
+            {
+                // No app associated with .json: fall back to Notepad.
+                new ShellProcessLauncher().Start("notepad.exe", $"\"{path}\"");
+            }
+            catch (System.ComponentModel.Win32Exception ex)
+            {
+                errorLog.Append(ex);
+            }
         }
     }
 

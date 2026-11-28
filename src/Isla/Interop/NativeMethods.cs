@@ -49,6 +49,13 @@ internal static class NativeMethods
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     public static extern int GetClassName(IntPtr hWnd, StringBuilder className, int maxCount);
 
+    [DllImport("user32.dll")]
+    public static extern bool SetForegroundWindow(IntPtr hWnd);
+
+    /// <summary>True if the handle still refers to an existing window.</summary>
+    [DllImport("user32.dll")]
+    public static extern bool IsWindow(IntPtr hWnd);
+
     /// <summary>True when the window is maximized.</summary>
     [DllImport("user32.dll")]
     public static extern bool IsZoomed(IntPtr hWnd);

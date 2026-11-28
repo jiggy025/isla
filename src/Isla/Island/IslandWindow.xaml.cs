@@ -16,6 +16,10 @@ public partial class IslandWindow : Window
     private MonitorInfo? monitor;
     private IntPtr hwnd;
 
+    // The app you were using before clicking the island. Given focus back on
+    // Esc, so your next keystrokes don't vanish into the (now small) island.
+    private IntPtr previousForeground;
+
     public IslandWindow(IslandViewModel vm, IslandShape shape)
     {
         InitializeComponent();
@@ -39,6 +43,17 @@ public partial class IslandWindow : Window
 
     public event EventHandler? OpenSettingsRequested;
     public event EventHandler? QuitRequested;
+
+    /// <summary>Raised when the window's position may be stale (e.g. display scaling changed).</summary>
+    public event EventHandler? PlacementInvalidated;
+
+    protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
+    {
+        base.OnDpiChanged(oldDpi, newDpi);
+        // WPF resizes the window for the new DPI around Windows' suggested rect,
+        // which isn't centered. Let App re-measure monitors and re-center after that.
+        Dispatcher.BeginInvoke(() => PlacementInvalidated?.Invoke(this, EventArgs.Empty));
+    }
 
     /// <summary>Centers the window on the top edge of <paramref name="target"/>.</summary>
     public void PlaceOn(MonitorInfo target)
@@ -87,6 +102,14 @@ public partial class IslandWindow : Window
         {
             // Back to "never take focus" whenever we're not open.
             WindowStyles.SetNoActivate(hwnd, true);
+
+            // Closed by Esc / menu while we still have focus: hand focus back.
+            // (Click-outside needs nothing: the clicked window already took focus.)
+            if (IsActive && previousForeground != IntPtr.Zero && NativeMethods.IsWindow(previousForeground))
+            {
+                NativeMethods.SetForegroundWindow(previousForeground);
+            }
+            previousForeground = IntPtr.Zero;
         }
     }
 
@@ -96,6 +119,7 @@ public partial class IslandWindow : Window
         {
             case IslandState.Collapsed:
                 // Allow focus only while expanded, so Esc and click-outside work.
+                previousForeground = NativeMethods.GetForegroundWindow();
                 WindowStyles.SetNoActivate(hwnd, false);
                 vm.ExpandCommand.Execute(null);
                 Activate();
