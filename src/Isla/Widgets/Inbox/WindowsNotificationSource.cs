@@ -147,7 +147,7 @@ public sealed class WindowsNotificationSource : INotificationSource, IDisposable
             return;
         }
 
-        Publish(version, NotificationAccessStatus.Allowed, snapshot ?? Array.Empty<NotificationItem>(), emitAdded: false);
+        Publish(version, NotificationAccessStatus.Allowed, snapshot, emitAdded: false);
         Subscribe(activeListener);
     }
 
@@ -260,6 +260,43 @@ public sealed class WindowsNotificationSource : INotificationSource, IDisposable
         knownIds.Clear();
         knownIds.UnionWith(nextIds);
         return added ?? (IReadOnlyList<NotificationItem>)Array.Empty<NotificationItem>();
+    }
+
+    /// <summary>
+    /// Applies one status/snapshot update to the tracked notification state, preserving
+    /// existing <paramref name="current"/>, <paramref name="knownIds"/>, and
+    /// <paramref name="hasInitialSnapshot"/> when <paramref name="snapshot"/> is <see langword="null"/>
+    /// due to a transient read error while access remains <see cref="NotificationAccessStatus.Allowed"/>.
+    /// </summary>
+    public static IReadOnlyList<NotificationItem> ApplyStateTransition(
+        HashSet<uint> knownIds,
+        ref bool hasInitialSnapshot,
+        ref NotificationAccessStatus accessStatus,
+        ref IReadOnlyList<NotificationItem> current,
+        NotificationAccessStatus nextStatus,
+        IReadOnlyList<NotificationItem>? snapshot,
+        bool emitAdded)
+    {
+        if (nextStatus != NotificationAccessStatus.Allowed)
+        {
+            knownIds.Clear();
+            hasInitialSnapshot = false;
+            accessStatus = nextStatus;
+            current = Array.Empty<NotificationItem>();
+            return Array.Empty<NotificationItem>();
+        }
+
+        accessStatus = NotificationAccessStatus.Allowed;
+        if (snapshot is null)
+        {
+            return Array.Empty<NotificationItem>();
+        }
+
+        bool allowAdded = emitAdded && hasInitialSnapshot;
+        IReadOnlyList<NotificationItem> added = DiffKnownIds(knownIds, snapshot, allowAdded);
+        hasInitialSnapshot = true;
+        current = snapshot;
+        return added;
     }
 
     private static NotificationAccessStatus MapAccessStatus(UserNotificationListenerAccessStatus status) =>
@@ -545,7 +582,7 @@ public sealed class WindowsNotificationSource : INotificationSource, IDisposable
     private void Publish(
         int version,
         NotificationAccessStatus status,
-        IReadOnlyList<NotificationItem> snapshot,
+        IReadOnlyList<NotificationItem>? snapshot,
         bool emitAdded)
     {
         PostToUi(() =>
@@ -558,11 +595,18 @@ public sealed class WindowsNotificationSource : INotificationSource, IDisposable
                     return;
                 }
 
-                bool allowAdded = emitAdded && hasInitialSnapshot;
-                addedItems = DiffKnownIds(knownIds, snapshot, allowAdded);
-                hasInitialSnapshot = status == NotificationAccessStatus.Allowed;
-                AccessStatus = status;
-                Current = snapshot;
+                NotificationAccessStatus accessStatus = AccessStatus;
+                IReadOnlyList<NotificationItem> current = Current;
+                addedItems = ApplyStateTransition(
+                    knownIds,
+                    ref hasInitialSnapshot,
+                    ref accessStatus,
+                    ref current,
+                    status,
+                    snapshot,
+                    emitAdded);
+                AccessStatus = accessStatus;
+                Current = current;
             }
 
             Changed?.Invoke(this, EventArgs.Empty);

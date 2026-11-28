@@ -164,4 +164,65 @@ public sealed class DoNotDisturbTests : IDisposable
         var thirdAdded = WindowsNotificationSource.DiffKnownIds(known, [Item(1), Item(2), Item(3)], emitAdded: true);
         Assert.Equal([2u], thirdAdded.Select(i => i.Id).ToArray());
     }
+
+    [Fact]
+    public void ApplyStateTransition_preserves_startup_suppression_and_current_on_transient_null_snapshot()
+    {
+        var known = new HashSet<uint>();
+        bool hasInitialSnapshot = false;
+        NotificationAccessStatus status = NotificationAccessStatus.Unavailable;
+        IReadOnlyList<NotificationItem> current = Array.Empty<NotificationItem>();
+
+        // 1. Initial RequestAccessAsync succeeds for Allowed, but GetNotificationsAsync fails transiently (snapshot == null).
+        var onTransientInit = WindowsNotificationSource.ApplyStateTransition(
+            known, ref hasInitialSnapshot, ref status, ref current,
+            NotificationAccessStatus.Allowed, snapshot: null, emitAdded: false);
+
+        Assert.Equal(NotificationAccessStatus.Allowed, status);
+        Assert.False(hasInitialSnapshot);
+        Assert.Empty(onTransientInit);
+        Assert.Empty(known);
+        Assert.Empty(current);
+
+        // 2. First NotificationChanged refresh succeeds with startup backlog [1, 2]:
+        // must seed knownIds quietly WITHOUT emitting Added peeks.
+        NotificationItem[] backlog = [Item(1), Item(2)];
+        var onFirstRealSnapshot = WindowsNotificationSource.ApplyStateTransition(
+            known, ref hasInitialSnapshot, ref status, ref current,
+            NotificationAccessStatus.Allowed, backlog, emitAdded: true);
+
+        Assert.True(hasInitialSnapshot);
+        Assert.Empty(onFirstRealSnapshot);
+        Assert.Equal([1u, 2u], known.OrderBy(x => x).ToArray());
+        Assert.Equal([1u, 2u], current.Select(i => i.Id).ToArray());
+
+        // 3. A retry RequestAccessAsync hits a transient read failure (snapshot == null):
+        // must keep existing Current, knownIds, and hasInitialSnapshot intact.
+        var onTransientRetry = WindowsNotificationSource.ApplyStateTransition(
+            known, ref hasInitialSnapshot, ref status, ref current,
+            NotificationAccessStatus.Allowed, snapshot: null, emitAdded: false);
+
+        Assert.True(hasInitialSnapshot);
+        Assert.Empty(onTransientRetry);
+        Assert.Equal([1u, 2u], known.OrderBy(x => x).ToArray());
+        Assert.Equal([1u, 2u], current.Select(i => i.Id).ToArray());
+
+        // 4. Subsequent refresh adds notification 3: only 3 is emitted.
+        var onNewNotification = WindowsNotificationSource.ApplyStateTransition(
+            known, ref hasInitialSnapshot, ref status, ref current,
+            NotificationAccessStatus.Allowed, [Item(1), Item(2), Item(3)], emitAdded: true);
+
+        Assert.Equal([3u], onNewNotification.Select(i => i.Id).ToArray());
+
+        // 5. Revoking access resets state cleanly.
+        var onDenied = WindowsNotificationSource.ApplyStateTransition(
+            known, ref hasInitialSnapshot, ref status, ref current,
+            NotificationAccessStatus.Denied, Array.Empty<NotificationItem>(), emitAdded: false);
+
+        Assert.Equal(NotificationAccessStatus.Denied, status);
+        Assert.False(hasInitialSnapshot);
+        Assert.Empty(onDenied);
+        Assert.Empty(known);
+        Assert.Empty(current);
+    }
 }
