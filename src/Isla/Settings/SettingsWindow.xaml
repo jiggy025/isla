@@ -1,214 +1,664 @@
 ﻿<Window x:Class="Isla.Settings.SettingsWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Isla settings"
-        Width="460" Height="640" MinHeight="400" ResizeMode="CanResize"
+        xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+        Title="Settings"
+        Width="520" Height="560" MinWidth="460" MinHeight="420"
+        ResizeMode="CanResize"
+        WindowStyle="None"
         WindowStartupLocation="CenterScreen"
-        Background="#FF161616" Foreground="White"
+        Background="#FF121212" Foreground="#FFFFFFFF"
         FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="13">
+    <shell:WindowChrome.WindowChrome>
+        <shell:WindowChrome CaptionHeight="48"
+                            CornerRadius="12"
+                            GlassFrameThickness="0"
+                            ResizeBorderThickness="6"
+                            UseAeroCaptionButtons="False" />
+    </shell:WindowChrome.WindowChrome>
+
     <Window.Resources>
-        <!-- Fixed dark look: these override the island's theme brushes for this
-             window only, so recolouring the island doesn't recolour this window. -->
-        <SolidColorBrush x:Key="IslaBackground" Color="#FF161616" />
+        <!-- Fixed dark look: overrides the island's live theme brushes for this window only. -->
+        <SolidColorBrush x:Key="IslaBackground" Color="#FF121212" />
         <SolidColorBrush x:Key="IslaForeground" Color="#FFFFFFFF" />
-        <SolidColorBrush x:Key="IslaSubtle" Color="#22FFFFFF" />
+        <SolidColorBrush x:Key="IslaSubtle" Color="#20FFFFFF" />
         <SolidColorBrush x:Key="IslaTrack" Color="#44FFFFFF" />
 
-        <Style x:Key="Section" TargetType="TextBlock">
-            <Setter Property="FontSize" Value="12" />
+        <!-- Top category tab pill (inside custom frameless header). -->
+        <Style x:Key="TabPill" TargetType="RadioButton">
+            <Setter Property="Foreground" Value="#99FFFFFF" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="FontWeight" Value="Medium" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Margin" Value="0,0,4,0" />
+            <Setter Property="shell:WindowChrome.IsHitTestVisibleInChrome" Value="True" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="Bg" Background="Transparent" CornerRadius="14" Padding="12,5">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="#14FFFFFF" />
+                                <Setter Property="Foreground" Value="#DDFFFFFF" />
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="#24FFFFFF" />
+                                <Setter Property="Foreground" Value="#FFFFFFFF" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Window caption buttons (minimize / close) without classic Win32 chrome. -->
+        <Style x:Key="CaptionButton" TargetType="Button">
+            <Setter Property="Width" Value="30" />
+            <Setter Property="Height" Value="30" />
+            <Setter Property="FontFamily" Value="Segoe MDL2 Assets" />
+            <Setter Property="FontSize" Value="10" />
+            <Setter Property="Foreground" Value="#AAFFFFFF" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="shell:WindowChrome.IsHitTestVisibleInChrome" Value="True" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bg" Background="Transparent" CornerRadius="8">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="#1FFFFFFF" />
+                                <Setter Property="Foreground" Value="#FFFFFFFF" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="CloseCaptionButton" TargetType="Button" BasedOn="{StaticResource CaptionButton}">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bg" Background="Transparent" CornerRadius="8">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="#FFE04343" />
+                                <Setter Property="Foreground" Value="#FFFFFFFF" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Friendly grouped card container. -->
+        <Style x:Key="SettingsCard" TargetType="Border">
+            <Setter Property="Background" Value="#FF1B1B1B" />
+            <Setter Property="BorderBrush" Value="#14FFFFFF" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="12" />
+            <Setter Property="Padding" Value="16,13" />
+            <Setter Property="Margin" Value="0,0,0,14" />
+        </Style>
+
+        <Style x:Key="CardDivider" TargetType="Border">
+            <Setter Property="Height" Value="1" />
+            <Setter Property="Background" Value="#12FFFFFF" />
+            <Setter Property="Margin" Value="0,11" />
+        </Style>
+
+        <Style x:Key="GroupTitle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11.5" />
             <Setter Property="FontWeight" Value="SemiBold" />
-            <Setter Property="Opacity" Value="0.6" />
-            <Setter Property="Margin" Value="0,22,0,8" />
+            <Setter Property="Foreground" Value="#88FFFFFF" />
+            <Setter Property="Margin" Value="4,2,0,7" />
         </Style>
+
+        <Style x:Key="RowTitle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="Foreground" Value="#F2FFFFFF" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+
         <Style x:Key="Hint" TargetType="TextBlock">
-            <Setter Property="FontSize" Value="11" />
-            <Setter Property="Opacity" Value="0.5" />
+            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="Foreground" Value="#80FFFFFF" />
             <Setter Property="TextWrapping" Value="Wrap" />
-            <Setter Property="Margin" Value="0,4,0,0" />
+            <Setter Property="Margin" Value="0,2,0,0" />
         </Style>
+
         <Style x:Key="Error" TargetType="TextBlock">
-            <Setter Property="FontSize" Value="11" />
+            <Setter Property="FontSize" Value="11.5" />
             <Setter Property="Foreground" Value="#FFFF8A80" />
-            <Setter Property="Margin" Value="0,4,0,0" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="Margin" Value="0,6,0,0" />
         </Style>
-        <Style TargetType="CheckBox">
-            <Setter Property="Foreground" Value="White" />
-            <Setter Property="Margin" Value="0,4" />
+
+        <!-- Modern pill toggle switch (replaces harsh square Win32 CheckBox). -->
+        <Style x:Key="IslaToggle" TargetType="CheckBox">
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="CheckBox">
+                        <Border x:Name="Track" Width="38" Height="22" CornerRadius="11"
+                                Background="#26FFFFFF" BorderBrush="#1AFFFFFF" BorderThickness="1"
+                                Padding="3">
+                            <Ellipse x:Name="Knob" Width="14" Height="14"
+                                     Fill="#CCFFFFFF" HorizontalAlignment="Left" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Track" Property="Background" Value="#36FFFFFF" />
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Track" Property="Background" Value="#FFFFFFFF" />
+                                <Setter TargetName="Track" Property="BorderBrush" Value="#FFFFFFFF" />
+                                <Setter TargetName="Knob" Property="Fill" Value="#FF141414" />
+                                <Setter TargetName="Knob" Property="HorizontalAlignment" Value="Right" />
+                            </Trigger>
+                            <MultiTrigger>
+                                <MultiTrigger.Conditions>
+                                    <Condition Property="IsChecked" Value="True" />
+                                    <Condition Property="IsMouseOver" Value="True" />
+                                </MultiTrigger.Conditions>
+                                <Setter TargetName="Track" Property="Background" Value="#E6FFFFFF" />
+                            </MultiTrigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
+
+        <!-- Rounded dark TextBox. -->
         <Style TargetType="TextBox">
             <Setter Property="Background" Value="#FF242424" />
-            <Setter Property="Foreground" Value="White" />
-            <Setter Property="CaretBrush" Value="White" />
-            <Setter Property="BorderBrush" Value="#33FFFFFF" />
-            <Setter Property="Padding" Value="6,3" />
+            <Setter Property="Foreground" Value="#FFFFFFFF" />
+            <Setter Property="CaretBrush" Value="#FFFFFFFF" />
+            <Setter Property="SelectionBrush" Value="#44FFFFFF" />
+            <Setter Property="BorderBrush" Value="#24FFFFFF" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Padding" Value="10,6" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TextBox">
+                        <Border x:Name="Box"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="8">
+                            <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Box" Property="BorderBrush" Value="#40FFFFFF" />
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Box" Property="BorderBrush" Value="#88FFFFFF" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
-        <!-- Standard light-themed controls: give them dark text so it stays readable. -->
+
+        <!-- Clean dark rounded button. -->
+        <Style x:Key="DarkButton" TargetType="Button">
+            <Setter Property="Foreground" Value="#FFFFFFFF" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Padding" Value="14,6" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bg" Background="#24FFFFFF" CornerRadius="8" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="#38FFFFFF" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="#4AFFFFFF" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="FooterGhostButton" TargetType="Button">
+            <Setter Property="Foreground" Value="#88FFFFFF" />
+            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Padding" Value="8,4" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bg" Background="Transparent" CornerRadius="7" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="#16FFFFFF" />
+                                <Setter Property="Foreground" Value="#FFFFFFFF" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Custom dark ComboBox so dropdowns match Isla instead of Win32 white. -->
+        <Style TargetType="ComboBoxItem">
+            <Setter Property="Foreground" Value="#E6FFFFFF" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Padding" Value="10,7" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ComboBoxItem">
+                        <Border x:Name="Bg" Background="{TemplateBinding Background}" CornerRadius="6"
+                                Padding="{TemplateBinding Padding}" Margin="3,1">
+                            <ContentPresenter />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsHighlighted" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="#24FFFFFF" />
+                                <Setter Property="Foreground" Value="#FFFFFFFF" />
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="#1AFFFFFF" />
+                                <Setter Property="Foreground" Value="#FFFFFFFF" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
         <Style TargetType="ComboBox">
-            <Setter Property="Foreground" Value="Black" />
+            <Setter Property="Foreground" Value="#FFFFFFFF" />
+            <Setter Property="FontSize" Value="12.5" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ComboBox">
+                        <Grid>
+                            <ToggleButton x:Name="Toggle"
+                                          IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}"
+                                          Focusable="False" ClickMode="Press" Cursor="Hand">
+                                <ToggleButton.Template>
+                                    <ControlTemplate TargetType="ToggleButton">
+                                        <Border x:Name="Bg" Background="#FF242424" BorderBrush="#24FFFFFF"
+                                                BorderThickness="1" CornerRadius="8" Padding="10,6">
+                                            <DockPanel>
+                                                <TextBlock DockPanel.Dock="Right" Text="&#xE70D;"
+                                                           FontFamily="Segoe MDL2 Assets" FontSize="10"
+                                                           Foreground="#99FFFFFF" VerticalAlignment="Center"
+                                                           Margin="8,0,0,0" />
+                                                <ContentPresenter />
+                                            </DockPanel>
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="Bg" Property="BorderBrush" Value="#44FFFFFF" />
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </ToggleButton.Template>
+                            </ToggleButton>
+                            <ContentPresenter Content="{TemplateBinding SelectionBoxItem}"
+                                              ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
+                                              ContentStringFormat="{TemplateBinding SelectionBoxItemStringFormat}"
+                                              Margin="11,6,28,6"
+                                              VerticalAlignment="Center"
+                                              IsHitTestVisible="False" />
+                            <Popup IsOpen="{TemplateBinding IsDropDownOpen}"
+                                   Placement="Bottom"
+                                   AllowsTransparency="True"
+                                   Focusable="False"
+                                   PopupAnimation="Fade">
+                                <Border MinWidth="{TemplateBinding ActualWidth}"
+                                        MaxHeight="220"
+                                        Margin="0,4,0,0"
+                                        Background="#FF1F1F1F"
+                                        BorderBrush="#26FFFFFF"
+                                        BorderThickness="1"
+                                        CornerRadius="10"
+                                        Padding="2,4">
+                                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                        <StackPanel IsItemsHost="True" />
+                                    </ScrollViewer>
+                                </Border>
+                            </Popup>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
-        <Style TargetType="Button">
-            <Setter Property="Foreground" Value="Black" />
-            <Setter Property="Padding" Value="8,3" />
-        </Style>
+
         <Style x:Key="SmallButton" TargetType="Button" BasedOn="{StaticResource IslaIconButton}">
             <Setter Property="Width" Value="26" />
             <Setter Property="Height" Value="26" />
-            <Setter Property="FontSize" Value="11" />
+            <Setter Property="FontSize" Value="10.5" />
+            <Setter Property="Opacity" Value="0.65" />
         </Style>
     </Window.Resources>
 
-    <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="24,4,24,24">
-        <StackPanel>
+    <Border BorderBrush="#1AFFFFFF" BorderThickness="1" Background="#FF121212">
+        <DockPanel>
+            <!-- Frameless draggable top bar: category pills on left, quiet window controls on right (no app name). -->
+            <Border DockPanel.Dock="Top" Height="48" Padding="16,0,10,0"
+                    BorderBrush="#10FFFFFF" BorderThickness="0,0,0,1">
+                <DockPanel VerticalAlignment="Center">
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button Style="{StaticResource CaptionButton}" Content="&#xE921;" ToolTip="Minimize"
+                                Click="OnMinimizeClick" Margin="0,0,2,0" />
+                        <Button Style="{StaticResource CloseCaptionButton}" Content="&#xE8BB;" ToolTip="Close"
+                                Click="OnCloseClick" />
+                    </StackPanel>
 
-            <!-- ===== Appearance ===== -->
-            <TextBlock Text="APPEARANCE" Style="{StaticResource Section}" />
-            <StackPanel Orientation="Horizontal">
-                <TextBlock Text="Shape" Width="120" VerticalAlignment="Center" />
-                <RadioButton Style="{StaticResource IslaChip}" Content="Notch" GroupName="Shape"
-                             IsChecked="{Binding Shape, Converter={StaticResource EnumEquals}, ConverterParameter=Notch}" />
-                <RadioButton Style="{StaticResource IslaChip}" Content="Floating" GroupName="Shape"
-                             IsChecked="{Binding Shape, Converter={StaticResource EnumEquals}, ConverterParameter=Floating}" />
-            </StackPanel>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <RadioButton Style="{StaticResource TabPill}" Content="General" GroupName="SettingsNav"
+                                     IsChecked="{Binding SelectedSection, Converter={StaticResource EnumEquals}, ConverterParameter=General}" />
+                        <RadioButton Style="{StaticResource TabPill}" Content="Appearance" GroupName="SettingsNav"
+                                     IsChecked="{Binding SelectedSection, Converter={StaticResource EnumEquals}, ConverterParameter=Appearance}" />
+                        <RadioButton Style="{StaticResource TabPill}" Content="Widgets" GroupName="SettingsNav"
+                                     IsChecked="{Binding SelectedSection, Converter={StaticResource EnumEquals}, ConverterParameter=Widgets}" />
+                        <RadioButton Style="{StaticResource TabPill}" Content="Timers" GroupName="SettingsNav"
+                                     IsChecked="{Binding SelectedSection, Converter={StaticResource EnumEquals}, ConverterParameter=Timers}" />
+                    </StackPanel>
+                </DockPanel>
+            </Border>
 
-            <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
-                <TextBlock Text="Colour" Width="120" VerticalAlignment="Center" />
-                <ItemsControl ItemsSource="{Binding Presets}">
-                    <ItemsControl.ItemsPanel>
-                        <ItemsPanelTemplate>
-                            <StackPanel Orientation="Horizontal" />
-                        </ItemsPanelTemplate>
-                    </ItemsControl.ItemsPanel>
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate>
-                            <!-- A round swatch of each preset; click to use it. -->
-                            <Button Command="{Binding DataContext.UsePresetCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                                    CommandParameter="{Binding}" ToolTip="{Binding Name}" Cursor="Hand" Margin="0,0,6,0">
-                                <Button.Template>
-                                    <ControlTemplate TargetType="Button">
-                                        <Border Width="24" Height="24" CornerRadius="12" BorderBrush="#55FFFFFF" BorderThickness="1"
-                                                Background="{Binding Background}">
-                                            <TextBlock Text="A" FontSize="11" FontWeight="SemiBold" Foreground="{Binding Text}"
-                                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                        </Border>
-                                    </ControlTemplate>
-                                </Button.Template>
-                            </Button>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
-            </StackPanel>
+            <!-- Quiet footer bar -->
+            <Border DockPanel.Dock="Bottom" Padding="14,9"
+                    BorderBrush="#10FFFFFF" BorderThickness="0,1,0,0" Background="#FF101010">
+                <DockPanel>
+                    <Button x:Name="QuitButton" DockPanel.Dock="Right"
+                            Style="{StaticResource FooterGhostButton}"
+                            Content="Quit Isla"
+                            Click="OnQuitClick" />
+                    <Button DockPanel.Dock="Left"
+                            Style="{StaticResource FooterGhostButton}"
+                            Content="Open settings.json"
+                            Click="OnOpenFileClick" />
+                    <TextBlock Text="Changes save automatically"
+                               FontSize="11" Foreground="#4DFFFFFF"
+                               HorizontalAlignment="Center" VerticalAlignment="Center" />
+                </DockPanel>
+            </Border>
 
-            <Grid Margin="0,10,0,0">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="120" />
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="12" />
-                    <ColumnDefinition Width="*" />
-                </Grid.ColumnDefinitions>
-                <TextBlock Text="Custom" VerticalAlignment="Center" />
-                <StackPanel Grid.Column="1">
-                    <TextBlock Text="Background" Style="{StaticResource Hint}" Margin="0,0,0,2" />
-                    <TextBox Text="{Binding BackgroundHex, UpdateSourceTrigger=LostFocus}" />
-                </StackPanel>
-                <StackPanel Grid.Column="3">
-                    <TextBlock Text="Text (empty = automatic)" Style="{StaticResource Hint}" Margin="0,0,0,2" />
-                    <TextBox Text="{Binding TextHex, UpdateSourceTrigger=LostFocus}" />
-                </StackPanel>
-            </Grid>
-            <TextBlock Text="{Binding ColorError}" Style="{StaticResource Error}" Margin="120,4,0,0"
-                       Visibility="{Binding ColorError, Converter={StaticResource NullToCollapsed}}" />
+            <!-- Scrollable active category content -->
+            <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="18,14,14,16">
+                <Grid>
+                    <!-- ===== TAB 1: GENERAL ===== -->
+                    <StackPanel Visibility="{Binding IsGeneralSection, Converter={StaticResource BoolToVis}}">
+                        <TextBlock Text="AUTO-HIDE" Style="{StaticResource GroupTitle}" />
+                        <Border Style="{StaticResource SettingsCard}">
+                            <StackPanel>
+                                <DockPanel>
+                                    <Border DockPanel.Dock="Right" Background="#1CFFFFFF" CornerRadius="7"
+                                            Padding="8,2" MinWidth="42" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding HideAgainSeconds, Converter={StaticResource SecondsOrOff}}"
+                                                   FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                                    </Border>
+                                    <StackPanel>
+                                        <TextBlock Text="Auto-hide after" Style="{StaticResource RowTitle}" />
+                                        <TextBlock Text="Tucks Isla into the top edge once idle (works right on startup too)."
+                                                   Style="{StaticResource Hint}" />
+                                    </StackPanel>
+                                </DockPanel>
+                                <Slider Style="{StaticResource IslaSlider}" Minimum="0" Maximum="60"
+                                        IsSnapToTickEnabled="True" TickFrequency="1"
+                                        Value="{Binding HideAgainSeconds}" Margin="0,10,0,0" />
 
-            <!-- ===== Display ===== -->
-            <TextBlock Text="DISPLAY" Style="{StaticResource Section}" />
-            <StackPanel Orientation="Horizontal">
-                <TextBlock Text="Show on" Width="120" VerticalAlignment="Center" />
-                <ComboBox Width="220" ItemsSource="{Binding Monitors}" SelectedItem="{Binding SelectedMonitor}"
-                          DisplayMemberPath="Label" />
-            </StackPanel>
+                                <Border Style="{StaticResource CardDivider}" />
 
-            <!-- ===== Widgets ===== -->
-            <TextBlock Text="WIDGETS" Style="{StaticResource Section}" />
-            <ItemsControl ItemsSource="{Binding Widgets}">
-                <ItemsControl.ItemTemplate>
-                    <DataTemplate>
-                        <DockPanel Margin="0,1">
-                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                                <Button Style="{StaticResource SmallButton}" Content="&#xE70E;" ToolTip="Move up"
-                                        Command="{Binding MoveUpCommand}" />
-                                <Button Style="{StaticResource SmallButton}" Content="&#xE70D;" ToolTip="Move down"
-                                        Command="{Binding MoveDownCommand}" />
+                                <DockPanel>
+                                    <CheckBox DockPanel.Dock="Right" Style="{StaticResource IslaToggle}"
+                                              IsChecked="{Binding HoverToShow}" />
+                                    <StackPanel Margin="0,0,14,0">
+                                        <TextBlock Text="Hover top edge to reveal" Style="{StaticResource RowTitle}" />
+                                        <TextBlock Text="Touch the small top bump with your cursor to bring Isla back."
+                                                   Style="{StaticResource Hint}" />
+                                    </StackPanel>
+                                </DockPanel>
+
+                                <Border Style="{StaticResource CardDivider}" />
+
+                                <DockPanel>
+                                    <CheckBox DockPanel.Dock="Right" Style="{StaticResource IslaToggle}"
+                                              IsChecked="{Binding HideInFullScreen}" />
+                                    <StackPanel Margin="0,0,14,0">
+                                        <TextBlock Text="Hide during full-screen apps" Style="{StaticResource RowTitle}" />
+                                        <TextBlock Text="Automatically disappears while watching videos or gaming."
+                                                   Style="{StaticResource Hint}" />
+                                    </StackPanel>
+                                </DockPanel>
                             </StackPanel>
-                            <CheckBox Content="{Binding DisplayName}" IsChecked="{Binding Enabled}" VerticalAlignment="Center" />
-                        </DockPanel>
-                    </DataTemplate>
-                </ItemsControl.ItemTemplate>
-            </ItemsControl>
-            <TextBlock Text="Add apps to the launcher by dragging them onto the island." Style="{StaticResource Hint}" />
+                        </Border>
 
-            <!-- ===== Behaviour ===== -->
-            <TextBlock Text="BEHAVIOUR" Style="{StaticResource Section}" />
-            <CheckBox Content="Start Isla when I sign in to Windows" IsChecked="{Binding StartWithWindows}" />
-            <CheckBox Content="Hide while a game or video is full screen" IsChecked="{Binding HideInFullScreen}" />
-            <CheckBox Content="Play a sound for alerts (timer finished, AI needs you)" IsChecked="{Binding AlertSound}" />
-            <CheckBox Content="When hidden, point at the top edge to show the island" IsChecked="{Binding HoverToShow}" />
-            <DockPanel Margin="0,8,0,0">
-                <TextBlock DockPanel.Dock="Left" Text="Hide again after" Width="120" VerticalAlignment="Center" />
-                <TextBlock DockPanel.Dock="Right" Width="44" TextAlignment="Right" VerticalAlignment="Center"
-                           Text="{Binding HideAgainSeconds, Converter={StaticResource SecondsOrOff}}" />
-                <Slider Style="{StaticResource IslaSlider}" Minimum="0" Maximum="60" IsSnapToTickEnabled="True" TickFrequency="1"
-                        Value="{Binding HideAgainSeconds}" VerticalAlignment="Center" />
-            </DockPanel>
-            <TextBlock Text="After you bring the island back from hiding, tuck it away again this many seconds after the mouse leaves."
-                       Style="{StaticResource Hint}" Margin="120,2,0,0" />
+                        <TextBlock Text="SYSTEM &amp; ALERTS" Style="{StaticResource GroupTitle}" />
+                        <Border Style="{StaticResource SettingsCard}">
+                            <StackPanel>
+                                <DockPanel>
+                                    <CheckBox DockPanel.Dock="Right" Style="{StaticResource IslaToggle}"
+                                              IsChecked="{Binding StartWithWindows}" />
+                                    <StackPanel Margin="0,0,14,0">
+                                        <TextBlock Text="Start with Windows" Style="{StaticResource RowTitle}" />
+                                        <TextBlock Text="Launch Isla quietly whenever you sign in."
+                                                   Style="{StaticResource Hint}" />
+                                    </StackPanel>
+                                </DockPanel>
 
-            <!-- ===== Focus timer ===== -->
-            <TextBlock Text="FOCUS TIMER" Style="{StaticResource Section}" />
-            <UniformGrid Columns="4">
-                <StackPanel Margin="0,0,8,0">
-                    <TextBlock Text="Focus (min)" Style="{StaticResource Hint}" Margin="0,0,0,2" />
-                    <TextBox Text="{Binding WorkMinutes, UpdateSourceTrigger=LostFocus}" />
-                </StackPanel>
-                <StackPanel Margin="0,0,8,0">
-                    <TextBlock Text="Break" Style="{StaticResource Hint}" Margin="0,0,0,2" />
-                    <TextBox Text="{Binding ShortBreakMinutes, UpdateSourceTrigger=LostFocus}" />
-                </StackPanel>
-                <StackPanel Margin="0,0,8,0">
-                    <TextBlock Text="Long break" Style="{StaticResource Hint}" Margin="0,0,0,2" />
-                    <TextBox Text="{Binding LongBreakMinutes, UpdateSourceTrigger=LostFocus}" />
-                </StackPanel>
-                <StackPanel>
-                    <TextBlock Text="Rounds" Style="{StaticResource Hint}" Margin="0,0,0,2" />
-                    <TextBox Text="{Binding RoundsBeforeLongBreak, UpdateSourceTrigger=LostFocus}" />
-                </StackPanel>
-            </UniformGrid>
+                                <Border Style="{StaticResource CardDivider}" />
 
-            <!-- ===== World clocks ===== -->
-            <TextBlock Text="WORLD CLOCKS" Style="{StaticResource Section}" />
-            <ItemsControl ItemsSource="{Binding WorldClocks}">
-                <ItemsControl.ItemTemplate>
-                    <DataTemplate>
-                        <DockPanel Margin="0,1">
-                            <Button DockPanel.Dock="Right" Style="{StaticResource SmallButton}" Content="&#xE711;" ToolTip="Remove"
-                                    Command="{Binding DataContext.RemoveClockCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                                    CommandParameter="{Binding}" />
-                            <TextBlock Text="{Binding}" VerticalAlignment="Center" />
-                        </DockPanel>
-                    </DataTemplate>
-                </ItemsControl.ItemTemplate>
-            </ItemsControl>
-            <DockPanel Margin="0,6,0,0">
-                <Button DockPanel.Dock="Right" Content="Add" Width="60" Margin="8,0,0,0" Command="{Binding AddClockCommand}" />
-                <TextBox Text="{Binding NewClockId, UpdateSourceTrigger=PropertyChanged}" KeyDown="OnClockKeyDown" />
-            </DockPanel>
-            <TextBlock Text="{Binding ClockError}" Style="{StaticResource Error}"
-                       Visibility="{Binding ClockError, Converter={StaticResource NullToCollapsed}}" />
-            <TextBlock Text="Use names like Asia/Tokyo, Europe/London or America/New_York." Style="{StaticResource Hint}" />
+                                <DockPanel>
+                                    <CheckBox DockPanel.Dock="Right" Style="{StaticResource IslaToggle}"
+                                              IsChecked="{Binding AlertSound}" />
+                                    <StackPanel Margin="0,0,14,0">
+                                        <TextBlock Text="Alert sounds" Style="{StaticResource RowTitle}" />
+                                        <TextBlock Text="Play a soft chime when a focus timer finishes or an AI needs you."
+                                                   Style="{StaticResource Hint}" />
+                                    </StackPanel>
+                                </DockPanel>
+                            </StackPanel>
+                        </Border>
 
-            <!-- ===== Footer ===== -->
-            <TextBlock Margin="0,28,0,0" FontSize="11">
-                <Hyperlink Click="OnOpenFileClick" Foreground="#FF8AB4F8">Open settings file</Hyperlink>
-                <Run Text="  (for advanced edits; changes there need a restart)" Foreground="#88FFFFFF" />
-            </TextBlock>
-        </StackPanel>
-    </ScrollViewer>
+                        <TextBlock Text="DISPLAY" Style="{StaticResource GroupTitle}" />
+                        <Border Style="{StaticResource SettingsCard}">
+                            <DockPanel>
+                                <ComboBox DockPanel.Dock="Right" Width="230"
+                                          ItemsSource="{Binding Monitors}"
+                                          SelectedItem="{Binding SelectedMonitor}"
+                                          DisplayMemberPath="Label" />
+                                <StackPanel Margin="0,0,12,0" VerticalAlignment="Center">
+                                    <TextBlock Text="Monitor" Style="{StaticResource RowTitle}" />
+                                    <TextBlock Text="Choose which screen shows Isla." Style="{StaticResource Hint}" />
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+                    </StackPanel>
+
+                    <!-- ===== TAB 2: APPEARANCE ===== -->
+                    <StackPanel Visibility="{Binding IsAppearanceSection, Converter={StaticResource BoolToVis}}">
+                        <TextBlock Text="STYLE" Style="{StaticResource GroupTitle}" />
+                        <Border Style="{StaticResource SettingsCard}">
+                            <DockPanel>
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <RadioButton Style="{StaticResource IslaChip}" Content="Notch" GroupName="Shape"
+                                                 IsChecked="{Binding Shape, Converter={StaticResource EnumEquals}, ConverterParameter=Notch}" />
+                                    <RadioButton Style="{StaticResource IslaChip}" Content="Floating" GroupName="Shape"
+                                                 IsChecked="{Binding Shape, Converter={StaticResource EnumEquals}, ConverterParameter=Floating}" />
+                                </StackPanel>
+                                <StackPanel Margin="0,0,12,0">
+                                    <TextBlock Text="Island shape" Style="{StaticResource RowTitle}" />
+                                    <TextBlock Text="Flush against the screen top, or floating slightly below it."
+                                               Style="{StaticResource Hint}" />
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+
+                        <TextBlock Text="THEME &amp; COLORS" Style="{StaticResource GroupTitle}" />
+                        <Border Style="{StaticResource SettingsCard}">
+                            <StackPanel>
+                                <TextBlock Text="Presets" Style="{StaticResource RowTitle}" Margin="0,0,0,10" />
+                                <ItemsControl ItemsSource="{Binding Presets}">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <WrapPanel Orientation="Horizontal" />
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Button Command="{Binding DataContext.UsePresetCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                    CommandParameter="{Binding}" ToolTip="{Binding Name}" Cursor="Hand"
+                                                    Margin="0,0,12,6">
+                                                <Button.Template>
+                                                    <ControlTemplate TargetType="Button">
+                                                        <StackPanel HorizontalAlignment="Center">
+                                                            <Border x:Name="Swatch" Width="32" Height="32" CornerRadius="16"
+                                                                    BorderBrush="#44FFFFFF" BorderThickness="1.5"
+                                                                    Background="{Binding Background}">
+                                                                <TextBlock Text="A" FontSize="12" FontWeight="SemiBold"
+                                                                           Foreground="{Binding Text}"
+                                                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                            </Border>
+                                                            <TextBlock Text="{Binding Name}" FontSize="10.5" Foreground="#99FFFFFF"
+                                                                       HorizontalAlignment="Center" Margin="0,4,0,0" />
+                                                        </StackPanel>
+                                                        <ControlTemplate.Triggers>
+                                                            <Trigger Property="IsMouseOver" Value="True">
+                                                                <Setter TargetName="Swatch" Property="BorderBrush" Value="#FFFFFFFF" />
+                                                            </Trigger>
+                                                        </ControlTemplate.Triggers>
+                                                    </ControlTemplate>
+                                                </Button.Template>
+                                            </Button>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+
+                                <Border Style="{StaticResource CardDivider}" />
+
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="12" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="Background hex" Style="{StaticResource Hint}" Margin="0,0,0,4" />
+                                        <TextBox Text="{Binding BackgroundHex, UpdateSourceTrigger=LostFocus}" />
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="Text hex (blank = automatic)" Style="{StaticResource Hint}" Margin="0,0,0,4" />
+                                        <TextBox Text="{Binding TextHex, UpdateSourceTrigger=LostFocus}" />
+                                    </StackPanel>
+                                </Grid>
+                                <TextBlock Text="{Binding ColorError}" Style="{StaticResource Error}"
+                                           Visibility="{Binding ColorError, Converter={StaticResource NullToCollapsed}}" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+
+                    <!-- ===== TAB 3: WIDGETS ===== -->
+                    <StackPanel Visibility="{Binding IsWidgetsSection, Converter={StaticResource BoolToVis}}">
+                        <TextBlock Text="PAGES &amp; ORDER" Style="{StaticResource GroupTitle}" />
+                        <Border Style="{StaticResource SettingsCard}">
+                            <StackPanel>
+                                <TextBlock Text="Turn pages on or off and reorder them. Click + in General to choose watched apps, or drag shortcuts onto the Launcher."
+                                           Style="{StaticResource Hint}" Margin="0,0,0,10" />
+                                <ItemsControl ItemsSource="{Binding Widgets}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border BorderBrush="#10FFFFFF" BorderThickness="0,1,0,0" Padding="0,8">
+                                                <DockPanel>
+                                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                                        <Button Style="{StaticResource SmallButton}" Content="&#xE70E;" ToolTip="Move up"
+                                                                Command="{Binding MoveUpCommand}" />
+                                                        <Button Style="{StaticResource SmallButton}" Content="&#xE70D;" ToolTip="Move down"
+                                                                Command="{Binding MoveDownCommand}" Margin="0,0,10,0" />
+                                                        <CheckBox Style="{StaticResource IslaToggle}" IsChecked="{Binding Enabled}" />
+                                                    </StackPanel>
+                                                    <TextBlock Text="{Binding DisplayName}" Style="{StaticResource RowTitle}" />
+                                                </DockPanel>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+
+                    <!-- ===== TAB 4: TIMERS & CLOCKS ===== -->
+                    <StackPanel Visibility="{Binding IsTimersSection, Converter={StaticResource BoolToVis}}">
+                        <TextBlock Text="FOCUS TIMER" Style="{StaticResource GroupTitle}" />
+                        <Border Style="{StaticResource SettingsCard}">
+                            <UniformGrid Columns="2">
+                                <StackPanel Margin="0,0,8,10">
+                                    <TextBlock Text="Focus length (minutes)" Style="{StaticResource Hint}" Margin="0,0,0,4" />
+                                    <TextBox Text="{Binding WorkMinutes, UpdateSourceTrigger=LostFocus}" />
+                                </StackPanel>
+                                <StackPanel Margin="8,0,0,10">
+                                    <TextBlock Text="Short break (minutes)" Style="{StaticResource Hint}" Margin="0,0,0,4" />
+                                    <TextBox Text="{Binding ShortBreakMinutes, UpdateSourceTrigger=LostFocus}" />
+                                </StackPanel>
+                                <StackPanel Margin="0,0,8,0">
+                                    <TextBlock Text="Long break (minutes)" Style="{StaticResource Hint}" Margin="0,0,0,4" />
+                                    <TextBox Text="{Binding LongBreakMinutes, UpdateSourceTrigger=LostFocus}" />
+                                </StackPanel>
+                                <StackPanel Margin="8,0,0,0">
+                                    <TextBlock Text="Rounds before long break" Style="{StaticResource Hint}" Margin="0,0,0,4" />
+                                    <TextBox Text="{Binding RoundsBeforeLongBreak, UpdateSourceTrigger=LostFocus}" />
+                                </StackPanel>
+                            </UniformGrid>
+                        </Border>
+
+                        <TextBlock Text="WORLD CLOCKS" Style="{StaticResource GroupTitle}" />
+                        <Border Style="{StaticResource SettingsCard}">
+                            <StackPanel>
+                                <ItemsControl ItemsSource="{Binding WorldClocks}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border BorderBrush="#10FFFFFF" BorderThickness="0,0,0,1" Padding="0,5">
+                                                <DockPanel>
+                                                    <Button DockPanel.Dock="Right" Style="{StaticResource SmallButton}"
+                                                            Content="&#xE711;" ToolTip="Remove"
+                                                            Command="{Binding DataContext.RemoveClockCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                            CommandParameter="{Binding}" />
+                                                    <TextBlock Text="{Binding}" Style="{StaticResource RowTitle}" />
+                                                </DockPanel>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+
+                                <DockPanel Margin="0,8,0,0">
+                                    <Button DockPanel.Dock="Right" Style="{StaticResource DarkButton}" Content="Add"
+                                            Margin="8,0,0,0" Command="{Binding AddClockCommand}" />
+                                    <TextBox Text="{Binding NewClockId, UpdateSourceTrigger=PropertyChanged}"
+                                             KeyDown="OnClockKeyDown" />
+                                </DockPanel>
+                                <TextBlock Text="{Binding ClockError}" Style="{StaticResource Error}"
+                                           Visibility="{Binding ClockError, Converter={StaticResource NullToCollapsed}}" />
+                                <TextBlock Text="Examples: Asia/Tokyo, Europe/London, America/New_York."
+                                           Style="{StaticResource Hint}" Margin="0,6,0,0" />
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </Grid>
+            </ScrollViewer>
+        </DockPanel>
+    </Border>
 </Window>

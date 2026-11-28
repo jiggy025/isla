@@ -47,10 +47,14 @@ public static class IslandGestures
     }
 }
 
-/// <summary>When to tuck the island away again after it was brought back.</summary>
+/// <summary>When to tuck the island away again after it was brought back or became idle.</summary>
 public static class HoverPolicy
 {
-    /// <param name="seconds">The "hide again after" setting; 0 = off.</param>
+    /// <summary>True when the idle auto-hide countdown should be armed (startup, collapse, restore, or slider change).</summary>
+    public static bool ShouldArmAutoHide(IslandState state, int seconds) =>
+        seconds > 0 && state == IslandState.Collapsed;
+
+    /// <param name="seconds">The "auto-hide after" setting; 0 = off.</param>
     public static bool ShouldHideAgain(IslandState state, bool mouseOver, TimeSpan sinceRestore, int seconds) =>
         seconds > 0
         && state == IslandState.Collapsed // not while you have it open or a peek is showing

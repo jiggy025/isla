@@ -195,7 +195,7 @@ public partial class App : Application
         }
 
         var vm = new SettingsViewModel(settings, new RegistryStartupRegistration(), MonitorService.GetMonitors(), ApplySettings);
-        settingsWindow = new SettingsWindow(vm, () => OpenSettingsFile(settingsService.FilePath));
+        settingsWindow = new SettingsWindow(vm, () => OpenSettingsFile(settingsService.FilePath), () => Shutdown());
         settingsWindow.Closed += (_, _) => settingsWindow = null;
         settingsWindow.Show();
         settingsWindow.Activate();

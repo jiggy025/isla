@@ -281,6 +281,8 @@ public partial class IslandWindow : Window
             peekTimer.Start();
         }
 
+        SyncAutoHideTimer();
+
         if (state != IslandState.Expanded && hwnd != IntPtr.Zero)
         {
             // Back to "never take focus" whenever we're not open.
@@ -380,14 +382,24 @@ public partial class IslandWindow : Window
     private bool hoverToShow;
     private int hideAgainSeconds;
     private DateTime restoredAt;
-    private readonly System.Windows.Threading.DispatcherTimer hideAgainTimer = new() { Interval = TimeSpan.FromSeconds(1) };
+    private readonly System.Windows.Threading.DispatcherTimer hideAgainTimer = new() { Interval = TimeSpan.FromMilliseconds(250) };
 
-    /// <summary>Applies the behaviour settings (called by App when settings change).</summary>
+    /// <summary>Applies the behaviour settings (called by App on startup and whenever settings change).</summary>
     public void ApplyBehaviour(bool hoverToShowEnabled, int hideAgainAfterSeconds)
     {
         hoverToShow = hoverToShowEnabled;
         hideAgainSeconds = hideAgainAfterSeconds;
-        if (hideAgainSeconds == 0)
+        SyncAutoHideTimer();
+    }
+
+    private void SyncAutoHideTimer()
+    {
+        if (HoverPolicy.ShouldArmAutoHide(vm.State, hideAgainSeconds))
+        {
+            restoredAt = DateTime.Now;
+            hideAgainTimer.Start(); // only runs while collapsed with a positive auto-hide delay
+        }
+        else
         {
             hideAgainTimer.Stop();
         }
@@ -407,15 +419,11 @@ public partial class IslandWindow : Window
         }
     }
 
-    /// <summary>Brings the island back and, if set, starts the "hide again" countdown.</summary>
+    /// <summary>Brings the island back and arms the auto-hide countdown if enabled.</summary>
     private void RestoreFromHidden()
     {
         vm.RestoreCommand.Execute(null);
-        if (hideAgainSeconds > 0)
-        {
-            restoredAt = DateTime.Now;
-            hideAgainTimer.Start(); // only runs while a countdown is pending
-        }
+        SyncAutoHideTimer();
     }
 
     private void OnHideAgainTick(object? sender, EventArgs e)

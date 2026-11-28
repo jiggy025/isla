@@ -6,6 +6,15 @@ using Isla.Island;
 
 namespace Isla.Settings;
 
+/// <summary>The four category tabs shown in the redesigned Settings window.</summary>
+public enum SettingsSection
+{
+    General,
+    Appearance,
+    Widgets,
+    Timers,
+}
+
 /// <summary>One choice in the monitor dropdown. DeviceName null = "whichever is primary".</summary>
 public sealed record MonitorOption(string? DeviceName, string Label);
 
@@ -103,6 +112,29 @@ public sealed class SettingsViewModel : ObservableObject
         AddClockCommand = new RelayCommand(AddClock);
         RemoveClockCommand = new RelayCommand<string>(RemoveClock);
     }
+
+    // ---------- Navigation ----------
+
+    private SettingsSection selectedSection = SettingsSection.General;
+    public SettingsSection SelectedSection
+    {
+        get => selectedSection;
+        set
+        {
+            if (SetProperty(ref selectedSection, value))
+            {
+                OnPropertyChanged(nameof(IsGeneralSection));
+                OnPropertyChanged(nameof(IsAppearanceSection));
+                OnPropertyChanged(nameof(IsWidgetsSection));
+                OnPropertyChanged(nameof(IsTimersSection));
+            }
+        }
+    }
+
+    public bool IsGeneralSection => SelectedSection == SettingsSection.General;
+    public bool IsAppearanceSection => SelectedSection == SettingsSection.Appearance;
+    public bool IsWidgetsSection => SelectedSection == SettingsSection.Widgets;
+    public bool IsTimersSection => SelectedSection == SettingsSection.Timers;
 
     // ---------- Appearance ----------
 

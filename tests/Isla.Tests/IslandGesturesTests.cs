@@ -47,4 +47,19 @@ public class IslandGesturesTests
     [Fact]
     public void Hide_again_off_when_zero() =>
         Assert.False(HoverPolicy.ShouldHideAgain(IslandState.Collapsed, mouseOver: false, TimeSpan.FromHours(1), seconds: 0));
+
+    [Theory]
+    [InlineData(IslandState.Collapsed, 3, true)]
+    [InlineData(IslandState.Collapsed, 1, true)]
+    [InlineData(IslandState.Collapsed, 0, false)]
+    [InlineData(IslandState.Expanded, 3, false)]
+    [InlineData(IslandState.Peek, 3, false)]
+    [InlineData(IslandState.Hidden, 3, false)]
+    public void ShouldArmAutoHide_arms_on_collapsed_whenever_timeout_positive(
+        IslandState state,
+        int seconds,
+        bool expected)
+    {
+        Assert.Equal(expected, HoverPolicy.ShouldArmAutoHide(state, seconds));
+    }
 }

@@ -48,4 +48,14 @@ public class XamlHygieneTests
         Assert.Contains("PART_Track", text);
         Assert.Contains("{DynamicResource IslaForeground}", text);
     }
+
+    [Fact]
+    public void IslandWindow_places_settings_gear_in_expanded_header()
+    {
+        var islandPath = Path.Combine(SourceRoot(), "Island", "IslandWindow.xaml");
+        var text = File.ReadAllText(islandPath, Encoding.UTF8);
+
+        Assert.Contains("x:Name=\"SettingsButton\"", text);
+        Assert.Contains("OnOpenSettingsClick", text);
+    }
 }

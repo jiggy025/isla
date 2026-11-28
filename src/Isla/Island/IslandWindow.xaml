@@ -48,31 +48,52 @@
                                 ContentTemplateSelector="{StaticResource PeekSelector}"
                                 Margin="12,8,18,8" Visibility="Collapsed" />
 
-                <!-- Expanded: header with title + page dots, then the selected widget. -->
+                <!-- Expanded: header with title, page dots + quiet settings gear, then the selected widget. -->
                 <DockPanel x:Name="ExpandedContent" Margin="20,14,20,16" Visibility="Collapsed">
                     <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
-                        <ItemsControl DockPanel.Dock="Right" ItemsSource="{Binding Widgets}" VerticalAlignment="Center">
-                            <ItemsControl.ItemsPanel>
-                                <ItemsPanelTemplate>
-                                    <StackPanel Orientation="Horizontal" />
-                                </ItemsPanelTemplate>
-                            </ItemsControl.ItemsPanel>
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate>
-                                    <Ellipse Width="6" Height="6" Margin="3,0" Fill="{DynamicResource IslaForeground}">
-                                        <Ellipse.Opacity>
-                                            <MultiBinding Converter="{StaticResource DotOpacity}">
-                                                <Binding />
-                                                <Binding Path="DataContext.SelectedWidget"
-                                                         RelativeSource="{RelativeSource AncestorType=Window}" />
-                                            </MultiBinding>
-                                        </Ellipse.Opacity>
-                                    </Ellipse>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                            <ItemsControl ItemsSource="{Binding Widgets}" VerticalAlignment="Center">
+                                <ItemsControl.ItemsPanel>
+                                    <ItemsPanelTemplate>
+                                        <StackPanel Orientation="Horizontal" />
+                                    </ItemsPanelTemplate>
+                                </ItemsControl.ItemsPanel>
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <Ellipse Width="6" Height="6" Margin="3,0" Fill="{DynamicResource IslaForeground}">
+                                            <Ellipse.Opacity>
+                                                <MultiBinding Converter="{StaticResource DotOpacity}">
+                                                    <Binding />
+                                                    <Binding Path="DataContext.SelectedWidget"
+                                                             RelativeSource="{RelativeSource AncestorType=Window}" />
+                                                </MultiBinding>
+                                            </Ellipse.Opacity>
+                                        </Ellipse>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+
+                            <Button x:Name="SettingsButton"
+                                    Width="22" Height="22"
+                                    FontSize="11.5"
+                                    Margin="6,0,-4,0"
+                                    Content="&#xE713;"
+                                    ToolTip="Settings"
+                                    Click="OnOpenSettingsClick">
+                                <Button.Style>
+                                    <Style TargetType="Button" BasedOn="{StaticResource IslaIconButton}">
+                                        <Setter Property="Opacity" Value="0.48" />
+                                        <Style.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter Property="Opacity" Value="1" />
+                                            </Trigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Button.Style>
+                            </Button>
+                        </StackPanel>
                         <TextBlock Text="{Binding SelectedWidget.Title}" Foreground="{DynamicResource IslaForeground}" Opacity="0.6"
-                                   FontSize="12" FontWeight="SemiBold" />
+                                   FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" />
                     </DockPanel>
 
                     <ContentControl Content="{Binding SelectedWidget}"

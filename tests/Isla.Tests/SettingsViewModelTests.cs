@@ -242,4 +242,18 @@ public class SettingsViewModelTests
 
         Assert.Contains(vm.Widgets, w => w.Id == WidgetIds.Clock && w.DisplayName == "General (clock & apps)");
     }
+
+    [Fact]
+    public void SelectedSection_defaults_to_general_and_notifies_on_change()
+    {
+        var vm = Make();
+        Assert.Equal(SettingsSection.General, vm.SelectedSection);
+
+        var changed = new List<string?>();
+        vm.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+        vm.SelectedSection = SettingsSection.Appearance;
+        Assert.Equal(SettingsSection.Appearance, vm.SelectedSection);
+        Assert.Contains(nameof(SettingsViewModel.SelectedSection), changed);
+    }
 }

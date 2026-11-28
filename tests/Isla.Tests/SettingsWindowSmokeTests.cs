@@ -29,9 +29,14 @@ public class SettingsWindowSmokeTests
 
                 var monitors = new[] { new MonitorInfo(@"\\.\DISPLAY1", new Int32Rect(0, 0, 1920, 1080), true, 1.0) };
                 var vm = new SettingsViewModel(new AppSettings(), new FakeStartup(), monitors, _ => { });
-                var window = new SettingsWindow(vm, () => { });
-                window.Measure(new Size(460, 640));
-                window.Arrange(new Rect(0, 0, 460, 640));
+                var window = new SettingsWindow(vm, () => { }, () => { });
+                Assert.Equal(WindowStyle.None, window.WindowStyle);
+                foreach (var section in Enum.GetValues<SettingsSection>())
+                {
+                    vm.SelectedSection = section;
+                    window.Measure(new Size(520, 560));
+                    window.Arrange(new Rect(0, 0, 520, 560));
+                }
                 window.Close();
                 app.Shutdown();
             }
