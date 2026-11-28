@@ -38,23 +38,82 @@ public sealed class SettingsService
             return defaults;
         }
 
-        var json = File.ReadAllText(FilePath);
+        string json;
         try
         {
-            return JsonSerializer.Deserialize<AppSettings>(json, JsonOptions) ?? new AppSettings();
+            json = File.ReadAllText(FilePath);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Locked by an editor mid-save, or no permission: run on defaults
+            // this time, but leave the user's file untouched.
+            return new AppSettings();
+        }
+
+        try
+        {
+            return Normalize(JsonSerializer.Deserialize<AppSettings>(json, JsonOptions) ?? new AppSettings());
         }
         catch (JsonException)
         {
-            File.Copy(FilePath, FilePath + ".bak", overwrite: true);
+            TryIo(() => File.Copy(FilePath, FilePath + ".bak", overwrite: true));
             var defaults = new AppSettings();
             Save(defaults);
             return defaults;
         }
     }
 
-    public void Save(AppSettings settings)
+    /// <summary>Never throws: a failed save just means the file isn't updated.</summary>
+    public void Save(AppSettings settings) => TryIo(() =>
     {
         Directory.CreateDirectory(folder);
         File.WriteAllText(FilePath, JsonSerializer.Serialize(settings, JsonOptions));
+    });
+
+    /// <summary>
+    /// System.Text.Json ignores C# nullable annotations, so valid JSON like
+    /// <c>"LauncherItems": null</c> arrives as null. Clean those up here, once,
+    /// so the rest of the app can trust the types.
+    /// </summary>
+    private static AppSettings Normalize(AppSettings s)
+    {
+        var items = new List<LauncherItem>();
+        foreach (var item in s.LauncherItems ?? [])
+        {
+            if (item is null)
+            {
+                continue;
+            }
+            items.Add(new LauncherItem
+            {
+                Name = item.Name ?? "",
+                Target = item.Target ?? "",
+                Arguments = item.Arguments,
+            });
+        }
+
+        var zones = new List<string>();
+        foreach (var id in s.WorldClockTimeZoneIds ?? [])
+        {
+            if (!string.IsNullOrWhiteSpace(id))
+            {
+                zones.Add(id.Trim());
+            }
+        }
+
+        s.LauncherItems = items;
+        s.WorldClockTimeZoneIds = zones;
+        return s;
+    }
+
+    private static void TryIo(Action action)
+    {
+        try
+        {
+            action();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
     }
 }

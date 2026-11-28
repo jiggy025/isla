@@ -53,6 +53,45 @@ public sealed class SettingsServiceTests : IDisposable
         Assert.Equal("{ not json", File.ReadAllText(Path.Combine(tempDir, "settings.json.bak")));
     }
 
+    // Review fix: valid JSON with nulls must not crash startup.
+    [Fact]
+    public void Load_replaces_null_lists_with_empty_ones()
+    {
+        File.WriteAllText(SettingsFile, "{ \"LauncherItems\": null, \"WorldClockTimeZoneIds\": null }");
+
+        var s = new SettingsService(tempDir).Load();
+
+        Assert.Empty(s.LauncherItems);
+        Assert.Empty(s.WorldClockTimeZoneIds);
+    }
+
+    [Fact]
+    public void Load_drops_null_items_and_blank_zone_ids_and_fills_null_strings()
+    {
+        File.WriteAllText(SettingsFile,
+            "{ \"LauncherItems\": [null, { \"Name\": null, \"Target\": null }],"
+            + " \"WorldClockTimeZoneIds\": [\"Asia/Tokyo\", null, \" \"] }");
+
+        var s = new SettingsService(tempDir).Load();
+
+        var item = Assert.Single(s.LauncherItems);
+        Assert.Equal("", item.Name);
+        Assert.Equal("", item.Target);
+        Assert.Equal(["Asia/Tokyo"], s.WorldClockTimeZoneIds);
+    }
+
+    [Fact]
+    public void Load_when_file_locked_returns_defaults_without_overwriting()
+    {
+        File.WriteAllText(SettingsFile, "{ \"Shape\": \"Floating\" }");
+        using (new FileStream(SettingsFile, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            Assert.Equal(IslandShape.Notch, new SettingsService(tempDir).Load().Shape);
+        }
+
+        Assert.Contains("Floating", File.ReadAllText(SettingsFile));
+    }
+
     [Fact]
     public void Load_accepts_comments_trailing_commas_and_enum_names()
     {
