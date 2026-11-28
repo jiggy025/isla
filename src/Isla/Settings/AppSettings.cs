@@ -26,6 +26,11 @@ public sealed class AppSettings
     /// <summary>Every widget, in display order, each on or off.</summary>
     public List<WidgetSetting> Widgets { get; set; } = WidgetIds.DefaultOrder.Select(id => new WidgetSetting { Id = id }).ToList();
 
+    /// <summary>Cherry-picked apps shown in General Space (max 6).</summary>
+    public List<WatchedAppSetting> GeneralApps { get; set; } = [];
+
+    public const int MaxGeneralApps = 6;
+
     /// <summary>"#RRGGBB" or "#AARRGGBB".</summary>
     public string BackgroundColor { get; set; } = DefaultBackground;
 
@@ -41,6 +46,15 @@ public sealed class AppSettings
     public int HideAgainSeconds { get; set; }
 
     public const string DefaultBackground = "#FF0E0E0E";
+}
+
+/// <summary>One app cherry-picked by the user to appear in General Space.</summary>
+public sealed class WatchedAppSetting
+{
+    public string Key { get; set; } = "";
+    public string DisplayName { get; set; } = "";
+    public string? AppUserModelId { get; set; }
+    public string? ExecutablePath { get; set; }
 }
 
 /// <summary>One row of the widget list: which widget, and whether it's shown.</summary>

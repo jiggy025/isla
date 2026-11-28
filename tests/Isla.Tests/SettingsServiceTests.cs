@@ -194,4 +194,78 @@ public sealed class SettingsServiceTests : IDisposable
 
         Assert.Equal(IslandShape.Floating, new SettingsService(tempDir).Load().Shape);
     }
+
+    [Fact]
+    public void Load_defaults_general_apps_to_empty_and_round_trips()
+    {
+        var svc = new SettingsService(tempDir);
+        Assert.Empty(svc.Load().GeneralApps);
+
+        var settings = new AppSettings
+        {
+            GeneralApps =
+            [
+                new WatchedAppSetting
+                {
+                    Key = "antigravity",
+                    DisplayName = "Antigravity",
+                    AppUserModelId = "electron.app.Antigravity",
+                    ExecutablePath = @"C:\Apps\Antigravity.exe",
+                },
+                new WatchedAppSetting
+                {
+                    Key = "edge",
+                    DisplayName = "Edge",
+                    AppUserModelId = "MSEdge",
+                },
+            ],
+        };
+        svc.Save(settings);
+
+        var loaded = svc.Load();
+
+        Assert.Equal(2, loaded.GeneralApps.Count);
+        Assert.Equal("antigravity", loaded.GeneralApps[0].Key);
+        Assert.Equal("Antigravity", loaded.GeneralApps[0].DisplayName);
+        Assert.Equal("electron.app.Antigravity", loaded.GeneralApps[0].AppUserModelId);
+        Assert.Equal(@"C:\Apps\Antigravity.exe", loaded.GeneralApps[0].ExecutablePath);
+        Assert.Equal("edge", loaded.GeneralApps[1].Key);
+        Assert.Null(loaded.GeneralApps[1].ExecutablePath);
+    }
+
+    [Fact]
+    public void Load_normalizes_general_apps_deduping_dropping_blanks_and_capping_at_six()
+    {
+        File.WriteAllText(SettingsFile,
+            """
+            {
+              "GeneralApps": [
+                null,
+                { "Key": "  ", "DisplayName": "  " },
+                { "Key": "Edge", "DisplayName": "Microsoft Edge", "AppUserModelId": "MSEdge" },
+                { "Key": "edge", "DisplayName": "Duplicate Edge" },
+                { "Key": "claude", "DisplayName": "Claude" },
+                { "Key": "antigravity", "DisplayName": "Antigravity" },
+                { "Key": "codex", "DisplayName": "Codex" },
+                { "Key": "discord", "DisplayName": "Discord" },
+                { "Key": "spotify", "DisplayName": "Spotify" },
+                { "Key": "thunderbird", "DisplayName": "Thunderbird" }
+              ]
+            }
+            """);
+
+        var apps = new SettingsService(tempDir).Load().GeneralApps;
+
+        Assert.Equal(6, apps.Count);
+        Assert.Equal(["edge", "claude", "antigravity", "codex", "discord", "spotify"], apps.Select(a => a.Key));
+        Assert.Equal("Microsoft Edge", apps[0].DisplayName);
+    }
+
+    [Fact]
+    public void Load_replaces_null_general_apps_with_empty_list()
+    {
+        File.WriteAllText(SettingsFile, "{ \"GeneralApps\": null }");
+
+        Assert.Empty(new SettingsService(tempDir).Load().GeneralApps);
+    }
 }

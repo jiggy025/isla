@@ -47,8 +47,32 @@ public class AppTileMatcherTests
     }
 
     [Theory]
+    [InlineData(null, "Microsoft.MicrosoftEdge.Stable_8wekyb3d8bbwe!https://www.facebook.com/", null, "edge")]
+    [InlineData("Microsoft Edge", "Microsoft.MicrosoftEdge.Stable_8wekyb3d8bbwe!https://www.facebook.com/", null, "edge")]
+    [InlineData("Messenger", "Microsoft.MicrosoftEdge.Stable_8wekyb3d8bbwe!https://www.messenger.com/", null, "edge")]
+    [InlineData(null, "Microsoft.MicrosoftEdge.Stable_8wekyb3d8bbwe!chrome-extension://abcdefghijklmnop/", null, "edge")]
+    [InlineData(null, "OpenAI.Codex_2p2nqsd0c76g0!App", null, "codex")]
+    [InlineData("Codex", "OpenAI.Codex_2p2nqsd0c76g0!App", "Codex.exe", "codex")]
+    [InlineData(null, "OpenClaw.Companion", null, "openclaw")]
+    [InlineData(null, "ThunderbirdToast-D78BF5DD33499EC2", null, "thunderbird")]
+    [InlineData(null, "Spotify.desktop.client", null, "spotify")]
+    [InlineData(null, "electron.app.Antigravity", null, "antigravity")]
+    [InlineData(null, "com.squirrel.AnthropicClaude.claude", null, "claude")]
+    [InlineData(null, "com.stablyai.orca", null, "orca")]
+    public void CanonicalKey_collapses_edge_web_push_codex_openclaw_and_thunderbird(
+        string? appName,
+        string? aumid,
+        string? processName,
+        string expected)
+    {
+        Assert.Equal(expected, AppTileMatcher.CanonicalKey(appName, aumid, processName));
+    }
+
+    [Theory]
     [InlineData("My Custom App!", null, null, "mycustomapp")]
     [InlineData(null, "Contoso.MyApp_8wekyb3d8bbwe!App", null, "myapp")]
+    [InlineData("App", "Contoso.MyApp_8wekyb3d8bbwe!App", null, "myapp")]
+    [InlineData("Notification", "Contoso.MyApp_8wekyb3d8bbwe!App", null, "myapp")]
     [InlineData(null, "Vendor.CoolTool.exe", null, "cooltool")]
     [InlineData(null, null, "custom-tool.exe", "customtool")]
     [InlineData(null, null, null, "app")]

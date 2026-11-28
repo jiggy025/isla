@@ -16,6 +16,8 @@ public static class AppTileMatcher
         ["visualstudiocode"] = "vscode",
         ["msedge"] = "edge",
         ["microsoftedge"] = "edge",
+        ["microsoftmicrosoftedgestable"] = "edge",
+        ["msedgestable"] = "edge",
         ["edge"] = "edge",
         ["chrome"] = "chrome",
         ["googlechrome"] = "chrome",
@@ -29,6 +31,12 @@ public static class AppTileMatcher
         ["discordupdater"] = "discord",
         ["claude"] = "claude",
         ["claudecode"] = "claude",
+        ["codex"] = "codex",
+        ["openaicodex"] = "codex",
+        ["openclaw"] = "openclaw",
+        ["openclawcompanion"] = "openclaw",
+        ["thunderbird"] = "thunderbird",
+        ["thunderbirdtoast"] = "thunderbird",
         ["slack"] = "slack",
         ["spotify"] = "spotify",
         ["cursor"] = "cursor",
@@ -53,13 +61,20 @@ public static class AppTileMatcher
     private static readonly Dictionary<string, string> FriendlyProcessNames = new(StringComparer.Ordinal)
     {
         ["code"] = "VS Code",
+        ["vscode"] = "VS Code",
         ["msedge"] = "Edge",
+        ["edge"] = "Edge",
         ["windowsterminal"] = "Terminal",
         ["wt"] = "Terminal",
         ["chrome"] = "Chrome",
         ["explorer"] = "Explorer",
         ["discord"] = "Discord",
         ["claude"] = "Claude",
+        ["antigravity"] = "Antigravity",
+        ["codex"] = "Codex",
+        ["orca"] = "Orca",
+        ["openclaw"] = "OpenClaw",
+        ["thunderbird"] = "Thunderbird",
     };
 
     private static readonly HashSet<string> ClaudeHosts = new(StringComparer.OrdinalIgnoreCase)
@@ -82,6 +97,19 @@ public static class AppTileMatcher
         var normalizedProcess = NormalizeToken(processName);
         var aumidCandidates = ExtractAumidCandidates(aumid, out var aumidFallback);
 
+        // Browser web-push toasts (e.g. Facebook/Messenger delivered by Edge) carry the
+        // site's name alongside an Edge !https:// AUMID; collapse them onto the browser tile.
+        if (IsBrowserWebNotificationAumid(aumid))
+        {
+            foreach (var candidate in aumidCandidates)
+            {
+                if (TryMatchAlias(candidate, out var browserAlias))
+                {
+                    return browserAlias;
+                }
+            }
+        }
+
         if (TryMatchAlias(normalizedAppName, out var alias))
         {
             return alias;
@@ -100,7 +128,7 @@ public static class AppTileMatcher
             return alias;
         }
 
-        if (normalizedAppName.Length > 0)
+        if (normalizedAppName.Length > 0 && !IsGenericToken(normalizedAppName))
         {
             return normalizedAppName;
         }
@@ -113,6 +141,11 @@ public static class AppTileMatcher
         if (normalizedProcess.Length > 0)
         {
             return normalizedProcess;
+        }
+
+        if (normalizedAppName.Length > 0)
+        {
+            return normalizedAppName;
         }
 
         return "app";
@@ -231,6 +264,37 @@ public static class AppTileMatcher
                 }
             }
         }
+        else
+        {
+            var dash = trimmed.IndexOf('-');
+            if (dash > 0)
+            {
+                var prefix = NormalizeToken(trimmed[..dash]);
+                if (prefix.Length > 0)
+                {
+                    candidates.Add(prefix);
+                }
+            }
+
+            if (trimmed.Contains('.'))
+            {
+                var parts = trimmed.Split('.', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                for (var i = parts.Length - 1; i >= 0; i--)
+                {
+                    var part = NormalizeToken(parts[i]);
+                    if (part.Length > 0)
+                    {
+                        candidates.Add(part);
+                    }
+                }
+            }
+
+            var full = NormalizeToken(trimmed);
+            if (full.Length > 0)
+            {
+                candidates.Add(full);
+            }
+        }
 
         if (fallback.Length == 0 && stem.Length > 0)
         {
@@ -239,6 +303,15 @@ public static class AppTileMatcher
 
         return candidates;
     }
+
+    private static bool IsGenericToken(string token) =>
+        token is "app" or "application" or "notification";
+
+    private static bool IsBrowserWebNotificationAumid(string? aumid) =>
+        !string.IsNullOrWhiteSpace(aumid)
+        && (aumid.Contains("!https://", StringComparison.OrdinalIgnoreCase)
+            || aumid.Contains("!http://", StringComparison.OrdinalIgnoreCase)
+            || aumid.Contains("!chrome-extension://", StringComparison.OrdinalIgnoreCase));
 
     private static string NormalizeToken(string? value)
     {

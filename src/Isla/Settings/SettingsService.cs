@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Isla.Island;
+using Isla.Widgets.General;
 
 namespace Isla.Settings;
 
@@ -114,6 +115,7 @@ public sealed class SettingsService
         s.Timer = t;
 
         s.Widgets = NormalizeWidgets(s.Widgets);
+        s.GeneralApps = NormalizeGeneralApps(s.GeneralApps);
         s.HideAgainSeconds = Math.Clamp(s.HideAgainSeconds, 0, 60);
         if (!ThemeColors.TryParseUsable(s.BackgroundColor, out _))
         {
@@ -151,6 +153,60 @@ public sealed class SettingsService
         {
             result.First(r => r.Id == WidgetIds.Clock).Enabled = true;
         }
+        return result;
+    }
+
+    /// <summary>
+    /// Keeps the user's cherry-picked General Space order, canonicalizes keys,
+    /// drops null/blank/duplicate entries, and caps at <see cref="AppSettings.MaxGeneralApps"/>.
+    /// </summary>
+    private static List<WatchedAppSetting> NormalizeGeneralApps(List<WatchedAppSetting>? input)
+    {
+        var result = new List<WatchedAppSetting>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var entry in input ?? [])
+        {
+            if (entry is null || result.Count >= AppSettings.MaxGeneralApps)
+            {
+                continue;
+            }
+
+            var rawKey = (entry.Key ?? "").Trim();
+            var displayName = (entry.DisplayName ?? "").Trim();
+            var aumid = string.IsNullOrWhiteSpace(entry.AppUserModelId) ? null : entry.AppUserModelId.Trim();
+            var exePath = string.IsNullOrWhiteSpace(entry.ExecutablePath) ? null : entry.ExecutablePath.Trim();
+
+            if (rawKey.Length == 0 && displayName.Length == 0 && aumid is null && exePath is null)
+            {
+                continue;
+            }
+
+            var processName = exePath is not null ? Path.GetFileNameWithoutExtension(exePath) : null;
+            var key = AppTileMatcher.CanonicalKey(
+                rawKey.Length > 0 ? rawKey : displayName,
+                aumid,
+                processName);
+
+            if (!seen.Add(key))
+            {
+                continue;
+            }
+
+            if (displayName.Length == 0)
+            {
+                displayName = AppTileMatcher.FriendlyName(null, null, rawKey.Length > 0 ? rawKey : key);
+            }
+
+            result.Add(new WatchedAppSetting
+            {
+                Key = key,
+                DisplayName = displayName,
+                AppUserModelId = aumid,
+                ExecutablePath = exePath,
+            });
+        }
+
         return result;
     }
 
