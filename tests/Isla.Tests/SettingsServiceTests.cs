@@ -93,6 +93,33 @@ public sealed class SettingsServiceTests : IDisposable
     }
 
     [Fact]
+    public void Load_defaults_timer_and_alert_sound()
+    {
+        var s = new SettingsService(tempDir).Load();
+
+        Assert.Equal(25, s.Timer.WorkMinutes);
+        Assert.Equal(5, s.Timer.ShortBreakMinutes);
+        Assert.Equal(15, s.Timer.LongBreakMinutes);
+        Assert.Equal(4, s.Timer.RoundsBeforeLongBreak);
+        Assert.True(s.AlertSound);
+    }
+
+    [Fact]
+    public void Load_replaces_null_timer_and_clamps_minutes()
+    {
+        File.WriteAllText(SettingsFile, "{ \"Timer\": null }");
+        Assert.Equal(25, new SettingsService(tempDir).Load().Timer.WorkMinutes);
+
+        File.WriteAllText(SettingsFile,
+            "{ \"Timer\": { \"WorkMinutes\": 0, \"ShortBreakMinutes\": 999, \"RoundsBeforeLongBreak\": 50 } }");
+        var t = new SettingsService(tempDir).Load().Timer;
+
+        Assert.Equal(1, t.WorkMinutes);
+        Assert.Equal(180, t.ShortBreakMinutes);
+        Assert.Equal(12, t.RoundsBeforeLongBreak);
+    }
+
+    [Fact]
     public void Load_accepts_comments_trailing_commas_and_enum_names()
     {
         File.WriteAllText(SettingsFile, "{ // my settings\n \"Shape\": \"Floating\", }");

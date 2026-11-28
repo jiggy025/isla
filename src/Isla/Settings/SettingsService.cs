@@ -103,6 +103,14 @@ public sealed class SettingsService
 
         s.LauncherItems = items;
         s.WorldClockTimeZoneIds = zones;
+
+        // Hand-typed numbers like 0 or 999 would make a useless timer: keep them sane.
+        var t = s.Timer ?? new TimerSettings();
+        t.WorkMinutes = Math.Clamp(t.WorkMinutes, 1, 180);
+        t.ShortBreakMinutes = Math.Clamp(t.ShortBreakMinutes, 1, 180);
+        t.LongBreakMinutes = Math.Clamp(t.LongBreakMinutes, 1, 180);
+        t.RoundsBeforeLongBreak = Math.Clamp(t.RoundsBeforeLongBreak, 1, 12);
+        s.Timer = t;
         return s;
     }
 
