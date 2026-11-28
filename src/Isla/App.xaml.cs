@@ -104,7 +104,7 @@ public partial class App : Application
         window.SettingsRequested += (_, _) => ShowSettings();
         window.QuitRequested += (_, _) => Shutdown();
         window.PlacementInvalidated += (_, _) => Replace();
-        Replace();
+        ApplySettings(settings); // colours, widget list, shape, monitor, behaviour (also places the window)
         window.Show();
 
         StartClockTimer();
@@ -139,6 +139,24 @@ public partial class App : Application
     /// </summary>
     private void ApplySettings(AppSettings s)
     {
+        // Colours: the four theme brushes every view uses (DynamicResource → live).
+        ThemeColors.TryParse(s.BackgroundColor, out var background);
+        var text = s.TextColor is not null && ThemeColors.TryParse(s.TextColor, out var chosen)
+            ? chosen
+            : ThemeColors.AutoText(background);
+        ThemeColors.Apply(Resources, background, text);
+
+        if (window is not null && island is not null && clock is not null)
+        {
+            window.ApplyShape(s.Shape);
+            Replace(); // monitor choice
+            island.SetVisibleWidgets(s.Widgets.Where(w => w.Enabled).Select(w => w.Id).ToList());
+            clock.SetWorldClocks(s.WorldClockTimeZoneIds);
+            window.ApplyBehaviour(s.HoverToShow, s.HideAgainSeconds);
+        }
+        // Timer lengths and the alert sound read the same settings object, so
+        // they're already live; HideInFullScreen is read by the watcher each tick.
+
         settingsService.Save(s);
     }
 
@@ -294,7 +312,9 @@ public partial class App : Application
                 return;
             }
 
-            var fullScreen = FullScreenDetector.IsForegroundFullScreen(currentMonitor, window.Handle);
+            // With "Hide in full screen" off, treat nothing as full screen (shows it again if hidden).
+            var fullScreen = settings.HideInFullScreen
+                && FullScreenDetector.IsForegroundFullScreen(currentMonitor, window.Handle);
             if (fullScreen && !hiddenForFullScreen)
             {
                 hiddenForFullScreen = true;
