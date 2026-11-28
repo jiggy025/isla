@@ -1,0 +1,161 @@
+using System.Windows.Media;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Isla.Widgets.ClockBattery;
+
+namespace Isla.Widgets.NowPlaying;
+
+/// <summary>
+/// The Now Playing widget. Turns <see cref="MediaSnapshot"/>s into display text,
+/// keeps the seek position moving between updates, and asks the island to peek
+/// when a new track starts. It owns the collapsed pill only while playing.
+/// </summary>
+public sealed class NowPlayingWidgetViewModel : ObservableObject, IWidget, IPeekSource
+{
+    private readonly IMediaSource source;
+    private readonly IClock clock;
+    private readonly Func<byte[], ImageSource?> imageFor;
+
+    private MediaSnapshot snapshot;
+    private byte[]? lastThumbnail;
+
+    public NowPlayingWidgetViewModel(IMediaSource source, IClock clock, Func<byte[], ImageSource?>? imageFor = null)
+    {
+        this.source = source;
+        this.clock = clock;
+        this.imageFor = imageFor ?? (_ => null);
+
+        // AsyncRelayCommand: like RelayCommand, but for methods that return a Task.
+        // The second argument decides whether the button is enabled.
+        PlayPauseCommand = new AsyncRelayCommand(() => source.PlayPauseAsync(), () => snapshot.CanPlayPause);
+        NextCommand = new AsyncRelayCommand(() => source.NextAsync(), () => snapshot.CanNext);
+        PreviousCommand = new AsyncRelayCommand(() => source.PreviousAsync(), () => snapshot.CanPrevious);
+        SeekCommand = new AsyncRelayCommand<double>(
+            fraction => source.SeekAsync(TimeSpan.FromTicks((long)(snapshot.Duration.Ticks * Math.Clamp(fraction, 0, 1)))),
+            _ => snapshot.CanSeek && snapshot.Duration > TimeSpan.Zero);
+
+        snapshot = source.Current;
+        Apply(snapshot);
+        source.Changed += (_, _) => OnSourceChanged();
+    }
+
+    public string Id => "media";
+    public string Title => "Now Playing";
+    public int Priority => WidgetPriority.Media;
+
+    public event EventHandler? PeekRequested;
+
+    public IAsyncRelayCommand PlayPauseCommand { get; }
+    public IAsyncRelayCommand NextCommand { get; }
+    public IAsyncRelayCommand PreviousCommand { get; }
+    public IAsyncRelayCommand<double> SeekCommand { get; }
+
+    private bool isActive;
+    /// <summary>True only while something is actually playing.</summary>
+    public bool IsActive { get => isActive; private set => SetProperty(ref isActive, value); }
+
+    private bool hasSession;
+    public bool HasSession { get => hasSession; private set => SetProperty(ref hasSession, value); }
+
+    private string titleText = "";
+    public string TitleText { get => titleText; private set => SetProperty(ref titleText, value); }
+
+    private string artistText = "";
+    public string ArtistText { get => artistText; private set => SetProperty(ref artistText, value); }
+
+    private string appName = "";
+    public string AppName { get => appName; private set => SetProperty(ref appName, value); }
+
+    private bool isPlaying;
+    public bool IsPlaying { get => isPlaying; private set => SetProperty(ref isPlaying, value); }
+
+    private ImageSource? art;
+    public ImageSource? Art { get => art; private set => SetProperty(ref art, value); }
+
+    private bool showTimeline;
+    /// <summary>False for live streams (no duration) and when nothing plays.</summary>
+    public bool ShowTimeline { get => showTimeline; private set => SetProperty(ref showTimeline, value); }
+
+    private string positionText = "0:00";
+    public string PositionText { get => positionText; private set => SetProperty(ref positionText, value); }
+
+    private string durationText = "0:00";
+    public string DurationText { get => durationText; private set => SetProperty(ref durationText, value); }
+
+    private double progress;
+    /// <summary>0..1 along the track, for the seek bar.</summary>
+    public double Progress { get => progress; private set => SetProperty(ref progress, value); }
+
+    private string collapsedText = "";
+    public string CollapsedText { get => collapsedText; private set => SetProperty(ref collapsedText, value); }
+
+    /// <summary>Moves the position forward; called every second while the expanded view is visible.</summary>
+    public void Tick() => UpdatePosition();
+
+    private void OnSourceChanged()
+    {
+        var previous = snapshot;
+        snapshot = source.Current;
+        Apply(snapshot);
+
+        // Peek only for a genuinely new track that is playing. Pause/resume,
+        // seeking or a repeat of the same snapshot keep the same title+artist.
+        var newTrack = snapshot.Title != previous.Title || snapshot.Artist != previous.Artist;
+        if (snapshot.HasSession && snapshot.IsPlaying && newTrack)
+        {
+            PeekRequested?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    private void Apply(MediaSnapshot s)
+    {
+        HasSession = s.HasSession;
+        IsPlaying = s.HasSession && s.IsPlaying;
+        TitleText = s.HasSession ? s.Title : "Nothing playing";
+        ArtistText = s.HasSession ? s.Artist : "";
+        AppName = s.AppName;
+        CollapsedText = s.Artist.Length > 0 ? $"{s.Title} — {s.Artist}" : s.Title;
+        ShowTimeline = s.HasSession && s.Duration > TimeSpan.Zero;
+        DurationText = TimeFormat.Format(s.Duration);
+
+        // Only decode the image again when the bytes actually changed.
+        if (!ReferenceEquals(s.Thumbnail, lastThumbnail))
+        {
+            lastThumbnail = s.Thumbnail;
+            Art = s.HasSession && s.Thumbnail is { Length: > 0 } bytes ? imageFor(bytes) : null;
+        }
+        if (!s.HasSession)
+        {
+            Art = null;
+        }
+
+        UpdatePosition();
+        IsActive = IsPlaying; // last: the island re-picks the pill when this changes
+
+        PlayPauseCommand.NotifyCanExecuteChanged();
+        NextCommand.NotifyCanExecuteChanged();
+        PreviousCommand.NotifyCanExecuteChanged();
+        SeekCommand.NotifyCanExecuteChanged();
+    }
+
+    private void UpdatePosition()
+    {
+        var s = snapshot;
+        var position = s.Position;
+        if (s.HasSession && s.IsPlaying)
+        {
+            position += clock.Now - s.PositionUpdatedAt; // the app last told us this long ago
+        }
+        if (position < TimeSpan.Zero)
+        {
+            position = TimeSpan.Zero;
+        }
+        if (s.Duration > TimeSpan.Zero && position > s.Duration)
+        {
+            position = s.Duration;
+        }
+
+        PositionText = TimeFormat.Format(position);
+        Progress = s.Duration > TimeSpan.Zero ? position.TotalSeconds / s.Duration.TotalSeconds : 0;
+    }
+}
