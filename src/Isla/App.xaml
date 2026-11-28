@@ -1,9 +1,15 @@
 ﻿<Application x:Class="Isla.App"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:local="clr-namespace:Isla"
-             StartupUri="MainWindow.xaml">
+             ShutdownMode="OnExplicitShutdown">
+    <!-- No StartupUri: App.xaml.cs builds the window itself (composition root).
+         OnExplicitShutdown: the app only exits when we call Shutdown() (Quit menu),
+         never just because the island window was hidden. -->
     <Application.Resources>
-         
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="Island/WidgetTemplates.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
     </Application.Resources>
 </Application>
