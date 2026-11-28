@@ -232,7 +232,7 @@ public class SettingsViewModelTests
         var vm = Make();
 
         Assert.Contains(vm.Widgets, w => w.Id == "inbox" && w.DisplayName == "Inbox");
-        Assert.Contains(vm.Widgets, w => w.Id == "claude" && w.DisplayName == "Claude Code");
+        Assert.Contains(vm.Widgets, w => w.Id == "claude" && w.DisplayName == "AI Sessions");
     }
 
     [Fact]

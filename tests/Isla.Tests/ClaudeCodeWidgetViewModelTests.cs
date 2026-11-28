@@ -47,8 +47,9 @@ public class ClaudeCodeWidgetViewModelTests
         string cwd = @"D:\work\isla",
         string? notificationType = null,
         string? toolName = null,
-        string? message = null) =>
-        new(sessionId, cwd, eventName, notificationType, toolName, message, clock.Now);
+        string? message = null,
+        string agent = "claude") =>
+        new(sessionId, cwd, eventName, notificationType, toolName, message, clock.Now, agent);
 
     [Fact]
     public void Prompt_and_stop_move_session_through_working_and_done_without_claiming_pill()
@@ -56,7 +57,7 @@ public class ClaudeCodeWidgetViewModelTests
         var vm = Make();
 
         Assert.Equal(WidgetIds.Claude, vm.Id);
-        Assert.Equal("Claude Code", vm.Title);
+        Assert.Equal("AI Sessions", vm.Title);
         Assert.Equal(WidgetPriority.ClaudeNeedsYou, vm.Priority);
         Assert.False(vm.IsActive);
         Assert.Equal("", vm.CollapsedText);
@@ -383,6 +384,36 @@ public class ClaudeCodeWidgetViewModelTests
         Assert.Contains($"{nameof(ClaudeCodeWidgetViewModel)}.Collapsed", keys);
         Assert.Contains($"{nameof(ClaudeCodeWidgetViewModel)}.Peek", keys);
         Assert.Contains($"{nameof(ClaudeCodeWidgetViewModel)}.Expanded", keys);
+    }
+
+    [Fact]
+    public void Multi_agent_sessions_stay_distinct_and_alert_for_antigravity_and_codex()
+    {
+        var vm = Make();
+
+        source.Emit(Evt("same-id", "UserPromptSubmit", cwd: @"D:\repos\isla", agent: "claude"));
+        clock.Now += TimeSpan.FromSeconds(1);
+        source.Emit(Evt("same-id", "PermissionRequest", cwd: @"D:\repos\isla", message: "Approve deploy", agent: "antigravity"));
+
+        Assert.Equal(2, vm.Sessions.Count);
+        var agSession = vm.Sessions.Single(s => s.AgentKey == "antigravity");
+        var claudeSession = vm.Sessions.Single(s => s.AgentKey == "claude");
+
+        Assert.Equal("Antigravity", agSession.AgentDisplayName);
+        Assert.Equal("Claude", claudeSession.AgentDisplayName);
+        Assert.Equal(ClaudeSessionStatus.NeedsYou, agSession.Status);
+        Assert.Equal(ClaudeSessionStatus.Working, claudeSession.Status);
+        Assert.True(vm.IsActive);
+        Assert.Equal(1, peeks);
+        Assert.Equal(1, sound.ChimeCount);
+        Assert.Equal("isla needs you", vm.CollapsedText);
+
+        clock.Now += TimeSpan.FromSeconds(1);
+        source.Emit(Evt("default", "PermissionRequest", cwd: @"D:\repos\api", agent: "Codex"));
+        Assert.Equal("AI · 2 need you", vm.CollapsedText);
+        Assert.Equal("Codex", vm.Sessions.Single(s => s.AgentKey == "codex").AgentDisplayName);
+        Assert.Equal(2, peeks);
+        Assert.Equal(2, sound.ChimeCount);
     }
 
     private static string CallerPath([CallerFilePath] string path = "") => path;

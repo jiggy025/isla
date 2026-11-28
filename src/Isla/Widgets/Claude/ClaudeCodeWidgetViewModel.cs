@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.Input;
 using Isla.Audio;
 using Isla.Settings;
 using Isla.Widgets.ClockBattery;
+using Isla.Widgets.General;
 
 namespace Isla.Widgets.Claude;
 
@@ -42,7 +43,7 @@ public sealed class ClaudeCodeWidgetViewModel : ObservableObject, IWidget, IPeek
     }
 
     public string Id => WidgetIds.Claude;
-    public string Title => "Claude Code";
+    public string Title => "AI Sessions";
     public int Priority => WidgetPriority.ClaudeNeedsYou;
 
     public event EventHandler? PeekRequested;
@@ -119,7 +120,8 @@ public sealed class ClaudeCodeWidgetViewModel : ObservableObject, IWidget, IPeek
 
     private void OnEventReceived(ClaudeHookEvent evt)
     {
-        var existing = FindSession(evt.SessionId);
+        var agentKey = AppTileMatcher.CanonicalKey(evt.Agent);
+        var existing = FindSession(agentKey, evt.SessionId);
 
         if (evt.EventName == "SessionStart")
         {
@@ -217,7 +219,8 @@ public sealed class ClaudeCodeWidgetViewModel : ObservableObject, IWidget, IPeek
                 nextStatus,
                 nextDetail,
                 now,
-                seq);
+                seq,
+                evt.Agent);
             InsertSorted(session);
         }
         else
@@ -253,11 +256,20 @@ public sealed class ClaudeCodeWidgetViewModel : ObservableObject, IWidget, IPeek
     {
         ClaudeSessionViewModel? firstNeeding = null;
         var needingCount = 0;
+        var allSameAgent = true;
         foreach (var session in Sessions)
         {
             if (session.Status == ClaudeSessionStatus.NeedsYou)
             {
-                firstNeeding ??= session;
+                if (firstNeeding is null)
+                {
+                    firstNeeding = session;
+                }
+                else if (!string.Equals(firstNeeding.AgentKey, session.AgentKey, StringComparison.Ordinal))
+                {
+                    allSameAgent = false;
+                }
+
                 needingCount++;
             }
         }
@@ -275,17 +287,20 @@ public sealed class ClaudeCodeWidgetViewModel : ObservableObject, IWidget, IPeek
         {
             0 => "",
             1 => $"{firstNeeding!.ProjectName} needs you",
-            _ => $"Claude · {needingCount} need you",
+            _ => allSameAgent
+                ? $"{firstNeeding!.AgentDisplayName} · {needingCount} need you"
+                : $"AI · {needingCount} need you",
         };
 
         IsActive = needingCount > 0;
     }
 
-    private ClaudeSessionViewModel? FindSession(string sessionId)
+    private ClaudeSessionViewModel? FindSession(string agentKey, string sessionId)
     {
         foreach (var session in Sessions)
         {
-            if (string.Equals(session.SessionId, sessionId, StringComparison.Ordinal))
+            if (string.Equals(session.AgentKey, agentKey, StringComparison.Ordinal)
+                && string.Equals(session.SessionId, sessionId, StringComparison.Ordinal))
             {
                 return session;
             }

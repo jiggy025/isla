@@ -22,4 +22,8 @@
     <PackageReference Include="NAudio.Wasapi" Version="2.2.1" />
   </ItemGroup>
 
+  <ItemGroup>
+    <ProjectReference Include="..\Isla.Hook\Isla.Hook.csproj" />
+  </ItemGroup>
+
 </Project>

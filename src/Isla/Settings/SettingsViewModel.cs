@@ -69,7 +69,7 @@ public sealed class SettingsViewModel : ObservableObject
         [WidgetIds.Volume] = "Volume",
         [WidgetIds.Launcher] = "Launcher",
         [WidgetIds.Inbox] = "Inbox",
-        [WidgetIds.Claude] = "Claude Code",
+        [WidgetIds.Claude] = "AI Sessions",
     };
 
     private readonly AppSettings settings;

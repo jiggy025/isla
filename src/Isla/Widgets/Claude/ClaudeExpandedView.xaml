@@ -4,7 +4,7 @@
              x:Name="Root"
              Foreground="{DynamicResource IslaForeground}">
     <Grid>
-        <TextBlock Text="No active Claude sessions" FontSize="12"
+        <TextBlock Text="No active AI sessions" FontSize="12"
                    Foreground="{DynamicResource IslaForeground}" Opacity="0.5"
                    HorizontalAlignment="Center" VerticalAlignment="Center">
             <TextBlock.Style>
@@ -77,9 +77,14 @@
                                         <TextBlock Text="{Binding ProjectName}" FontSize="12" FontWeight="SemiBold"
                                                    Foreground="{DynamicResource IslaForeground}"
                                                    TextTrimming="CharacterEllipsis" />
-                                        <TextBlock Grid.Column="1" Text="{Binding StatusText}" FontSize="10"
-                                                   Foreground="{DynamicResource IslaForeground}" Opacity="0.55"
-                                                   Margin="8,0,0,0" VerticalAlignment="Center" />
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0">
+                                            <TextBlock Text="{Binding AgentDisplayName}" FontSize="10"
+                                                       Foreground="{DynamicResource IslaForeground}" Opacity="0.45"
+                                                       Margin="0,0,6,0" VerticalAlignment="Center" />
+                                            <TextBlock Text="{Binding StatusText}" FontSize="10"
+                                                       Foreground="{DynamicResource IslaForeground}" Opacity="0.55"
+                                                       VerticalAlignment="Center" />
+                                        </StackPanel>
                                     </Grid>
                                     <TextBlock Text="{Binding Detail}" FontSize="11"
                                                Foreground="{DynamicResource IslaForeground}" Opacity="0.65"

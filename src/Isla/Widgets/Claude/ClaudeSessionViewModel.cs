@@ -1,8 +1,9 @@
 using CommunityToolkit.Mvvm.ComponentModel;
+using Isla.Widgets.General;
 
 namespace Isla.Widgets.Claude;
 
-/// <summary>One Claude Code session shown in the expanded list and peek card.</summary>
+/// <summary>One AI session (Claude Code, Antigravity, or generic hook) shown in the expanded list and peek card.</summary>
 public sealed class ClaudeSessionViewModel : ObservableObject
 {
     public ClaudeSessionViewModel(
@@ -12,9 +13,13 @@ public sealed class ClaudeSessionViewModel : ObservableObject
         ClaudeSessionStatus status,
         string detail,
         DateTimeOffset updatedAt,
-        long sequence = 0)
+        long sequence = 0,
+        string agent = "claude")
     {
         SessionId = sessionId;
+        Agent = string.IsNullOrWhiteSpace(agent) ? "claude" : agent.Trim();
+        AgentKey = AppTileMatcher.CanonicalKey(Agent);
+        AgentDisplayName = FormatAgentDisplayName(Agent, AgentKey);
         this.cwd = cwd;
         this.projectName = projectName;
         this.status = status;
@@ -24,6 +29,9 @@ public sealed class ClaudeSessionViewModel : ObservableObject
     }
 
     public string SessionId { get; }
+    public string Agent { get; }
+    public string AgentKey { get; }
+    public string AgentDisplayName { get; }
 
     private string cwd;
     public string Cwd { get => cwd; internal set => SetProperty(ref cwd, value); }
@@ -65,4 +73,17 @@ public sealed class ClaudeSessionViewModel : ObservableObject
     public bool IsDone => Status == ClaudeSessionStatus.Done;
 
     internal long Sequence { get; set; }
+
+    internal static string FormatAgentDisplayName(string agent, string agentKey) => agentKey switch
+    {
+        "claude" => "Claude",
+        "antigravity" => "Antigravity",
+        "codex" => "Codex",
+        "orca" => "Orca",
+        "cursor" => "Cursor",
+        "openclaw" => "OpenClaw",
+        _ => string.IsNullOrWhiteSpace(agent)
+            ? "AI"
+            : char.ToUpperInvariant(agent[0]) + agent[1..],
+    };
 }
