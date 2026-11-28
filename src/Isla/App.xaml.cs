@@ -5,7 +5,9 @@ using System.Windows.Threading;
 using Isla.Interop;
 using Isla.Island;
 using Isla.Settings;
+using Isla.Widgets.Claude;
 using Isla.Widgets.ClockBattery;
+using Isla.Widgets.Inbox;
 using Isla.Widgets.Launcher;
 using Isla.Audio;
 using Isla.Widgets.Clipboard;
@@ -42,6 +44,11 @@ public partial class App : Application
     private IslandViewModel? island;
     private SettingsWindow? settingsWindow;
     private ClipboardHistoryViewModel? clipboard;
+    private WindowsNotificationSource? notificationSource;
+    private InboxWidgetViewModel? inbox;
+    private ClaudePipeServer? claudePipe;
+    private ClaudeCodeWidgetViewModel? claude;
+    private DispatcherTimer? claudePruneTimer;
 
     // "async void" is normally avoided, but it's the accepted exception for event
     // handlers and overrides like this one. Any exception still reaches the
@@ -64,9 +71,10 @@ public partial class App : Application
         settings = settingsService.Load();
 
         clock = new ClockBatteryWidgetViewModel(new SystemClock(), CreateBatteryProvider(), settings.WorldClockTimeZoneIds);
+        var shellLauncher = new ShellProcessLauncher();
         var launcher = new LauncherWidgetViewModel(
             settings.LauncherItems,
-            new ShellProcessLauncher(),
+            shellLauncher,
             t => File.Exists(t) || Directory.Exists(t),
             iconFor: IconProvider.GetIcon);
 
@@ -100,7 +108,20 @@ public partial class App : Application
         StartTimerTicks(timer);
         StartNotesAutosave(notes);
 
-        island = new IslandViewModel([clock, media, timer, notes, clipboard, volume, launcher]);
+        // ---- Stage 4 widgets ----
+        notificationSource = await WindowsNotificationSource.CreateAsync(shellLauncher, errorLog);
+        inbox = new InboxWidgetViewModel(
+            notificationSource,
+            new WindowsDoNotDisturbProvider(),
+            BytesToImage,
+            () => OpenUri(shellLauncher, "ms-settings:privacy-notifications"));
+
+        claudePipe = new ClaudePipeServer(ClaudePipeServer.DefaultPipeName, errorLog);
+        claude = new ClaudeCodeWidgetViewModel(claudePipe, systemClock, soundPlayer, () => settings.AlertSound);
+        claudePipe.Start(); // subscribe ClaudeCodeWidgetViewModel first so no early event is missed
+        StartClaudePruneTimer(claude);
+
+        island = new IslandViewModel([clock, media, timer, notes, clipboard, volume, launcher, inbox, claude]);
         window = new IslandWindow(island, settings.Shape);
         window.SettingsRequested += (_, _) => ShowSettings();
         window.QuitRequested += (_, _) => Shutdown();
@@ -169,6 +190,16 @@ public partial class App : Application
             {
                 clipboard.IsCapturing = s.Widgets.Any(w => w.Id == WidgetIds.Clipboard && w.Enabled);
             }
+
+            // Hidden Inbox / Claude widgets also suppress peeks (and Claude alert chimes).
+            if (inbox is not null)
+            {
+                inbox.IsPeekingEnabled = s.Widgets.Any(w => w.Id == WidgetIds.Inbox && w.Enabled);
+            }
+            if (claude is not null)
+            {
+                claude.IsAlertingEnabled = s.Widgets.Any(w => w.Id == WidgetIds.Claude && w.Enabled);
+            }
         }
         // Timer lengths and the alert sound read the same settings object, so
         // they're already live; HideInFullScreen is read by the watcher each tick.
@@ -191,6 +222,9 @@ public partial class App : Application
         soundPlayer?.Dispose();
         clipboardWatcher?.Dispose();
         audioMixer?.Dispose();
+        claudePruneTimer?.Stop();
+        claudePipe?.Dispose();
+        notificationSource?.Dispose();
         singleInstance?.Dispose();
         base.OnExit(e);
     }
@@ -304,6 +338,17 @@ public partial class App : Application
         };
     }
 
+    /// <summary>Prunes finished/stale Claude sessions every minute, only while any sessions exist.</summary>
+    private void StartClaudePruneTimer(ClaudeCodeWidgetViewModel claudeWidget)
+    {
+        claudePruneTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(60) };
+        claudePruneTimer.Tick += (_, _) => claudeWidget.PruneStale();
+        claudeWidget.Sessions.CollectionChanged += (_, _) =>
+        {
+            claudePruneTimer.IsEnabled = claudeWidget.Sessions.Count > 0; // no ticking (no CPU) with 0 sessions
+        };
+    }
+
     private void StartClockTimer()
     {
         // Each tick re-aims at the next whole minute, so the clock never drifts.
@@ -384,6 +429,18 @@ public partial class App : Application
             {
                 errorLog.Append(ex);
             }
+        }
+    }
+
+    private void OpenUri(IProcessLauncher launcher, string uri)
+    {
+        try
+        {
+            launcher.Start(uri, null);
+        }
+        catch (System.ComponentModel.Win32Exception ex)
+        {
+            errorLog.Append(ex);
         }
     }
 
