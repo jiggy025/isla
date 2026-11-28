@@ -4,11 +4,14 @@ using CommunityToolkit.Mvvm.ComponentModel;
 namespace Isla.Widgets.General;
 
 /// <summary>
-/// One deduplicated app tile in General Space's 3x2 grid, combining any open window,
-/// Windows notifications, and Claude Code sessions that map to the same canonical app key.
+/// One tile in General Space's 3x2 grid: either a user-cherry-picked watched app
+/// (combining its live window, Windows notifications, and matching AI sessions)
+/// or the trailing "+" Add tile when fewer than 6 apps are watched.
 /// </summary>
 public sealed class GeneralSpaceTileViewModel : ObservableObject
 {
+    public const string AddTileKey = "+add";
+
     public GeneralSpaceTileViewModel(
         string canonicalKey,
         string displayName,
@@ -16,10 +19,15 @@ public sealed class GeneralSpaceTileViewModel : ObservableObject
         bool isWorking,
         IntPtr hwnd,
         string? appUserModelId,
+        string? executablePath,
         bool isClaudeTile,
+        bool supportsLiveHooks,
+        bool areHooksConnected,
+        int pickedOrder,
         DateTimeOffset sortTimestamp,
         IReadOnlyList<GeneralPeekItemViewModel> peekItems,
-        string tooltipText)
+        string tooltipText,
+        bool isAddTile = false)
     {
         CanonicalKey = canonicalKey;
         DisplayName = displayName;
@@ -27,13 +35,36 @@ public sealed class GeneralSpaceTileViewModel : ObservableObject
         IsWorking = isWorking;
         Hwnd = hwnd;
         AppUserModelId = appUserModelId;
+        ExecutablePath = executablePath;
         IsClaudeTile = isClaudeTile;
+        SupportsLiveHooks = supportsLiveHooks;
+        AreHooksConnected = areHooksConnected;
+        PickedOrder = pickedOrder;
         SortTimestamp = sortTimestamp;
         PeekItems = peekItems;
         BadgeCount = peekItems.Count;
         BadgeText = AppTileMatcher.FormatBadge(BadgeCount);
         TooltipText = tooltipText;
+        IsAddTile = isAddTile;
     }
+
+    public static GeneralSpaceTileViewModel CreateAddTile() =>
+        new(
+            canonicalKey: AddTileKey,
+            displayName: "Add",
+            icon: null,
+            isWorking: false,
+            hwnd: IntPtr.Zero,
+            appUserModelId: null,
+            executablePath: null,
+            isClaudeTile: false,
+            supportsLiveHooks: false,
+            areHooksConnected: false,
+            pickedOrder: int.MaxValue,
+            sortTimestamp: DateTimeOffset.MinValue,
+            peekItems: Array.Empty<GeneralPeekItemViewModel>(),
+            tooltipText: "Add an app to General Space",
+            isAddTile: true);
 
     public string CanonicalKey { get; }
     public string DisplayName { get; }
@@ -46,8 +77,17 @@ public sealed class GeneralSpaceTileViewModel : ObservableObject
     public bool ShowWorkingDot => IsWorking && !HasBadge;
     public IntPtr Hwnd { get; }
     public string? AppUserModelId { get; }
+    public string? ExecutablePath { get; }
     public bool IsClaudeTile { get; }
+    public bool SupportsLiveHooks { get; }
+    public bool AreHooksConnected { get; }
+    public string ToggleHooksMenuText => AreHooksConnected
+        ? "Disconnect live AI hooks"
+        : "Connect live AI hooks";
+    public int PickedOrder { get; }
     public DateTimeOffset SortTimestamp { get; }
     public IReadOnlyList<GeneralPeekItemViewModel> PeekItems { get; }
     public string TooltipText { get; }
+    public bool IsAddTile { get; }
+    public bool IsWatchedTile => !IsAddTile;
 }

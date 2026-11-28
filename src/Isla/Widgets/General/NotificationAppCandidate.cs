@@ -19,6 +19,8 @@ public sealed record NotificationAppCandidate(
     bool SupportsLiveHooks,
     NotificationSourceKind SourceKind)
 {
+    public bool HasIcon => Icon is not null;
+
     public string SourceTag => SupportsLiveHooks
         ? "AI hooks"
         : SourceKind == NotificationSourceKind.Notifications

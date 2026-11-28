@@ -9,18 +9,18 @@ using Isla.Settings;
 using Isla.Widgets.Claude;
 using Isla.Widgets.ClockBattery;
 using Isla.Widgets.Inbox;
-using Isla.Widgets.NowPlaying;
+using Isla.Widgets.Launcher;
 
 namespace Isla.Widgets.General;
 
 /// <summary>
 /// ViewModel for General Space (page 1): wraps <see cref="ClockBatteryWidgetViewModel"/>
-/// while merging open recent windows, Windows notifications, and Claude Code session alerts
-/// into up to 6 deduplicated app tiles with inline peek.
+/// while showing only the user's cherry-picked watched apps (up to 6) plus a "+" tile
+/// to add notification-capable apps or AI agents inline.
 /// </summary>
 public sealed class GeneralSpaceViewModel : ObservableObject, IWidget
 {
-    private const int MaxTiles = 6;
+    private const int MaxTiles = AppSettings.MaxGeneralApps;
     private const string ClaudeCanonicalKey = "claude";
 
     private sealed class IconBox(ImageSource? image)
@@ -28,15 +28,17 @@ public sealed class GeneralSpaceViewModel : ObservableObject, IWidget
         public ImageSource? Image { get; } = image;
     }
 
-    private sealed class TileDraft(string canonicalKey)
+    private sealed class TileDraft(WatchedAppSetting setting, int pickedOrder)
     {
-        public string CanonicalKey { get; } = canonicalKey;
+        public WatchedAppSetting Setting { get; } = setting;
+        public string CanonicalKey => Setting.Key;
+        public int PickedOrder { get; } = pickedOrder;
         public RecentAppInfo? RecentApp { get; set; }
         public ImageSource? FallbackRecentIcon { get; set; }
         public List<NotificationItem> Notifications { get; } = [];
-        public List<ClaudeSessionViewModel> ClaudeAlertSessions { get; } = [];
-        public bool HasWorkingClaudeSession { get; set; }
-        public DateTimeOffset LatestWorkingClaudeAt { get; set; }
+        public List<ClaudeSessionViewModel> AiAlertSessions { get; } = [];
+        public bool HasWorkingAiSession { get; set; }
+        public DateTimeOffset LatestWorkingAiAt { get; set; }
     }
 
     private readonly ClockBatteryWidgetViewModel clock;
@@ -45,10 +47,17 @@ public sealed class GeneralSpaceViewModel : ObservableObject, IWidget
     private readonly ClaudeCodeWidgetViewModel claude;
     private readonly IWindowActivator activator;
     private readonly Func<byte[], ImageSource?> decodeIcon;
+    private readonly INotificationAppCatalog catalog;
+    private readonly IAiHookController hookController;
+    private readonly IProcessLauncher launcher;
+    private readonly Func<string, ImageSource?> fileIconFor;
+    private readonly List<WatchedAppSetting> watchedApps = [];
+    private readonly Dictionary<string, ImageSource?> candidateIconsByKey = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, ImageSource?> exeIconsByPath = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConditionalWeakTable<byte[], IconBox> iconCache = new();
     private readonly HashSet<uint> optimisticallyDismissedIds = [];
-    private readonly HashSet<string> workingSessionIds = new(StringComparer.Ordinal);
-    private readonly HashSet<string> unreadFinishedSessionIds = new(StringComparer.Ordinal);
+    private readonly HashSet<string> workingSessionKeys = new(StringComparer.Ordinal);
+    private readonly HashSet<string> unreadFinishedSessionKeys = new(StringComparer.Ordinal);
     private readonly HashSet<ClaudeSessionViewModel> observedClaudeSessions = [];
 
     public GeneralSpaceViewModel(
@@ -57,7 +66,12 @@ public sealed class GeneralSpaceViewModel : ObservableObject, IWidget
         INotificationSource notifications,
         ClaudeCodeWidgetViewModel claude,
         IWindowActivator activator,
-        Func<byte[], ImageSource?> decodeIcon)
+        Func<byte[], ImageSource?> decodeIcon,
+        IReadOnlyList<WatchedAppSetting> initialWatchedApps,
+        INotificationAppCatalog catalog,
+        IAiHookController hookController,
+        IProcessLauncher launcher,
+        Func<string, ImageSource?>? fileIconFor = null)
     {
         this.clock = clock ?? throw new ArgumentNullException(nameof(clock));
         this.recentApps = recentApps ?? throw new ArgumentNullException(nameof(recentApps));
@@ -65,13 +79,24 @@ public sealed class GeneralSpaceViewModel : ObservableObject, IWidget
         this.claude = claude ?? throw new ArgumentNullException(nameof(claude));
         this.activator = activator ?? throw new ArgumentNullException(nameof(activator));
         this.decodeIcon = decodeIcon ?? throw new ArgumentNullException(nameof(decodeIcon));
+        this.catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
+        this.hookController = hookController ?? throw new ArgumentNullException(nameof(hookController));
+        this.launcher = launcher ?? throw new ArgumentNullException(nameof(launcher));
+        this.fileIconFor = fileIconFor ?? (_ => null);
+
+        LoadInitialWatchedApps(initialWatchedApps ?? throw new ArgumentNullException(nameof(initialWatchedApps)));
 
         ClickTileCommand = new RelayCommand<GeneralSpaceTileViewModel>(ClickTile);
-        BackCommand = new RelayCommand(() => PeekingTile = null);
+        BackCommand = new RelayCommand(ExitOverlay);
         OpenPeekingAppCommand = new RelayCommand(OpenPeekingApp);
         OpenPeekItemCommand = new RelayCommand<GeneralPeekItemViewModel>(OpenPeekItem);
         DismissPeekItemCommand = new RelayCommand<GeneralPeekItemViewModel>(DismissPeekItem);
         ClearPeekingTileCommand = new RelayCommand(ClearPeekingTile);
+        OpenPickerCommand = new RelayCommand(OpenPicker);
+        ClosePickerCommand = new RelayCommand(() => IsPickingApp = false);
+        AddWatchedAppCommand = new RelayCommand<NotificationAppCandidate>(AddWatchedApp);
+        RemoveWatchedAppCommand = new RelayCommand<GeneralSpaceTileViewModel>(RemoveWatchedApp);
+        ToggleHooksCommand = new RelayCommand<GeneralSpaceTileViewModel>(ToggleHooks);
 
         this.clock.PropertyChanged += OnClockPropertyChanged;
         this.recentApps.Changed += (_, _) => RebuildTiles();
@@ -84,7 +109,7 @@ public sealed class GeneralSpaceViewModel : ObservableObject, IWidget
             ObserveClaudeSession(session);
             if (session.Status == ClaudeSessionStatus.Working)
             {
-                workingSessionIds.Add(session.SessionId);
+                workingSessionKeys.Add(SessionKey(session));
             }
         }
 
@@ -100,6 +125,10 @@ public sealed class GeneralSpaceViewModel : ObservableObject, IWidget
     public string CollapsedText => clock.CollapsedText;
 
     public ObservableCollection<GeneralSpaceTileViewModel> Tiles { get; } = [];
+    public ObservableCollection<NotificationAppCandidate> AvailableApps { get; } = [];
+
+    /// <summary>The current cherry-picked watched apps, in order, ready to be persisted.</summary>
+    public IReadOnlyList<WatchedAppSetting> WatchedApps => watchedApps;
 
     private GeneralSpaceTileViewModel? peekingTile;
     public GeneralSpaceTileViewModel? PeekingTile
@@ -109,17 +138,51 @@ public sealed class GeneralSpaceViewModel : ObservableObject, IWidget
         {
             if (SetProperty(ref peekingTile, value))
             {
+                if (value is not null && isPickingApp)
+                {
+                    isPickingApp = false;
+                    OnPropertyChanged(nameof(IsPickingApp));
+                }
+
                 OnPropertyChanged(nameof(IsPeeking));
-                OnPropertyChanged(nameof(ShowEmptyState));
+                OnPropertyChanged(nameof(IsGridVisible));
             }
         }
     }
 
+    private bool isPickingApp;
+    public bool IsPickingApp
+    {
+        get => isPickingApp;
+        private set
+        {
+            if (SetProperty(ref isPickingApp, value))
+            {
+                if (value && peekingTile is not null)
+                {
+                    peekingTile = null;
+                    OnPropertyChanged(nameof(PeekingTile));
+                    OnPropertyChanged(nameof(IsPeeking));
+                }
+
+                OnPropertyChanged(nameof(IsGridVisible));
+            }
+        }
+    }
+
+    private string? lastHookError;
+    public string? LastHookError
+    {
+        get => lastHookError;
+        private set => SetProperty(ref lastHookError, value);
+    }
+
     public bool IsPeeking => PeekingTile is not null;
-    public bool HasTiles => Tiles.Count > 0;
-    public bool ShowEmptyState => !IsPeeking && !HasTiles;
+    public bool IsGridVisible => !IsPeeking && !IsPickingApp;
+    public bool HasAvailableApps => AvailableApps.Count > 0;
 
     public event EventHandler? WindowActivated;
+    public event EventHandler? WatchedAppsChanged;
 
     public IRelayCommand<GeneralSpaceTileViewModel> ClickTileCommand { get; }
     public IRelayCommand BackCommand { get; }
@@ -127,6 +190,11 @@ public sealed class GeneralSpaceViewModel : ObservableObject, IWidget
     public IRelayCommand<GeneralPeekItemViewModel> OpenPeekItemCommand { get; }
     public IRelayCommand<GeneralPeekItemViewModel> DismissPeekItemCommand { get; }
     public IRelayCommand ClearPeekingTileCommand { get; }
+    public IRelayCommand OpenPickerCommand { get; }
+    public IRelayCommand ClosePickerCommand { get; }
+    public IRelayCommand<NotificationAppCandidate> AddWatchedAppCommand { get; }
+    public IRelayCommand<GeneralSpaceTileViewModel> RemoveWatchedAppCommand { get; }
+    public IRelayCommand<GeneralSpaceTileViewModel> ToggleHooksCommand { get; }
 
     public void OnIslandExpandedChanged(bool isGeneralExpanded)
     {
@@ -138,13 +206,204 @@ public sealed class GeneralSpaceViewModel : ObservableObject, IWidget
         else
         {
             PeekingTile = null;
+            IsPickingApp = false;
+            LastHookError = null;
         }
+    }
+
+    public void AddCustomExecutable(string? exePath, string? displayName = null)
+    {
+        if (string.IsNullOrWhiteSpace(exePath))
+        {
+            return;
+        }
+
+        var trimmedPath = exePath.Trim();
+        var processName = Path.GetFileNameWithoutExtension(trimmedPath);
+        if (string.IsNullOrWhiteSpace(processName))
+        {
+            return;
+        }
+
+        var friendly = !string.IsNullOrWhiteSpace(displayName)
+            ? displayName.Trim()
+            : AppTileMatcher.FriendlyName(null, null, processName);
+        var key = AppTileMatcher.CanonicalKey(friendly, null, processName);
+
+        IsPickingApp = false;
+
+        if (watchedApps.Count >= MaxTiles
+            || watchedApps.Any(w => string.Equals(w.Key, key, StringComparison.Ordinal)))
+        {
+            return;
+        }
+
+        watchedApps.Add(new WatchedAppSetting
+        {
+            Key = key,
+            DisplayName = friendly,
+            ExecutablePath = trimmedPath,
+        });
+
+        RebuildTiles();
+        WatchedAppsChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void LoadInitialWatchedApps(IReadOnlyList<WatchedAppSetting> initial)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var item in initial)
+        {
+            if (item is null || watchedApps.Count >= MaxTiles)
+            {
+                continue;
+            }
+
+            var processName = string.IsNullOrWhiteSpace(item.ExecutablePath)
+                ? null
+                : Path.GetFileNameWithoutExtension(item.ExecutablePath);
+            var key = AppTileMatcher.CanonicalKey(
+                !string.IsNullOrWhiteSpace(item.Key) ? item.Key : item.DisplayName,
+                item.AppUserModelId,
+                processName);
+
+            if (key.Length == 0 || !seen.Add(key))
+            {
+                continue;
+            }
+
+            var displayName = !string.IsNullOrWhiteSpace(item.DisplayName)
+                ? item.DisplayName.Trim()
+                : AppTileMatcher.FriendlyName(null, null, key);
+
+            watchedApps.Add(new WatchedAppSetting
+            {
+                Key = key,
+                DisplayName = displayName,
+                AppUserModelId = string.IsNullOrWhiteSpace(item.AppUserModelId) ? null : item.AppUserModelId.Trim(),
+                ExecutablePath = string.IsNullOrWhiteSpace(item.ExecutablePath) ? null : item.ExecutablePath.Trim(),
+            });
+        }
+    }
+
+    private void ExitOverlay()
+    {
+        PeekingTile = null;
+        IsPickingApp = false;
+    }
+
+    private void OpenPicker()
+    {
+        if (watchedApps.Count >= MaxTiles)
+        {
+            return;
+        }
+
+        RefreshAvailableApps();
+        IsPickingApp = true;
+    }
+
+    private void RefreshAvailableApps()
+    {
+        var watchedKeys = new HashSet<string>(watchedApps.Select(w => w.Key), StringComparer.Ordinal);
+        var candidates = catalog.LoadCandidates();
+
+        AvailableApps.Clear();
+        foreach (var candidate in candidates)
+        {
+            if (candidate.Icon is not null && !candidateIconsByKey.ContainsKey(candidate.CanonicalKey))
+            {
+                candidateIconsByKey[candidate.CanonicalKey] = candidate.Icon;
+            }
+
+            if (!watchedKeys.Contains(candidate.CanonicalKey))
+            {
+                AvailableApps.Add(candidate);
+            }
+        }
+
+        OnPropertyChanged(nameof(HasAvailableApps));
+    }
+
+    private void AddWatchedApp(NotificationAppCandidate? candidate)
+    {
+        if (candidate is null)
+        {
+            return;
+        }
+
+        IsPickingApp = false;
+
+        if (watchedApps.Count >= MaxTiles
+            || watchedApps.Any(w => string.Equals(w.Key, candidate.CanonicalKey, StringComparison.Ordinal)))
+        {
+            return;
+        }
+
+        if (candidate.Icon is not null)
+        {
+            candidateIconsByKey[candidate.CanonicalKey] = candidate.Icon;
+        }
+
+        watchedApps.Add(new WatchedAppSetting
+        {
+            Key = candidate.CanonicalKey,
+            DisplayName = candidate.DisplayName,
+            AppUserModelId = candidate.AppUserModelId,
+            ExecutablePath = candidate.ExecutablePath,
+        });
+
+        RebuildTiles();
+        WatchedAppsChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void RemoveWatchedApp(GeneralSpaceTileViewModel? tile)
+    {
+        if (tile is null || tile.IsAddTile)
+        {
+            return;
+        }
+
+        var removed = watchedApps.RemoveAll(w => string.Equals(w.Key, tile.CanonicalKey, StringComparison.Ordinal));
+        if (removed == 0)
+        {
+            return;
+        }
+
+        if (PeekingTile is not null && string.Equals(PeekingTile.CanonicalKey, tile.CanonicalKey, StringComparison.Ordinal))
+        {
+            PeekingTile = null;
+        }
+
+        RebuildTiles();
+        WatchedAppsChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void ToggleHooks(GeneralSpaceTileViewModel? tile)
+    {
+        if (tile is null || tile.IsAddTile || !hookController.SupportsHooks(tile.CanonicalKey))
+        {
+            return;
+        }
+
+        var ok = hookController.IsConnected(tile.CanonicalKey)
+            ? hookController.Disconnect(tile.CanonicalKey, out var err)
+            : hookController.Connect(tile.CanonicalKey, out err);
+
+        LastHookError = ok ? null : err;
+        RebuildTiles();
     }
 
     private void ClickTile(GeneralSpaceTileViewModel? tile)
     {
         if (tile is null)
         {
+            return;
+        }
+
+        if (tile.IsAddTile)
+        {
+            OpenPicker();
             return;
         }
 
@@ -160,7 +419,7 @@ public sealed class GeneralSpaceViewModel : ObservableObject, IWidget
                 ? recentApps.FindBestClaudeHostWindow(null)
                 : null;
 
-        ActivateTarget(targetHwnd, tile.AppUserModelId);
+        ActivateTarget(targetHwnd, tile.ExecutablePath, tile.AppUserModelId);
     }
 
     private void OpenPeekingApp()
@@ -171,8 +430,8 @@ public sealed class GeneralSpaceViewModel : ObservableObject, IWidget
             return;
         }
 
-        var targetHwnd = ResolveTileHwndForOpen(tile, preferredClaudeSession: null);
-        ActivateTarget(targetHwnd, tile.AppUserModelId);
+        var targetHwnd = ResolveTileHwndForOpen(tile, preferredSession: null);
+        ActivateTarget(targetHwnd, tile.ExecutablePath, tile.AppUserModelId);
         ClearTileAlertsAndExitPeek(tile);
     }
 
@@ -185,7 +444,7 @@ public sealed class GeneralSpaceViewModel : ObservableObject, IWidget
         }
 
         var targetHwnd = ResolveTileHwndForOpen(tile, item.ClaudeSession);
-        ActivateTarget(targetHwnd, tile.AppUserModelId);
+        ActivateTarget(targetHwnd, tile.ExecutablePath, tile.AppUserModelId);
 
         uint? notificationToDismiss = null;
         if (item.NotificationId is { } notifId)
@@ -196,7 +455,7 @@ public sealed class GeneralSpaceViewModel : ObservableObject, IWidget
 
         if (item.ClaudeSession is { Status: ClaudeSessionStatus.Done } session)
         {
-            unreadFinishedSessionIds.Remove(session.SessionId);
+            unreadFinishedSessionKeys.Remove(SessionKey(session));
         }
 
         PeekingTile = null;
@@ -224,8 +483,9 @@ public sealed class GeneralSpaceViewModel : ObservableObject, IWidget
 
         if (item.ClaudeSession is { } session)
         {
-            workingSessionIds.Remove(session.SessionId);
-            unreadFinishedSessionIds.Remove(session.SessionId);
+            var key = SessionKey(session);
+            workingSessionKeys.Remove(key);
+            unreadFinishedSessionKeys.Remove(key);
             claude.DismissCommand.Execute(session);
         }
 
@@ -256,7 +516,7 @@ public sealed class GeneralSpaceViewModel : ObservableObject, IWidget
 
             if (item.ClaudeSession is { Status: ClaudeSessionStatus.Done } session)
             {
-                unreadFinishedSessionIds.Remove(session.SessionId);
+                unreadFinishedSessionKeys.Remove(SessionKey(session));
             }
         }
 
@@ -270,14 +530,8 @@ public sealed class GeneralSpaceViewModel : ObservableObject, IWidget
         RebuildTiles();
     }
 
-    private IntPtr? ResolveTileHwndForOpen(GeneralSpaceTileViewModel tile, ClaudeSessionViewModel? preferredClaudeSession)
+    private IntPtr? ResolveTileHwndForOpen(GeneralSpaceTileViewModel tile, ClaudeSessionViewModel? preferredSession)
     {
-        if (preferredClaudeSession is not null)
-        {
-            return recentApps.FindBestClaudeHostWindow(preferredClaudeSession.ProjectName)
-                ?? (tile.Hwnd != IntPtr.Zero ? tile.Hwnd : null);
-        }
-
         if (tile.Hwnd != IntPtr.Zero)
         {
             return tile.Hwnd;
@@ -285,17 +539,18 @@ public sealed class GeneralSpaceViewModel : ObservableObject, IWidget
 
         if (tile.IsClaudeTile)
         {
-            var projectName = tile.PeekItems
-                .FirstOrDefault(static p => p.ClaudeSession is not null)
-                ?.ClaudeSession
-                ?.ProjectName;
+            var projectName = preferredSession?.ProjectName
+                ?? tile.PeekItems
+                    .FirstOrDefault(static p => p.ClaudeSession is not null)
+                    ?.ClaudeSession
+                    ?.ProjectName;
             return recentApps.FindBestClaudeHostWindow(projectName);
         }
 
         return null;
     }
 
-    private void ActivateTarget(IntPtr? hwnd, string? appUserModelId)
+    private void ActivateTarget(IntPtr? hwnd, string? executablePath, string? appUserModelId)
     {
         if (hwnd is { } validHwnd && validHwnd != IntPtr.Zero)
         {
@@ -303,6 +558,20 @@ public sealed class GeneralSpaceViewModel : ObservableObject, IWidget
             WindowActivated?.Invoke(this, EventArgs.Empty);
             activator.Activate(validHwnd);
             return;
+        }
+
+        if (!string.IsNullOrWhiteSpace(executablePath))
+        {
+            WindowActivated?.Invoke(this, EventArgs.Empty);
+            try
+            {
+                launcher.Start(executablePath, null);
+                return;
+            }
+            catch (Win32Exception)
+            {
+                // Executable moved or unavailable; fall through to AUMID if we have one.
+            }
         }
 
         if (!string.IsNullOrWhiteSpace(appUserModelId))
@@ -324,7 +593,13 @@ public sealed class GeneralSpaceViewModel : ObservableObject, IWidget
         // Release optimistic IDs once the underlying notification source snapshot drops them.
         optimisticallyDismissedIds.RemoveWhere(id => !presentIds.Contains(id));
 
-        var drafts = new Dictionary<string, TileDraft>(StringComparer.Ordinal);
+        // Only cherry-picked watched apps appear in General Space.
+        var drafts = new Dictionary<string, TileDraft>(watchedApps.Count, StringComparer.Ordinal);
+        for (var i = 0; i < watchedApps.Count; i++)
+        {
+            var watched = watchedApps[i];
+            drafts[watched.Key] = new TileDraft(watched, i);
+        }
 
         foreach (var item in currentNotifications)
         {
@@ -334,13 +609,20 @@ public sealed class GeneralSpaceViewModel : ObservableObject, IWidget
             }
 
             var key = AppTileMatcher.CanonicalKey(item.AppName, item.AppUserModelId);
-            GetOrCreateDraft(drafts, key).Notifications.Add(item);
+            if (drafts.TryGetValue(key, out var draft))
+            {
+                draft.Notifications.Add(item);
+            }
         }
 
         foreach (var app in recentApps.Current)
         {
             var key = AppTileMatcher.CanonicalKey(app.DisplayName, null, app.ProcessName);
-            var draft = GetOrCreateDraft(drafts, key);
+            if (!drafts.TryGetValue(key, out var draft))
+            {
+                continue;
+            }
+
             draft.FallbackRecentIcon ??= app.Icon;
             if (draft.RecentApp is null || app.LastFocusedAt > draft.RecentApp.LastFocusedAt)
             {
@@ -348,81 +630,58 @@ public sealed class GeneralSpaceViewModel : ObservableObject, IWidget
             }
         }
 
-        MergeClaudeSessions(drafts);
+        MergeAiSessions(drafts);
 
-        var built = new List<GeneralSpaceTileViewModel>(drafts.Count);
+        var built = new List<GeneralSpaceTileViewModel>(drafts.Count + 1);
         foreach (var draft in drafts.Values)
         {
             built.Add(BuildTile(draft));
         }
 
         built.Sort(CompareTiles);
-        if (built.Count > MaxTiles)
+
+        if (watchedApps.Count < MaxTiles)
         {
-            built.RemoveRange(MaxTiles, built.Count - MaxTiles);
+            built.Add(GeneralSpaceTileViewModel.CreateAddTile());
         }
 
-        var hadTiles = HasTiles;
         Tiles.Clear();
         foreach (var tile in built)
         {
             Tiles.Add(tile);
         }
 
-        if (hadTiles != HasTiles)
-        {
-            OnPropertyChanged(nameof(HasTiles));
-            OnPropertyChanged(nameof(ShowEmptyState));
-        }
-
         if (PeekingTile is not null)
         {
             var refreshed = built.FirstOrDefault(
-                t => string.Equals(t.CanonicalKey, PeekingTile.CanonicalKey, StringComparison.Ordinal));
+                t => !t.IsAddTile && string.Equals(t.CanonicalKey, PeekingTile.CanonicalKey, StringComparison.Ordinal));
             PeekingTile = refreshed is { HasBadge: true } ? refreshed : null;
         }
     }
 
-    private void MergeClaudeSessions(Dictionary<string, TileDraft> drafts)
+    private void MergeAiSessions(Dictionary<string, TileDraft> drafts)
     {
-        var hasWorking = false;
-        var latestWorkingAt = DateTimeOffset.MinValue;
-        List<ClaudeSessionViewModel>? alerts = null;
-
         foreach (var session in claude.Sessions)
         {
+            if (!drafts.TryGetValue(session.AgentKey, out var draft))
+            {
+                continue;
+            }
+
             if (session.Status == ClaudeSessionStatus.Working)
             {
-                hasWorking = true;
-                if (session.UpdatedAt > latestWorkingAt)
+                draft.HasWorkingAiSession = true;
+                if (session.UpdatedAt > draft.LatestWorkingAiAt)
                 {
-                    latestWorkingAt = session.UpdatedAt;
+                    draft.LatestWorkingAiAt = session.UpdatedAt;
                 }
             }
             else if (session.Status == ClaudeSessionStatus.NeedsYou
                      || (session.Status == ClaudeSessionStatus.Done
-                         && unreadFinishedSessionIds.Contains(session.SessionId)))
+                         && unreadFinishedSessionKeys.Contains(SessionKey(session))))
             {
-                alerts ??= [];
-                alerts.Add(session);
+                draft.AiAlertSessions.Add(session);
             }
-        }
-
-        if (!drafts.TryGetValue(ClaudeCanonicalKey, out var claudeDraft))
-        {
-            if (!hasWorking && alerts is null)
-            {
-                return;
-            }
-
-            claudeDraft = GetOrCreateDraft(drafts, ClaudeCanonicalKey);
-        }
-
-        claudeDraft.HasWorkingClaudeSession = hasWorking;
-        claudeDraft.LatestWorkingClaudeAt = latestWorkingAt;
-        if (alerts is not null)
-        {
-            claudeDraft.ClaudeAlertSessions.AddRange(alerts);
         }
     }
 
@@ -431,26 +690,20 @@ public sealed class GeneralSpaceViewModel : ObservableObject, IWidget
         draft.Notifications.Sort((a, b) => b.CreatedAt.CompareTo(a.CreatedAt));
 
         var peekItems = new List<GeneralPeekItemViewModel>(
-            draft.ClaudeAlertSessions.Count + draft.Notifications.Count);
-        foreach (var session in draft.ClaudeAlertSessions)
+            draft.AiAlertSessions.Count + draft.Notifications.Count);
+        foreach (var session in draft.AiAlertSessions)
         {
             peekItems.Add(GeneralPeekItemViewModel.FromClaudeSession(session));
         }
 
-        string? aumid = null;
+        string? notifAumid = null;
         ImageSource? notificationIcon = null;
-        string? notificationAppName = null;
         foreach (var notification in draft.Notifications)
         {
             peekItems.Add(GeneralPeekItemViewModel.FromNotification(notification));
-            if (aumid is null && !string.IsNullOrWhiteSpace(notification.AppUserModelId))
+            if (notifAumid is null && !string.IsNullOrWhiteSpace(notification.AppUserModelId))
             {
-                aumid = notification.AppUserModelId.Trim();
-            }
-
-            if (notificationAppName is null && !string.IsNullOrWhiteSpace(notification.AppName))
-            {
-                notificationAppName = notification.AppName.Trim();
+                notifAumid = notification.AppUserModelId.Trim();
             }
 
             notificationIcon ??= DecodeIcon(notification.AppIconBytes);
@@ -459,96 +712,89 @@ public sealed class GeneralSpaceViewModel : ObservableObject, IWidget
         peekItems.Sort(ComparePeekItems);
 
         var isClaudeTile = string.Equals(draft.CanonicalKey, ClaudeCanonicalKey, StringComparison.Ordinal);
-        var displayName = ResolveTileDisplayName(draft, isClaudeTile, notificationAppName, aumid);
-        var icon = draft.RecentApp?.Icon ?? draft.FallbackRecentIcon ?? notificationIcon;
-        var hwnd = draft.RecentApp?.Hwnd ?? IntPtr.Zero;
+        var displayName = !string.IsNullOrWhiteSpace(draft.Setting.DisplayName)
+            ? draft.Setting.DisplayName
+            : draft.RecentApp?.DisplayName ?? draft.CanonicalKey;
 
-        DateTimeOffset sortTimestamp;
-        if (peekItems.Count > 0)
+        var exePath = !string.IsNullOrWhiteSpace(draft.RecentApp?.ExecutablePath)
+            ? draft.RecentApp!.ExecutablePath
+            : draft.Setting.ExecutablePath;
+        var aumid = !string.IsNullOrWhiteSpace(draft.Setting.AppUserModelId)
+            ? draft.Setting.AppUserModelId
+            : notifAumid;
+
+        var icon = draft.RecentApp?.Icon
+            ?? draft.FallbackRecentIcon
+            ?? notificationIcon
+            ?? LookupCandidateIcon(draft.CanonicalKey)
+            ?? LookupExeIcon(exePath);
+
+        var hwnd = draft.RecentApp?.Hwnd ?? IntPtr.Zero;
+        var supportsHooks = hookController.SupportsHooks(draft.CanonicalKey);
+        var hooksConnected = supportsHooks && hookController.IsConnected(draft.CanonicalKey);
+
+        DateTimeOffset sortTimestamp = DateTimeOffset.MinValue;
+        for (var i = 0; i < peekItems.Count; i++)
         {
-            sortTimestamp = peekItems[0].Timestamp;
-            for (var i = 1; i < peekItems.Count; i++)
+            if (peekItems[i].Timestamp > sortTimestamp)
             {
-                if (peekItems[i].Timestamp > sortTimestamp)
-                {
-                    sortTimestamp = peekItems[i].Timestamp;
-                }
+                sortTimestamp = peekItems[i].Timestamp;
             }
         }
-        else if (draft.RecentApp is not null && draft.HasWorkingClaudeSession)
-        {
-            sortTimestamp = draft.RecentApp.LastFocusedAt >= draft.LatestWorkingClaudeAt
-                ? draft.RecentApp.LastFocusedAt
-                : draft.LatestWorkingClaudeAt;
-        }
-        else if (draft.RecentApp is not null)
-        {
-            sortTimestamp = draft.RecentApp.LastFocusedAt;
-        }
-        else
-        {
-            sortTimestamp = draft.LatestWorkingClaudeAt;
-        }
 
-        var tooltipText = !string.IsNullOrWhiteSpace(draft.RecentApp?.WindowTitle)
-            ? draft.RecentApp!.WindowTitle.Trim()
-            : displayName;
+        var tooltipText = BuildTooltip(draft, displayName, supportsHooks, hooksConnected);
 
         return new GeneralSpaceTileViewModel(
             canonicalKey: draft.CanonicalKey,
             displayName: displayName,
             icon: icon,
-            isWorking: isClaudeTile && draft.HasWorkingClaudeSession,
+            isWorking: draft.HasWorkingAiSession,
             hwnd: hwnd,
             appUserModelId: aumid,
+            executablePath: exePath,
             isClaudeTile: isClaudeTile,
+            supportsLiveHooks: supportsHooks,
+            areHooksConnected: hooksConnected,
+            pickedOrder: draft.PickedOrder,
             sortTimestamp: sortTimestamp,
             peekItems: peekItems,
             tooltipText: tooltipText);
     }
 
-    private static string ResolveTileDisplayName(
-        TileDraft draft,
-        bool isClaudeTile,
-        string? notificationAppName,
-        string? aumid)
+    private static string BuildTooltip(TileDraft draft, string displayName, bool supportsHooks, bool hooksConnected)
     {
-        if (!string.IsNullOrWhiteSpace(draft.RecentApp?.DisplayName))
+        var baseText = !string.IsNullOrWhiteSpace(draft.RecentApp?.WindowTitle)
+            ? draft.RecentApp!.WindowTitle.Trim()
+            : displayName;
+
+        if (!supportsHooks)
         {
-            return draft.RecentApp!.DisplayName.Trim();
+            return baseText;
         }
 
-        if (isClaudeTile)
-        {
-            return "Claude";
-        }
-
-        if (!string.IsNullOrWhiteSpace(notificationAppName))
-        {
-            return notificationAppName;
-        }
-
-        if (!string.IsNullOrWhiteSpace(aumid))
-        {
-            var fromAumid = AppNames.FromAppId(aumid).Trim();
-            if (fromAumid.Length > 0)
-            {
-                return fromAumid;
-            }
-        }
-
-        return draft.CanonicalKey;
+        return hooksConnected
+            ? $"{baseText} (live AI hooks connected)"
+            : $"{baseText} (right-click to connect live AI hooks)";
     }
 
-    private static TileDraft GetOrCreateDraft(Dictionary<string, TileDraft> drafts, string key)
+    private ImageSource? LookupCandidateIcon(string canonicalKey) =>
+        candidateIconsByKey.TryGetValue(canonicalKey, out var cached) ? cached : null;
+
+    private ImageSource? LookupExeIcon(string? exePath)
     {
-        if (!drafts.TryGetValue(key, out var draft))
+        if (string.IsNullOrWhiteSpace(exePath))
         {
-            draft = new TileDraft(key);
-            drafts[key] = draft;
+            return null;
         }
 
-        return draft;
+        if (exeIconsByPath.TryGetValue(exePath, out var cached))
+        {
+            return cached;
+        }
+
+        var loaded = fileIconFor(exePath);
+        exeIconsByPath[exePath] = loaded;
+        return loaded;
     }
 
     private static int CompareTiles(GeneralSpaceTileViewModel a, GeneralSpaceTileViewModel b)
@@ -559,13 +805,16 @@ public sealed class GeneralSpaceViewModel : ObservableObject, IWidget
             return badgeCmp;
         }
 
-        var timeCmp = b.SortTimestamp.CompareTo(a.SortTimestamp);
-        if (timeCmp != 0)
+        if (a.HasBadge && b.HasBadge)
         {
-            return timeCmp;
+            var timeCmp = b.SortTimestamp.CompareTo(a.SortTimestamp);
+            if (timeCmp != 0)
+            {
+                return timeCmp;
+            }
         }
 
-        return string.Compare(a.CanonicalKey, b.CanonicalKey, StringComparison.Ordinal);
+        return a.PickedOrder.CompareTo(b.PickedOrder);
     }
 
     private static int ComparePeekItems(GeneralPeekItemViewModel a, GeneralPeekItemViewModel b)
@@ -634,8 +883,9 @@ public sealed class GeneralSpaceViewModel : ObservableObject, IWidget
                 foreach (ClaudeSessionViewModel removed in e.OldItems)
                 {
                     UnobserveClaudeSession(removed);
-                    workingSessionIds.Remove(removed.SessionId);
-                    unreadFinishedSessionIds.Remove(removed.SessionId);
+                    var key = SessionKey(removed);
+                    workingSessionKeys.Remove(key);
+                    unreadFinishedSessionKeys.Remove(key);
                 }
             }
 
@@ -698,9 +948,9 @@ public sealed class GeneralSpaceViewModel : ObservableObject, IWidget
             UnobserveClaudeSession(stale);
         }
 
-        var currentIds = new HashSet<string>(claude.Sessions.Select(s => s.SessionId), StringComparer.Ordinal);
-        workingSessionIds.RemoveWhere(id => !currentIds.Contains(id));
-        unreadFinishedSessionIds.RemoveWhere(id => !currentIds.Contains(id));
+        var currentKeys = new HashSet<string>(claude.Sessions.Select(SessionKey), StringComparer.Ordinal);
+        workingSessionKeys.RemoveWhere(id => !currentKeys.Contains(id));
+        unreadFinishedSessionKeys.RemoveWhere(id => !currentKeys.Contains(id));
 
         foreach (var session in claude.Sessions)
         {
@@ -714,14 +964,18 @@ public sealed class GeneralSpaceViewModel : ObservableObject, IWidget
 
     private void TrackClaudeStatusTransition(ClaudeSessionViewModel session)
     {
+        var key = SessionKey(session);
         if (session.Status == ClaudeSessionStatus.Working)
         {
-            workingSessionIds.Add(session.SessionId);
-            unreadFinishedSessionIds.Remove(session.SessionId);
+            workingSessionKeys.Add(key);
+            unreadFinishedSessionKeys.Remove(key);
         }
-        else if (session.Status == ClaudeSessionStatus.Done && workingSessionIds.Remove(session.SessionId))
+        else if (session.Status == ClaudeSessionStatus.Done && workingSessionKeys.Remove(key))
         {
-            unreadFinishedSessionIds.Add(session.SessionId);
+            unreadFinishedSessionKeys.Add(key);
         }
     }
+
+    private static string SessionKey(ClaudeSessionViewModel session) =>
+        $"{session.AgentKey}\0{session.SessionId}";
 }

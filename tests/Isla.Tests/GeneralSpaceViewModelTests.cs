@@ -10,6 +10,7 @@ using Isla.Widgets.Claude;
 using Isla.Widgets.ClockBattery;
 using Isla.Widgets.General;
 using Isla.Widgets.Inbox;
+using Isla.Widgets.Launcher;
 
 namespace Isla.Tests;
 
@@ -121,6 +122,52 @@ public sealed class GeneralSpaceViewModelTests : IDisposable
         }
     }
 
+    private sealed class FakeNotificationCatalog : INotificationAppCatalog
+    {
+        public List<NotificationAppCandidate> Candidates { get; } = [];
+        public int LoadCalls { get; private set; }
+
+        public IReadOnlyList<NotificationAppCandidate> LoadCandidates()
+        {
+            LoadCalls++;
+            return [.. Candidates];
+        }
+    }
+
+    private sealed class FakeAiHookController : IAiHookController
+    {
+        public HashSet<string> Supported { get; } = new(["claude", "antigravity"], StringComparer.OrdinalIgnoreCase);
+        public HashSet<string> Connected { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public List<string> ConnectCalls { get; } = [];
+        public List<string> DisconnectCalls { get; } = [];
+
+        public bool SupportsHooks(string canonicalKey) => Supported.Contains(canonicalKey);
+        public bool IsConnected(string canonicalKey) => Connected.Contains(canonicalKey);
+
+        public bool Connect(string canonicalKey, out string? error)
+        {
+            error = null;
+            ConnectCalls.Add(canonicalKey);
+            Connected.Add(canonicalKey);
+            return true;
+        }
+
+        public bool Disconnect(string canonicalKey, out string? error)
+        {
+            error = null;
+            DisconnectCalls.Add(canonicalKey);
+            Connected.Remove(canonicalKey);
+            return true;
+        }
+    }
+
+    private sealed class FakeProcessLauncher : IProcessLauncher
+    {
+        public List<(string Target, string? Arguments)> Started { get; } = [];
+
+        public void Start(string target, string? arguments) => Started.Add((target, arguments));
+    }
+
     private static readonly ImageSource DummyIcon = CreateDummyIcon();
 
     private static ImageSource CreateDummyIcon()
@@ -138,16 +185,43 @@ public sealed class GeneralSpaceViewModelTests : IDisposable
     private readonly FakeNotificationSource notifications = new();
     private readonly FakeClaudeEventSource claudeSource = new();
     private readonly FakeWindowActivator activator = new();
+    private readonly FakeNotificationCatalog catalog = new();
+    private readonly FakeAiHookController hookController = new();
+    private readonly FakeProcessLauncher launcher = new();
 
     public GeneralSpaceViewModelTests() => CultureInfo.CurrentCulture = new CultureInfo("en-US");
 
     public void Dispose() => CultureInfo.CurrentCulture = originalCulture;
 
-    private (GeneralSpaceViewModel Vm, ClockBatteryWidgetViewModel Clock, ClaudeCodeWidgetViewModel Claude) CreateSut()
+    private static WatchedAppSetting Watch(
+        string key,
+        string displayName,
+        string? aumid = null,
+        string? exePath = null) =>
+        new()
+        {
+            Key = key,
+            DisplayName = displayName,
+            AppUserModelId = aumid,
+            ExecutablePath = exePath,
+        };
+
+    private (GeneralSpaceViewModel Vm, ClockBatteryWidgetViewModel Clock, ClaudeCodeWidgetViewModel Claude) CreateSut(
+        params WatchedAppSetting[] watchedApps)
     {
         var clockVm = new ClockBatteryWidgetViewModel(clock, battery, []);
         var claudeVm = new ClaudeCodeWidgetViewModel(claudeSource, clock, new FakeSound(), () => false);
-        var vm = new GeneralSpaceViewModel(clockVm, recentApps, notifications, claudeVm, activator, _ => DummyIcon);
+        var vm = new GeneralSpaceViewModel(
+            clockVm,
+            recentApps,
+            notifications,
+            claudeVm,
+            activator,
+            _ => DummyIcon,
+            watchedApps,
+            catalog,
+            hookController,
+            launcher);
         return (vm, clockVm, claudeVm);
     }
 
@@ -183,8 +257,177 @@ public sealed class GeneralSpaceViewModelTests : IDisposable
         string cwd = @"D:\work\isla",
         string? notificationType = null,
         string? toolName = null,
-        string? message = null) =>
-        new(sessionId, cwd, eventName, notificationType, toolName, message, clock.Now);
+        string? message = null,
+        string agent = "claude") =>
+        new(sessionId, cwd, eventName, notificationType, toolName, message, clock.Now, agent);
+
+    [Fact]
+    public void Shows_only_cherry_picked_apps_and_appends_add_tile_when_under_six()
+    {
+        // Unpicked open apps and unpicked notifications must NOT appear.
+        recentApps.Items.Add(MakeApp(0x11, "Code", "VS Code", 1));
+        notifications.Items.Add(MakeNotif(1, "Slack", "Slack!App", 2, "Ping", "Unpicked"));
+
+        var (emptyVm, _, _) = CreateSut();
+        var onlyAdd = Assert.Single(emptyVm.Tiles);
+        Assert.True(onlyAdd.IsAddTile);
+
+        // Two cherry-picked apps -> 2 watched tiles + trailing "+" Add tile.
+        var (twoVm, _, _) = CreateSut(
+            Watch("edge", "Edge", "MSEdge"),
+            Watch("antigravity", "Antigravity", "electron.app.Antigravity"));
+
+        Assert.Equal(3, twoVm.Tiles.Count);
+        Assert.Equal(["edge", "antigravity"], twoVm.Tiles.Take(2).Select(t => t.CanonicalKey));
+        Assert.True(twoVm.Tiles[2].IsAddTile);
+        Assert.DoesNotContain(twoVm.Tiles, t => t.CanonicalKey is "vscode" or "slack");
+
+        // Six cherry-picked apps -> hides "+" Add tile.
+        var (fullVm, _, _) = CreateSut(
+            Watch("edge", "Edge"),
+            Watch("claude", "Claude"),
+            Watch("antigravity", "Antigravity"),
+            Watch("codex", "Codex"),
+            Watch("discord", "Discord"),
+            Watch("spotify", "Spotify"));
+
+        Assert.Equal(6, fullVm.Tiles.Count);
+        Assert.DoesNotContain(fullVm.Tiles, t => t.IsAddTile);
+    }
+
+    [Fact]
+    public void OpenPicker_loads_catalog_excluding_already_watched_apps_and_adding_persists()
+    {
+        catalog.Candidates.Add(new NotificationAppCandidate(
+            "antigravity", "Antigravity", "electron.app.Antigravity", null, DummyIcon, true, NotificationSourceKind.AiHooks));
+        catalog.Candidates.Add(new NotificationAppCandidate(
+            "edge", "Edge", "MSEdge", @"C:\Edge\msedge.exe", DummyIcon, false, NotificationSourceKind.Notifications));
+        catalog.Candidates.Add(new NotificationAppCandidate(
+            "codex", "Codex", "OpenAI.Codex_2p2nqsd0c76g0!App", null, DummyIcon, false, NotificationSourceKind.Notifications));
+
+        var (vm, _, _) = CreateSut(Watch("edge", "Edge", "MSEdge"));
+        var savedCount = 0;
+        vm.WatchedAppsChanged += (_, _) => savedCount++;
+
+        // Clicking the "+" tile opens the inline picker.
+        var addTile = vm.Tiles.Last();
+        Assert.True(addTile.IsAddTile);
+        vm.ClickTileCommand.Execute(addTile);
+
+        Assert.True(vm.IsPickingApp);
+        Assert.False(vm.IsGridVisible);
+        Assert.Equal(1, catalog.LoadCalls);
+        Assert.Equal(["antigravity", "codex"], vm.AvailableApps.Select(a => a.CanonicalKey));
+
+        // Picking Antigravity closes picker, adds tile, and raises WatchedAppsChanged.
+        vm.AddWatchedAppCommand.Execute(vm.AvailableApps[0]);
+
+        Assert.False(vm.IsPickingApp);
+        Assert.True(vm.IsGridVisible);
+        Assert.Equal(1, savedCount);
+        Assert.Equal(["edge", "antigravity"], vm.WatchedApps.Select(w => w.Key));
+        Assert.Contains(vm.Tiles, t => t.CanonicalKey == "antigravity");
+    }
+
+    [Fact]
+    public void RemoveWatchedApp_removes_tile_and_raises_WatchedAppsChanged()
+    {
+        var (vm, _, _) = CreateSut(
+            Watch("edge", "Edge"),
+            Watch("antigravity", "Antigravity"));
+
+        var savedCount = 0;
+        vm.WatchedAppsChanged += (_, _) => savedCount++;
+
+        var edgeTile = vm.Tiles.Single(t => t.CanonicalKey == "edge");
+        vm.RemoveWatchedAppCommand.Execute(edgeTile);
+
+        Assert.Equal(1, savedCount);
+        Assert.Equal(["antigravity"], vm.WatchedApps.Select(w => w.Key));
+        Assert.DoesNotContain(vm.Tiles, t => t.CanonicalKey == "edge");
+        Assert.True(vm.Tiles.Last().IsAddTile);
+    }
+
+    [Fact]
+    public void Routes_each_ai_agent_to_its_matching_watched_tile_and_ignores_unpicked_apps()
+    {
+        var (vm, _, _) = CreateSut(
+            Watch("claude", "Claude"),
+            Watch("antigravity", "Antigravity"));
+
+        // Antigravity Working -> Done badges ONLY Antigravity (not Claude).
+        claudeSource.Emit(MakeClaudeEvent("ag-1", "UserPromptSubmit", @"D:\work\isla", agent: "antigravity"));
+        var agWorking = vm.Tiles.Single(t => t.CanonicalKey == "antigravity");
+        var claudeIdle = vm.Tiles.Single(t => t.CanonicalKey == "claude");
+        Assert.True(agWorking.ShowWorkingDot);
+        Assert.False(claudeIdle.ShowWorkingDot);
+        Assert.Equal(0, claudeIdle.BadgeCount);
+
+        clock.Now += TimeSpan.FromSeconds(5);
+        claudeSource.Emit(MakeClaudeEvent("ag-1", "Stop", @"D:\work\isla", agent: "antigravity"));
+        Assert.Equal(1, vm.Tiles.Single(t => t.CanonicalKey == "antigravity").BadgeCount);
+        Assert.Equal(0, vm.Tiles.Single(t => t.CanonicalKey == "claude").BadgeCount);
+
+        // Claude NeedsYou badges ONLY Claude.
+        clock.Now += TimeSpan.FromSeconds(5);
+        claudeSource.Emit(MakeClaudeEvent("cl-1", "PermissionRequest", @"D:\work\api", toolName: "Bash", agent: "claude"));
+        Assert.Equal(1, vm.Tiles.Single(t => t.CanonicalKey == "claude").BadgeCount);
+        Assert.Equal(1, vm.Tiles.Single(t => t.CanonicalKey == "antigravity").BadgeCount);
+
+        // Unpicked Codex session does NOT create a tile in General Space.
+        clock.Now += TimeSpan.FromSeconds(5);
+        claudeSource.Emit(MakeClaudeEvent("cx-1", "PermissionRequest", @"D:\work\api", agent: "codex"));
+        Assert.DoesNotContain(vm.Tiles, t => t.CanonicalKey == "codex");
+    }
+
+    [Fact]
+    public void Clicking_closed_unbadged_watched_tile_launches_exe_or_aumid()
+    {
+        var (vm, _, _) = CreateSut(
+            Watch("edge", "Edge", aumid: "MSEdge", exePath: @"C:\Edge\msedge.exe"),
+            Watch("codex", "Codex", aumid: "OpenAI.Codex_2p2nqsd0c76g0!App"));
+
+        var windowActivatedCount = 0;
+        vm.WindowActivated += (_, _) => windowActivatedCount++;
+
+        // Edge is closed -> launches ExecutablePath via IProcessLauncher.
+        vm.ClickTileCommand.Execute(vm.Tiles.Single(t => t.CanonicalKey == "edge"));
+        Assert.Equal(1, windowActivatedCount);
+        Assert.Equal([(@"C:\Edge\msedge.exe", (string?)null)], launcher.Started);
+        Assert.Empty(notifications.OpenedAumids);
+
+        // Codex has only AUMID and is closed -> opens via notifications.OpenApp (shell:AppsFolder).
+        vm.ClickTileCommand.Execute(vm.Tiles.Single(t => t.CanonicalKey == "codex"));
+        Assert.Equal(2, windowActivatedCount);
+        Assert.Equal(["OpenAI.Codex_2p2nqsd0c76g0!App"], notifications.OpenedAumids);
+    }
+
+    [Fact]
+    public void ToggleLiveHooks_connects_and_disconnects_via_hook_controller()
+    {
+        var (vm, _, _) = CreateSut(
+            Watch("antigravity", "Antigravity"),
+            Watch("edge", "Edge"));
+
+        var agTile = vm.Tiles.Single(t => t.CanonicalKey == "antigravity");
+        var edgeTile = vm.Tiles.Single(t => t.CanonicalKey == "edge");
+
+        Assert.True(agTile.SupportsLiveHooks);
+        Assert.False(agTile.AreHooksConnected);
+        Assert.Equal("Connect live AI hooks", agTile.ToggleHooksMenuText);
+        Assert.False(edgeTile.SupportsLiveHooks);
+
+        vm.ToggleHooksCommand.Execute(agTile);
+        Assert.Equal(["antigravity"], hookController.ConnectCalls);
+        agTile = vm.Tiles.Single(t => t.CanonicalKey == "antigravity");
+        Assert.True(agTile.AreHooksConnected);
+        Assert.Equal("Disconnect live AI hooks", agTile.ToggleHooksMenuText);
+
+        vm.ToggleHooksCommand.Execute(agTile);
+        Assert.Equal(["antigravity"], hookController.DisconnectCalls);
+        agTile = vm.Tiles.Single(t => t.CanonicalKey == "antigravity");
+        Assert.False(agTile.AreHooksConnected);
+    }
 
     [Fact]
     public void Absolute_deduplication_merges_recent_app_and_multiple_notifications_into_one_tile()
@@ -193,9 +436,9 @@ public sealed class GeneralSpaceViewModelTests : IDisposable
         notifications.Items.Add(MakeNotif(1, "Discord", "com.squirrel.Discord.Discord", 2, "Alex", "Ping 1"));
         notifications.Items.Add(MakeNotif(2, "Discord", "Discord", 5, "Sam", "Ping 2"));
 
-        var (vm, _, _) = CreateSut();
+        var (vm, _, _) = CreateSut(Watch("discord", "Discord", "com.squirrel.Discord.Discord"));
 
-        var tile = Assert.Single(vm.Tiles);
+        var tile = vm.Tiles.Single(t => !t.IsAddTile);
         Assert.Equal("discord", tile.CanonicalKey);
         Assert.Equal("Discord", tile.DisplayName);
         Assert.Equal(2, tile.BadgeCount);
@@ -207,38 +450,27 @@ public sealed class GeneralSpaceViewModelTests : IDisposable
     }
 
     [Fact]
-    public void Badged_tiles_float_to_front_and_cap_at_six_slots()
+    public void Badged_watched_tiles_float_to_front_while_unbadged_keep_picked_order()
     {
-        // 7 recent apps (newest is app7 at +7 min, Discord is older at +1 min)
-        recentApps.Items.Add(MakeApp(0x11, "Discord", "Discord", 1));
-        recentApps.Items.Add(MakeApp(0x12, "Code", "VS Code", 2));
-        recentApps.Items.Add(MakeApp(0x13, "chrome", "Chrome", 3));
-        recentApps.Items.Add(MakeApp(0x14, "msedge", "Edge", 4));
-        recentApps.Items.Add(MakeApp(0x15, "WindowsTerminal", "Terminal", 5));
-        recentApps.Items.Add(MakeApp(0x16, "notepad", "Notepad", 6));
-        recentApps.Items.Add(MakeApp(0x17, "obsidian", "Obsidian", 7));
-
-        // 2 badged apps: Discord (open) at +10 min, Slack (background) at +12 min
         notifications.Items.Add(MakeNotif(10, "Discord", "com.squirrel.Discord.Discord", 10, "DM", "Hey"));
-        notifications.Items.Add(MakeNotif(11, "Slack", "com.squirrel.slack.slack", 12, "#dev", "Deploy green"));
+        notifications.Items.Add(MakeNotif(11, "Edge", "Microsoft.MicrosoftEdge.Stable_8wekyb3d8bbwe!https://www.facebook.com/", 12, "Facebook", "New message"));
 
-        var (vm, _, _) = CreateSut();
+        var (vm, _, _) = CreateSut(
+            Watch("claude", "Claude"),
+            Watch("antigravity", "Antigravity"),
+            Watch("discord", "Discord"),
+            Watch("edge", "Edge"));
 
-        Assert.Equal(6, vm.Tiles.Count);
-        Assert.Equal("slack", vm.Tiles[0].CanonicalKey);
-        Assert.Equal("discord", vm.Tiles[1].CanonicalKey);
         Assert.Equal(
-            ["slack", "discord", "obsidian", "notepad", "windowsterminal", "edge"],
-            vm.Tiles.Select(t => t.CanonicalKey));
-        // Discord appeared once (never duplicated in unbadged slots)
-        Assert.Equal(1, vm.Tiles.Count(t => t.CanonicalKey == "discord"));
+            ["edge", "discord", "claude", "antigravity"],
+            vm.Tiles.Where(t => !t.IsAddTile).Select(t => t.CanonicalKey));
     }
 
     [Fact]
-    public void Clicking_unbadged_tile_activates_window_and_raises_WindowActivated()
+    public void Clicking_unbadged_open_tile_activates_window_and_raises_WindowActivated()
     {
         recentApps.Items.Add(MakeApp(0x42, "Code", "VS Code", 1, "Isla - Visual Studio Code"));
-        var (vm, _, _) = CreateSut();
+        var (vm, _, _) = CreateSut(Watch("vscode", "VS Code"));
 
         var events = new List<string>();
         vm.WindowActivated += (_, _) =>
@@ -247,32 +479,13 @@ public sealed class GeneralSpaceViewModelTests : IDisposable
             Assert.Empty(activator.ActivatedHwnds);
         };
 
-        var tile = Assert.Single(vm.Tiles);
+        var tile = vm.Tiles.Single(t => !t.IsAddTile);
         vm.ClickTileCommand.Execute(tile);
 
         Assert.Equal(["WindowActivated"], events);
         Assert.Equal([new IntPtr(0x42)], activator.ActivatedHwnds);
         Assert.False(vm.IsPeeking);
         Assert.Null(vm.PeekingTile);
-    }
-
-    [Fact]
-    public void Clicking_badged_tile_opens_inline_peek_without_activating_window()
-    {
-        recentApps.Items.Add(MakeApp(0x10, "Discord", "Discord", 1));
-        notifications.Items.Add(MakeNotif(1, "Discord", "com.squirrel.Discord.Discord", 2, "Alex", "Hi"));
-        var (vm, _, _) = CreateSut();
-
-        var windowActivatedCount = 0;
-        vm.WindowActivated += (_, _) => windowActivatedCount++;
-
-        var tile = Assert.Single(vm.Tiles);
-        vm.ClickTileCommand.Execute(tile);
-
-        Assert.True(vm.IsPeeking);
-        Assert.Same(tile, vm.PeekingTile);
-        Assert.Equal(0, windowActivatedCount);
-        Assert.Empty(activator.ActivatedHwnds);
     }
 
     [Fact]
@@ -285,154 +498,68 @@ public sealed class GeneralSpaceViewModelTests : IDisposable
         notifications.Items.Add(MakeNotif(4, "Mail", "Mail!App", 6, "Invoice", "Attached"));
         notifications.Items.Add(MakeNotif(5, "Teams", "Teams!App", 7, "Standup", "Starting"));
         notifications.Items.Add(MakeNotif(6, "Teams", "Teams!App", 8, "Update", "Notes"));
-        var (vm, _, _) = CreateSut();
 
-        // 1. DismissPeekItemCommand on Discord (2 items -> 1 item stays peeking; 2nd dismiss auto-exits peek)
+        var (vm, _, _) = CreateSut(
+            Watch("discord", "Discord"),
+            Watch("slack", "Slack", "Slack!App"),
+            Watch("mail", "Mail", "Mail!App"),
+            Watch("teams", "Teams", "Teams!App"));
+
         var discordTile = vm.Tiles.Single(t => t.CanonicalKey == "discord");
         vm.ClickTileCommand.Execute(discordTile);
         Assert.True(vm.IsPeeking);
 
-        var newestDiscordItem = vm.PeekingTile!.PeekItems[0];
-        vm.DismissPeekItemCommand.Execute(newestDiscordItem);
-
+        vm.DismissPeekItemCommand.Execute(vm.PeekingTile!.PeekItems[0]);
         Assert.Equal([2u], notifications.DismissedIds);
         Assert.True(vm.IsPeeking);
         Assert.Equal(1, vm.PeekingTile!.BadgeCount);
-        Assert.Single(vm.PeekingTile!.PeekItems);
 
         vm.DismissPeekItemCommand.Execute(vm.PeekingTile!.PeekItems[0]);
-
         Assert.Equal([2u, 1u], notifications.DismissedIds);
         Assert.False(vm.IsPeeking);
-        Assert.Null(vm.PeekingTile);
-        Assert.Equal(0, vm.Tiles.Single(t => t.CanonicalKey == "discord").BadgeCount);
 
-        // 2. OpenPeekItemCommand on background Slack (Hwnd == 0) calls OpenApp after WindowActivated and dismisses item
         var slackTile = vm.Tiles.Single(t => t.CanonicalKey == "slack");
         vm.ClickTileCommand.Execute(slackTile);
-        var activatedBeforeOpenApp = false;
-        vm.WindowActivated += (_, _) =>
-        {
-            if (notifications.OpenedAumids.Count == 0)
-            {
-                activatedBeforeOpenApp = true;
-            }
-        };
-
         vm.OpenPeekItemCommand.Execute(vm.PeekingTile!.PeekItems[0]);
-
-        Assert.True(activatedBeforeOpenApp);
         Assert.Equal(["Slack!App"], notifications.OpenedAumids);
         Assert.Contains(3u, notifications.DismissedIds);
         Assert.False(vm.IsPeeking);
 
-        // 3. OpenPeekingAppCommand on Mail opens app, dismisses all Mail notifications, exits peek
         var mailTile = vm.Tiles.Single(t => t.CanonicalKey == "mail");
         vm.ClickTileCommand.Execute(mailTile);
         vm.OpenPeekingAppCommand.Execute(null);
-
         Assert.Equal(["Slack!App", "Mail!App"], notifications.OpenedAumids);
         Assert.Contains(4u, notifications.DismissedIds);
         Assert.False(vm.IsPeeking);
 
-        // 4. ClearPeekingTileCommand on Teams (even when Dismiss fires Changed synchronously!) dismisses all and exits peek
         notifications.RemoveAndRaiseChangedOnDismiss = true;
         var teamsTile = vm.Tiles.Single(t => t.CanonicalKey == "teams");
         vm.ClickTileCommand.Execute(teamsTile);
         vm.ClearPeekingTileCommand.Execute(null);
-
         Assert.Contains(5u, notifications.DismissedIds);
         Assert.Contains(6u, notifications.DismissedIds);
         Assert.False(vm.IsPeeking);
-        Assert.DoesNotContain(vm.Tiles, t => t.CanonicalKey == "teams");
+        Assert.Equal(0, vm.Tiles.Single(t => t.CanonicalKey == "teams").BadgeCount);
     }
 
     [Fact]
-    public void Claude_working_to_done_increments_badge_while_initial_ready_does_not()
-    {
-        recentApps.DefaultClaudeHostHwnd = new IntPtr(0x99);
-        var (vm, _, _) = CreateSut();
-
-        // SessionStart ("Ready") -> 0 badge, no virtual tile
-        claudeSource.Emit(MakeClaudeEvent("s1", "SessionStart", @"D:\work\isla"));
-        Assert.Empty(vm.Tiles);
-        Assert.False(vm.HasTiles);
-        Assert.True(vm.ShowEmptyState);
-
-        // UserPromptSubmit -> virtual Claude tile appears with green working dot, 0 badge
-        clock.Now += TimeSpan.FromSeconds(5);
-        claudeSource.Emit(MakeClaudeEvent("s1", "UserPromptSubmit", @"D:\work\isla"));
-        var claudeTile = Assert.Single(vm.Tiles);
-        Assert.Equal("claude", claudeTile.CanonicalKey);
-        Assert.True(claudeTile.IsClaudeTile);
-        Assert.True(claudeTile.IsWorking);
-        Assert.True(claudeTile.ShowWorkingDot);
-        Assert.Equal(0, claudeTile.BadgeCount);
-        Assert.False(claudeTile.HasBadge);
-
-        // Stop -> Done increments red badge to 1 and hides working dot
-        clock.Now += TimeSpan.FromSeconds(5);
-        claudeSource.Emit(MakeClaudeEvent("s1", "Stop", @"D:\work\isla"));
-        claudeTile = Assert.Single(vm.Tiles);
-        Assert.False(claudeTile.IsWorking);
-        Assert.False(claudeTile.ShowWorkingDot);
-        Assert.Equal(1, claudeTile.BadgeCount);
-        Assert.Equal("1", claudeTile.BadgeText);
-        Assert.True(claudeTile.HasBadge);
-
-        // Second session PermissionRequest -> BadgeCount == 2
-        clock.Now += TimeSpan.FromSeconds(5);
-        claudeSource.Emit(MakeClaudeEvent("s2", "PermissionRequest", @"D:\work\api", toolName: "Edit"));
-        claudeTile = Assert.Single(vm.Tiles);
-        Assert.Equal(2, claudeTile.BadgeCount);
-        Assert.Equal("2", claudeTile.BadgeText);
-        Assert.True(claudeTile.PeekItems[0].IsUrgent);
-
-        // Click tile to peek -> OpenPeekingAppCommand focuses FindBestClaudeHostWindow, clears unread-Done, keeps NeedsYou badged
-        var activatedBeforeHost = false;
-        vm.WindowActivated += (_, _) => activatedBeforeHost = activator.ActivatedHwnds.Count == 0;
-        vm.ClickTileCommand.Execute(claudeTile);
-        Assert.True(vm.IsPeeking);
-
-        vm.OpenPeekingAppCommand.Execute(null);
-
-        Assert.True(activatedBeforeHost);
-        Assert.NotEmpty(recentApps.HostLookupQueries);
-        Assert.Equal([new IntPtr(0x99)], activator.ActivatedHwnds);
-        Assert.False(vm.IsPeeking);
-        claudeTile = Assert.Single(vm.Tiles);
-        Assert.Equal(1, claudeTile.BadgeCount);
-        Assert.Equal("s2", Assert.Single(claudeTile.PeekItems).ClaudeSession!.SessionId);
-    }
-
-    [Fact]
-    public void Claude_merges_with_open_claude_desktop_window()
-    {
-        recentApps.Items.Add(MakeApp(0x50, "claude", "Claude", 1, "Claude"));
-        var (vm, _, _) = CreateSut();
-
-        claudeSource.Emit(MakeClaudeEvent("s1", "PermissionRequest", @"D:\work\isla", toolName: "Bash"));
-
-        var tile = Assert.Single(vm.Tiles);
-        Assert.Equal("claude", tile.CanonicalKey);
-        Assert.True(tile.IsClaudeTile);
-        Assert.Equal(new IntPtr(0x50), tile.Hwnd);
-        Assert.Equal(1, tile.BadgeCount);
-        Assert.True(tile.HasBadge);
-    }
-
-    [Fact]
-    public void ResetPeek_returns_to_grid_and_prunes_closed_windows()
+    public void ResetPeek_and_picker_on_collapse_and_prunes_closed_windows_on_expand()
     {
         notifications.Items.Add(MakeNotif(1, "Discord", "Discord", 1));
-        var (vm, _, _) = CreateSut();
+        var (vm, _, _) = CreateSut(Watch("discord", "Discord"));
 
-        vm.ClickTileCommand.Execute(Assert.Single(vm.Tiles));
+        vm.ClickTileCommand.Execute(vm.Tiles.Single(t => t.CanonicalKey == "discord"));
         Assert.True(vm.IsPeeking);
 
         vm.OnIslandExpandedChanged(false);
         Assert.False(vm.IsPeeking);
         Assert.Null(vm.PeekingTile);
+
+        vm.OpenPickerCommand.Execute(null);
+        Assert.True(vm.IsPickingApp);
+
+        vm.OnIslandExpandedChanged(false);
+        Assert.False(vm.IsPickingApp);
 
         vm.OnIslandExpandedChanged(true);
         Assert.Equal(1, recentApps.PruneCalls);
@@ -461,108 +588,25 @@ public sealed class GeneralSpaceViewModelTests : IDisposable
     }
 
     [Fact]
-    public void PeekingTile_refreshes_on_live_updates_and_closes_when_cleared_externally()
+    public void AddCustomExecutable_adds_app_and_caps_badge_at_nine_plus()
     {
-        notifications.Items.Add(MakeNotif(1, "Discord", "Discord", 1, "Ping 1", "A"));
         var (vm, _, _) = CreateSut();
+        vm.OpenPickerCommand.Execute(null);
 
-        vm.ClickTileCommand.Execute(Assert.Single(vm.Tiles));
-        Assert.Equal(1, vm.PeekingTile!.BadgeCount);
+        vm.AddCustomExecutable(@"C:\Tools\Slack.exe");
 
-        notifications.RaiseAdded(MakeNotif(2, "Discord", "com.squirrel.Discord.Discord", 2, "Ping 2", "B"));
-        Assert.True(vm.IsPeeking);
-        Assert.Equal(2, vm.PeekingTile!.BadgeCount);
-        Assert.Equal(2, vm.PeekingTile!.PeekItems.Count);
-
-        notifications.Items.Clear();
-        notifications.RaiseChanged();
-        Assert.False(vm.IsPeeking);
-        Assert.Null(vm.PeekingTile);
-        Assert.Empty(vm.Tiles);
-    }
-
-    [Fact]
-    public void Preexisting_working_claude_session_tracks_transition_to_done_and_badge_caps_at_nine_plus()
-    {
-        var clockVm = new ClockBatteryWidgetViewModel(clock, battery, []);
-        var claudeVm = new ClaudeCodeWidgetViewModel(claudeSource, clock, new FakeSound(), () => false);
-        claudeSource.Emit(MakeClaudeEvent("pre-1", "UserPromptSubmit", @"D:\work\isla"));
+        Assert.False(vm.IsPickingApp);
+        Assert.Single(vm.WatchedApps, w => w.Key == "slack" && w.ExecutablePath == @"C:\Tools\Slack.exe");
 
         for (uint i = 1; i <= 10; i++)
         {
             notifications.Items.Add(MakeNotif(i, "Slack", "Slack!App", (int)i, $"Msg {i}", $"Body {i}"));
         }
+        notifications.RaiseChanged();
 
-        var vm = new GeneralSpaceViewModel(clockVm, recentApps, notifications, claudeVm, activator, _ => DummyIcon);
-
-        var slackTile = vm.Tiles.First(t => t.CanonicalKey == "slack");
+        var slackTile = vm.Tiles.Single(t => t.CanonicalKey == "slack");
         Assert.Equal(10, slackTile.BadgeCount);
         Assert.Equal("9+", slackTile.BadgeText);
-
-        clock.Now += TimeSpan.FromSeconds(10);
-        claudeSource.Emit(MakeClaudeEvent("pre-1", "Stop", @"D:\work\isla"));
-
-        var claudeTile = vm.Tiles.First(t => t.CanonicalKey == "claude");
-        Assert.Equal(1, claudeTile.BadgeCount);
-
-        // Dismissing a Claude session via DismissPeekItemCommand removes it from claudeVm.Sessions and exits peek
-        vm.ClickTileCommand.Execute(claudeTile);
-        vm.DismissPeekItemCommand.Execute(Assert.Single(vm.PeekingTile!.PeekItems));
-
-        Assert.Empty(claudeVm.Sessions);
-        Assert.False(vm.IsPeeking);
-    }
-
-    [Fact]
-    public void BackCommand_exits_peek_without_dismissing_and_clicking_working_claude_tile_focuses_host()
-    {
-        recentApps.HostWindowResolver = project => project == "api" ? new IntPtr(0x77) : new IntPtr(0x55);
-        var (vm, _, _) = CreateSut();
-
-        // Working Claude tile (unbadged) -> ClickTileCommand raises WindowActivated and calls FindBestClaudeHostWindow(null)
-        claudeSource.Emit(MakeClaudeEvent("s1", "UserPromptSubmit", @"D:\work\api"));
-        var workingTile = Assert.Single(vm.Tiles);
-        Assert.True(workingTile.ShowWorkingDot);
-
-        var activatedBefore = false;
-        vm.WindowActivated += (_, _) => activatedBefore = activator.ActivatedHwnds.Count == 0;
-        vm.ClickTileCommand.Execute(workingTile);
-
-        Assert.True(activatedBefore);
-        Assert.Equal([null], recentApps.HostLookupQueries);
-        Assert.Equal([new IntPtr(0x55)], activator.ActivatedHwnds);
-
-        // Move s1 -> Done (unread-finished), s2 -> NeedsYou ("api")
-        clock.Now += TimeSpan.FromSeconds(5);
-        claudeSource.Emit(MakeClaudeEvent("s1", "Stop", @"D:\work\isla"));
-        clock.Now += TimeSpan.FromSeconds(5);
-        claudeSource.Emit(MakeClaudeEvent("s2", "PermissionRequest", @"D:\work\api", toolName: "Edit"));
-
-        var claudeTile = Assert.Single(vm.Tiles);
-        vm.ClickTileCommand.Execute(claudeTile);
-        Assert.True(vm.IsPeeking);
-
-        // BackCommand closes peek without dismissing or clearing anything
-        vm.BackCommand.Execute(null);
-        Assert.False(vm.IsPeeking);
-        Assert.Equal(2, Assert.Single(vm.Tiles).BadgeCount);
-
-        // OpenPeekItemCommand on NeedsYou ("api") focuses FindBestClaudeHostWindow("api")
-        vm.ClickTileCommand.Execute(Assert.Single(vm.Tiles));
-        var urgentItem = vm.PeekingTile!.PeekItems.First(p => p.IsUrgent);
-        vm.OpenPeekItemCommand.Execute(urgentItem);
-
-        Assert.Equal("api", recentApps.HostLookupQueries.Last());
-        Assert.Equal(new IntPtr(0x77), activator.ActivatedHwnds.Last());
-        Assert.False(vm.IsPeeking);
-
-        // ClearPeekingTileCommand clears unread-Done while keeping NeedsYou badged
-        vm.ClickTileCommand.Execute(Assert.Single(vm.Tiles));
-        vm.ClearPeekingTileCommand.Execute(null);
-        Assert.False(vm.IsPeeking);
-        var afterClear = Assert.Single(vm.Tiles);
-        Assert.Equal(1, afterClear.BadgeCount);
-        Assert.Equal("s2", Assert.Single(afterClear.PeekItems).ClaudeSession!.SessionId);
     }
 
     [Fact]

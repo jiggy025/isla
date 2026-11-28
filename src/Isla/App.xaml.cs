@@ -126,8 +126,26 @@ public partial class App : Application
 
         // Construct on the WPF UI thread so WINEVENT_OUTOFCONTEXT delivers callbacks directly on it.
         recentApps = new Win32RecentAppsTracker(errorLog);
-        general = new GeneralSpaceViewModel(clock, recentApps, notificationSource, claude, new Win32WindowActivator(), BytesToImage);
+        var notificationCatalog = new WindowsNotificationAppCatalog(recentApps);
+        var aiHookController = new FileAiHookController();
+        general = new GeneralSpaceViewModel(
+            clock,
+            recentApps,
+            notificationSource,
+            claude,
+            new Win32WindowActivator(),
+            BytesToImage,
+            settings.GeneralApps,
+            notificationCatalog,
+            aiHookController,
+            shellLauncher,
+            IconProvider.GetIcon);
         general.WindowActivated += (_, _) => window?.SuppressRestoreFocus();
+        general.WatchedAppsChanged += (_, _) =>
+        {
+            settings.GeneralApps = [.. general.WatchedApps];
+            settingsService.Save(settings);
+        };
 
         island = new IslandViewModel([general, media, timer, notes, clipboard, volume, launcher, inbox, claude]);
         island.StateChanged += (_, _) => SyncGeneralExpanded();

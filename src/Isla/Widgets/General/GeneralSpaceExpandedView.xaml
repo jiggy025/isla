@@ -81,18 +81,11 @@
                 Opacity="0.08"
                 Margin="10,6" />
 
-        <!-- Right: 3x2 recent/alert app grid or inline peek -->
+        <!-- Right: 3x2 cherry-picked app grid, inline peek, or inline "+" app picker -->
         <Grid Grid.Column="2">
-            <!-- Mode 1: 3x2 Tile Grid -->
-            <Grid Visibility="{Binding IsPeeking, Converter={StaticResource InverseBoolToVis}}">
-                <TextBlock Text="Recent apps appear here"
-                           FontSize="11.5" Opacity="0.45"
-                           HorizontalAlignment="Center" VerticalAlignment="Center"
-                           TextAlignment="Center"
-                           Visibility="{Binding ShowEmptyState, Converter={StaticResource BoolToVis}}" />
-
-                <ItemsControl ItemsSource="{Binding Tiles}"
-                              Visibility="{Binding HasTiles, Converter={StaticResource BoolToVis}}">
+            <!-- Mode 1: 3x2 Cherry-Picked Tile Grid + subtle "+" tile -->
+            <Grid Visibility="{Binding IsGridVisible, Converter={StaticResource BoolToVis}}">
+                <ItemsControl ItemsSource="{Binding Tiles}">
                     <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate>
                             <UniformGrid Columns="3" Rows="2"
@@ -104,10 +97,23 @@
                         <DataTemplate>
                             <Button Command="{Binding DataContext.ClickTileCommand, ElementName=Root}"
                                     CommandParameter="{Binding}"
+                                    Tag="{Binding DataContext, ElementName=Root}"
+                                    ContextMenuService.IsEnabled="{Binding IsWatchedTile}"
                                     ToolTip="{Binding TooltipText}"
                                     Cursor="Hand"
                                     Margin="2.5"
                                     Padding="4,5">
+                                <Button.ContextMenu>
+                                    <ContextMenu>
+                                        <MenuItem Header="{Binding PlacementTarget.DataContext.ToggleHooksMenuText, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                                  Visibility="{Binding PlacementTarget.DataContext.SupportsLiveHooks, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVis}}"
+                                                  Command="{Binding PlacementTarget.Tag.ToggleHooksCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                                  CommandParameter="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                                        <MenuItem Header="Remove from General"
+                                                  Command="{Binding PlacementTarget.Tag.RemoveWatchedAppCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                                  CommandParameter="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource AncestorType=ContextMenu}}" />
+                                    </ContextMenu>
+                                </Button.ContextMenu>
                                 <Button.Template>
                                     <ControlTemplate TargetType="Button">
                                         <Border x:Name="Bg"
@@ -123,6 +129,9 @@
                                             <DataTrigger Binding="{Binding HasBadge}" Value="True">
                                                 <Setter TargetName="Bg" Property="BorderBrush" Value="{DynamicResource IslaSubtle}" />
                                             </DataTrigger>
+                                            <DataTrigger Binding="{Binding IsAddTile}" Value="True">
+                                                <Setter TargetName="Bg" Property="BorderBrush" Value="{DynamicResource IslaSubtle}" />
+                                            </DataTrigger>
                                             <Trigger Property="IsMouseOver" Value="True">
                                                 <Setter TargetName="Bg" Property="Background" Value="{DynamicResource IslaSubtle}" />
                                             </Trigger>
@@ -130,57 +139,80 @@
                                     </ControlTemplate>
                                 </Button.Template>
 
-                                <StackPanel VerticalAlignment="Center">
-                                    <Grid Width="34" Height="28" HorizontalAlignment="Center">
-                                        <Image Source="{Binding Icon}"
-                                               Width="24" Height="24"
-                                               Stretch="Uniform"
-                                               RenderOptions.BitmapScalingMode="HighQuality"
-                                               HorizontalAlignment="Center" VerticalAlignment="Center"
-                                               Visibility="{Binding HasIcon, Converter={StaticResource BoolToVis}}" />
-                                        <TextBlock Text="&#xE737;"
-                                                   FontFamily="Segoe MDL2 Assets"
-                                                   FontSize="18"
-                                                   Foreground="{DynamicResource IslaForeground}"
-                                                   Opacity="0.75"
+                                <Grid>
+                                    <!-- Watched App Tile -->
+                                    <StackPanel VerticalAlignment="Center"
+                                                Visibility="{Binding IsWatchedTile, Converter={StaticResource BoolToVis}}">
+                                        <Grid Width="34" Height="28" HorizontalAlignment="Center">
+                                            <Image Source="{Binding Icon}"
+                                                   Width="24" Height="24"
+                                                   Stretch="Uniform"
+                                                   RenderOptions.BitmapScalingMode="HighQuality"
                                                    HorizontalAlignment="Center" VerticalAlignment="Center"
-                                                   Visibility="{Binding HasIcon, Converter={StaticResource InverseBoolToVis}}" />
+                                                   Visibility="{Binding HasIcon, Converter={StaticResource BoolToVis}}" />
+                                            <TextBlock Text="&#xE737;"
+                                                       FontFamily="Segoe MDL2 Assets"
+                                                       FontSize="18"
+                                                       Foreground="{DynamicResource IslaForeground}"
+                                                       Opacity="0.75"
+                                                       HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                       Visibility="{Binding HasIcon, Converter={StaticResource InverseBoolToVis}}" />
 
-                                        <!-- Red notification / alert count badge -->
-                                        <Border HorizontalAlignment="Right" VerticalAlignment="Top"
-                                                Margin="0,-3,-4,0"
-                                                Background="#FFE53935"
-                                                BorderBrush="{DynamicResource IslaBackground}"
-                                                BorderThickness="1.5"
-                                                CornerRadius="8"
-                                                MinWidth="16" Height="16"
-                                                Padding="4,0"
-                                                Visibility="{Binding HasBadge, Converter={StaticResource BoolToVis}}">
-                                            <TextBlock Text="{Binding BadgeText}"
-                                                       Foreground="#FFFFFFFF"
-                                                       FontSize="9.5" FontWeight="Bold"
-                                                       LineHeight="11" LineStackingStrategy="BlockLineHeight"
+                                            <!-- Red notification / alert count badge -->
+                                            <Border HorizontalAlignment="Right" VerticalAlignment="Top"
+                                                    Margin="0,-3,-4,0"
+                                                    Background="#FFE53935"
+                                                    BorderBrush="{DynamicResource IslaBackground}"
+                                                    BorderThickness="1.5"
+                                                    CornerRadius="8"
+                                                    MinWidth="16" Height="16"
+                                                    Padding="4,0"
+                                                    Visibility="{Binding HasBadge, Converter={StaticResource BoolToVis}}">
+                                                <TextBlock Text="{Binding BadgeText}"
+                                                           Foreground="#FFFFFFFF"
+                                                           FontSize="9.5" FontWeight="Bold"
+                                                           LineHeight="11" LineStackingStrategy="BlockLineHeight"
+                                                           HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                            </Border>
+
+                                            <!-- Quiet AI working dot -->
+                                            <Ellipse Width="7" Height="7"
+                                                     HorizontalAlignment="Right" VerticalAlignment="Top"
+                                                     Margin="0,-1,-1,0"
+                                                     Fill="#FF22C55E"
+                                                     Stroke="{DynamicResource IslaBackground}"
+                                                     StrokeThickness="1.5"
+                                                     Visibility="{Binding ShowWorkingDot, Converter={StaticResource BoolToVis}}" />
+                                        </Grid>
+
+                                        <TextBlock Text="{Binding DisplayName}"
+                                                   FontSize="10"
+                                                   Foreground="{DynamicResource IslaForeground}"
+                                                   Opacity="0.78"
+                                                   TextTrimming="CharacterEllipsis"
+                                                   HorizontalAlignment="Center"
+                                                   Margin="0,3,0,0" />
+                                    </StackPanel>
+
+                                    <!-- "+" Add App Tile -->
+                                    <StackPanel VerticalAlignment="Center"
+                                                Visibility="{Binding IsAddTile, Converter={StaticResource BoolToVis}}">
+                                        <Grid Width="34" Height="28" HorizontalAlignment="Center">
+                                            <TextBlock Text="&#xE710;"
+                                                       FontFamily="Segoe MDL2 Assets"
+                                                       FontSize="16"
+                                                       Foreground="{DynamicResource IslaForeground}"
+                                                       Opacity="0.55"
                                                        HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                        </Border>
-
-                                        <!-- Quiet Claude working dot -->
-                                        <Ellipse Width="7" Height="7"
-                                                 HorizontalAlignment="Right" VerticalAlignment="Top"
-                                                 Margin="0,-1,-1,0"
-                                                 Fill="#FF22C55E"
-                                                 Stroke="{DynamicResource IslaBackground}"
-                                                 StrokeThickness="1.5"
-                                                 Visibility="{Binding ShowWorkingDot, Converter={StaticResource BoolToVis}}" />
-                                    </Grid>
-
-                                    <TextBlock Text="{Binding DisplayName}"
-                                               FontSize="10"
-                                               Foreground="{DynamicResource IslaForeground}"
-                                               Opacity="0.78"
-                                               TextTrimming="CharacterEllipsis"
-                                               HorizontalAlignment="Center"
-                                               Margin="0,3,0,0" />
-                                </StackPanel>
+                                        </Grid>
+                                        <TextBlock Text="Add"
+                                                   FontSize="10"
+                                                   Foreground="{DynamicResource IslaForeground}"
+                                                   Opacity="0.55"
+                                                   HorizontalAlignment="Center"
+                                                   Margin="0,3,0,0" />
+                                    </StackPanel>
+                                </Grid>
                             </Button>
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
@@ -342,6 +374,119 @@
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
                 </ScrollViewer>
+            </DockPanel>
+
+            <!-- Mode 3: Inline "+" Add-App Picker -->
+            <DockPanel Visibility="{Binding IsPickingApp, Converter={StaticResource BoolToVis}}">
+                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,5">
+                    <Button DockPanel.Dock="Left"
+                            Style="{StaticResource IslaIconButton}"
+                            Width="22" Height="22" FontSize="11"
+                            Content="&#xE72B;"
+                            Command="{Binding ClosePickerCommand}"
+                            ToolTip="Back"
+                            VerticalAlignment="Center"
+                            Margin="0,0,4,0" />
+
+                    <Button DockPanel.Dock="Right"
+                            Content="Browse..."
+                            Click="OnBrowseExeClick"
+                            Cursor="Hand" VerticalAlignment="Center"
+                            Foreground="{DynamicResource IslaForeground}"
+                            FontSize="10.5" FontWeight="SemiBold"
+                            ToolTip="Pick any executable">
+                        <Button.Template>
+                            <ControlTemplate TargetType="Button">
+                                <Border x:Name="Bg"
+                                        Background="{DynamicResource IslaSubtle}"
+                                        CornerRadius="8"
+                                        Padding="8,2">
+                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="Bg" Property="Background" Value="{DynamicResource IslaTrack}" />
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Button.Template>
+                    </Button>
+
+                    <TextBlock Text="Add app"
+                               FontSize="11.5" FontWeight="SemiBold"
+                               Foreground="{DynamicResource IslaForeground}"
+                               VerticalAlignment="Center" />
+                </DockPanel>
+
+                <Grid>
+                    <TextBlock Text="No more apps detected — click Browse..."
+                               FontSize="11" Opacity="0.45"
+                               HorizontalAlignment="Center" VerticalAlignment="Center"
+                               TextAlignment="Center"
+                               Visibility="{Binding HasAvailableApps, Converter={StaticResource InverseBoolToVis}}" />
+
+                    <ScrollViewer VerticalScrollBarVisibility="Auto"
+                                  HorizontalScrollBarVisibility="Disabled"
+                                  Visibility="{Binding HasAvailableApps, Converter={StaticResource BoolToVis}}">
+                        <ItemsControl ItemsSource="{Binding AvailableApps}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Button Command="{Binding DataContext.AddWatchedAppCommand, ElementName=Root}"
+                                            CommandParameter="{Binding}"
+                                            HorizontalContentAlignment="Stretch"
+                                            Cursor="Hand">
+                                        <Button.Template>
+                                            <ControlTemplate TargetType="Button">
+                                                <Border x:Name="Bg" Background="Transparent"
+                                                        CornerRadius="7" Padding="6,4" Margin="0,1">
+                                                    <ContentPresenter HorizontalAlignment="Stretch"
+                                                                      VerticalAlignment="Center" />
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="Bg" Property="Background" Value="{DynamicResource IslaSubtle}" />
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Button.Template>
+
+                                        <DockPanel>
+                                            <Grid DockPanel.Dock="Left" Width="18" Height="18" Margin="0,0,7,0" VerticalAlignment="Center">
+                                                <Image Source="{Binding Icon}"
+                                                       Width="16" Height="16"
+                                                       Stretch="Uniform"
+                                                       RenderOptions.BitmapScalingMode="HighQuality"
+                                                       HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                       Visibility="{Binding HasIcon, Converter={StaticResource BoolToVis}}" />
+                                                <TextBlock Text="&#xE737;"
+                                                           FontFamily="Segoe MDL2 Assets"
+                                                           FontSize="12"
+                                                           Foreground="{DynamicResource IslaForeground}"
+                                                           Opacity="0.65"
+                                                           HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                           Visibility="{Binding HasIcon, Converter={StaticResource InverseBoolToVis}}" />
+                                            </Grid>
+
+                                            <TextBlock DockPanel.Dock="Right"
+                                                       Text="{Binding SourceTag}"
+                                                       FontSize="9.5"
+                                                       Foreground="{DynamicResource IslaForeground}"
+                                                       Opacity="0.48"
+                                                       VerticalAlignment="Center"
+                                                       Margin="6,0,0,0" />
+
+                                            <TextBlock Text="{Binding DisplayName}"
+                                                       FontSize="11" FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource IslaForeground}"
+                                                       TextTrimming="CharacterEllipsis"
+                                                       VerticalAlignment="Center" />
+                                        </DockPanel>
+                                    </Button>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
+                </Grid>
             </DockPanel>
         </Grid>
     </Grid>
