@@ -1,10 +1,13 @@
 ﻿using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Isla.Interop;
 using Isla.Island;
 using Isla.Settings;
 using Isla.Widgets.ClockBattery;
 using Isla.Widgets.Launcher;
+using Isla.Widgets.NowPlaying;
 using Microsoft.Win32;
 
 namespace Isla;
@@ -25,7 +28,12 @@ public partial class App : Application
     private DispatcherTimer? clockTimer;
     private bool hiddenForFullScreen;
 
-    protected override void OnStartup(StartupEventArgs e)
+    private WindowsMediaSource? mediaSource;
+
+    // "async void" is normally avoided, but it's the accepted exception for event
+    // handlers and overrides like this one. Any exception still reaches the
+    // DispatcherUnhandledException safety net.
+    protected override async void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
         InstallSafetyNet();
@@ -56,7 +64,11 @@ public partial class App : Application
             settingsService.Save(settings);
         };
 
-        var island = new IslandViewModel([clock, launcher]);
+        // Connecting to Windows' media API is async; it never throws (see CreateAsync).
+        mediaSource = await WindowsMediaSource.CreateAsync(errorLog);
+        var media = new NowPlayingWidgetViewModel(mediaSource, new SystemClock(), BytesToImage);
+
+        var island = new IslandViewModel([clock, media, launcher]);
         window = new IslandWindow(island, settings.Shape);
         window.OpenSettingsRequested += (_, _) => OpenSettingsFile(settingsService.FilePath);
         window.QuitRequested += (_, _) => Shutdown();
@@ -77,6 +89,7 @@ public partial class App : Application
         SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
         SystemEvents.TimeChanged -= OnTimeChanged;
         SystemEvents.PowerModeChanged -= OnPowerModeChanged;
+        mediaSource?.Dispose();
         singleInstance?.Dispose();
         base.OnExit(e);
     }
@@ -104,6 +117,30 @@ public partial class App : Application
             errorLog.Append(args.Exception);
             args.SetObserved();
         };
+    }
+
+    /// <summary>
+    /// Album-art bytes (PNG/JPEG) to a WPF image. Decoded at 240 px wide so a
+    /// big cover doesn't sit in memory at full size; frozen so it's cheap to draw.
+    /// </summary>
+    private ImageSource? BytesToImage(byte[] bytes)
+    {
+        try
+        {
+            var image = new BitmapImage();
+            image.BeginInit();
+            image.CacheOption = BitmapCacheOption.OnLoad; // read everything now, then the stream can go
+            image.DecodePixelWidth = 240;
+            image.StreamSource = new MemoryStream(bytes);
+            image.EndInit();
+            image.Freeze();
+            return image;
+        }
+        catch (Exception ex) when (ex is NotSupportedException or FileFormatException or InvalidOperationException or ArgumentException)
+        {
+            errorLog.Append(ex);
+            return null; // unreadable art: show the music-note placeholder instead
+        }
     }
 
     private IBatteryProvider CreateBatteryProvider()
