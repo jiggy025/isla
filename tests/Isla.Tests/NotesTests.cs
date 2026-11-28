@@ -45,6 +45,26 @@ public sealed class NotesTests : IDisposable
         Assert.Equal("buy milk\nfix bug #3", new FileNotesStore(tempDir).Load());
     }
 
+    // Review fix: notes.txt briefly locked at startup (antivirus, sync tool) must not
+    // be silently replaced by the first autosave.
+    [Fact]
+    public void Unreadable_file_at_start_is_backed_up_before_first_save()
+    {
+        Directory.CreateDirectory(tempDir);
+        var file = Path.Combine(tempDir, "notes.txt");
+        File.WriteAllText(file, "precious notes");
+        var store = new FileNotesStore(tempDir);
+
+        using (new FileStream(file, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            Assert.Equal("", store.Load()); // couldn't read it
+        }
+        store.Save("typed after start");
+
+        Assert.Equal("precious notes", File.ReadAllText(Path.Combine(tempDir, "notes.bak")));
+        Assert.Equal("typed after start", File.ReadAllText(file));
+    }
+
     [Fact]
     public void Typing_marks_dirty_and_SaveIfDirty_saves_once()
     {

@@ -21,8 +21,13 @@ public sealed class EncryptedPinStore : IPinStore
 
     private sealed record PinDto(string? Text, byte[]? ImagePng); // byte[] becomes base64 in JSON
 
+    // True when pins.dat existed but couldn't be decrypted/read: the next save
+    // first moves it to pins.dat.bad, so nothing is silently overwritten.
+    private bool loadFailed;
+
     public IReadOnlyList<ClipContent> Load()
     {
+        loadFailed = false;
         try
         {
             if (!File.Exists(FilePath))
@@ -39,7 +44,8 @@ public sealed class EncryptedPinStore : IPinStore
         }
         catch (Exception ex) when (ex is CryptographicException or JsonException or IOException or UnauthorizedAccessException)
         {
-            return []; // unreadable pins are lost, but Isla keeps working
+            loadFailed = true;
+            return []; // Isla keeps working; the old file is set aside on the next save
         }
     }
 
@@ -50,6 +56,11 @@ public sealed class EncryptedPinStore : IPinStore
             var plain = JsonSerializer.SerializeToUtf8Bytes(pins.Select(p => new PinDto(p.Text, p.ImagePng)).ToList());
             var cipher = ProtectedData.Protect(plain, Entropy, DataProtectionScope.CurrentUser);
             Directory.CreateDirectory(folder);
+            if (loadFailed && File.Exists(FilePath))
+            {
+                File.Copy(FilePath, FilePath + ".bad", overwrite: true);
+                loadFailed = false;
+            }
             var temp = FilePath + ".tmp";
             File.WriteAllBytes(temp, cipher);
             File.Move(temp, FilePath, overwrite: true);

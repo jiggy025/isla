@@ -31,6 +31,21 @@ public sealed class EncryptedPinStoreTests : IDisposable
         Assert.DoesNotContain("home address", Encoding.UTF8.GetString(raw));
     }
 
+    // Review fix: an unreadable pins.dat is kept aside, not silently overwritten.
+    [Fact]
+    public void Corrupt_file_is_kept_as_bad_before_overwrite()
+    {
+        Directory.CreateDirectory(tempDir);
+        File.WriteAllBytes(Path.Combine(tempDir, "pins.dat"), [1, 2, 3, 4]);
+        var store = new EncryptedPinStore(tempDir);
+
+        Assert.Empty(store.Load());
+        store.Save([new ClipContent("new pin", null)]);
+
+        Assert.Equal(new byte[] { 1, 2, 3, 4 }, File.ReadAllBytes(Path.Combine(tempDir, "pins.dat.bad")));
+        Assert.Equal("new pin", new EncryptedPinStore(tempDir).Load().Single().Text);
+    }
+
     [Fact]
     public void Missing_or_corrupt_file_loads_empty()
     {
