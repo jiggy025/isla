@@ -37,12 +37,26 @@ public static class Program
             return RunCli(args, stdout, stderr);
         }
 
+        if (HasNotifyFlag(args))
+        {
+            return RunNotify(args, stderr);
+        }
+
+        string agent = ParseAgent(args);
+        bool isAntigravity = string.Equals(agent, HookFraming.AntigravityAgent, StringComparison.OrdinalIgnoreCase);
+
         if (!isInputRedirected)
         {
+            if (isAntigravity)
+            {
+                TryWriteAntigravityAck(stdout);
+                return 0;
+            }
+
             if (args.Length > 0)
             {
                 stderr.WriteLine(
-                    "Unrecognized arguments. Usage: Isla.Hook.exe --preview-hooks | --install-hooks | --remove-hooks [--settings <path>] [--hook-exe <path>]");
+                    "Unrecognized arguments. Usage: Isla.Hook.exe --preview-hooks | --install-hooks | --remove-hooks [--settings <path>] [--hook-exe <path>] | --notify --agent <name> --status working|needs_you|done [--message <text>]");
                 return 1;
             }
 
@@ -52,11 +66,16 @@ public static class Program
         try
         {
             using Stream stdin = openStandardInput();
-            return Run(args, stdin);
+            return Run(args, stdin, stdout);
         }
         catch
         {
-            // Never return a non-zero exit code to Claude Code.
+            if (isAntigravity)
+            {
+                TryWriteAntigravityAck(stdout);
+            }
+
+            // Never return a non-zero exit code to Claude Code or Antigravity.
             return 0;
         }
     }
@@ -247,19 +266,122 @@ public static class Program
         return true;
     }
 
+    private static bool HasNotifyFlag(string[] args)
+    {
+        foreach (string arg in args)
+        {
+            if (arg == "--notify")
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    internal static int RunNotify(string[] args, TextWriter stderr)
+    {
+        string? agent = null;
+        string? status = null;
+        string? sessionId = null;
+        string? cwd = null;
+        string? message = null;
+        string pipeName = HookFraming.DefaultPipeName;
+
+        for (int i = 0; i < args.Length; i++)
+        {
+            string arg = args[i];
+            if (arg == "--notify")
+            {
+                continue;
+            }
+
+            if (TryReadFlagValue(args, ref i, "--agent", out string? parsedAgent, out bool missingAgent))
+            {
+                if (missingAgent)
+                {
+                    stderr.WriteLine("Missing value for --agent.");
+                    return 1;
+                }
+                agent = parsedAgent;
+            }
+            else if (TryReadFlagValue(args, ref i, "--status", out string? parsedStatus, out bool missingStatus))
+            {
+                if (missingStatus)
+                {
+                    stderr.WriteLine("Missing value for --status.");
+                    return 1;
+                }
+                status = parsedStatus;
+            }
+            else if (TryReadFlagValue(args, ref i, "--session", out string? parsedSession, out bool missingSession))
+            {
+                if (missingSession)
+                {
+                    stderr.WriteLine("Missing value for --session.");
+                    return 1;
+                }
+                sessionId = parsedSession;
+            }
+            else if (TryReadFlagValue(args, ref i, "--cwd", out string? parsedCwd, out bool missingCwd))
+            {
+                if (missingCwd)
+                {
+                    stderr.WriteLine("Missing value for --cwd.");
+                    return 1;
+                }
+                cwd = parsedCwd;
+            }
+            else if (TryReadFlagValue(args, ref i, "--message", out string? parsedMessage, out bool missingMessage, allowLeadingDashes: true))
+            {
+                if (missingMessage)
+                {
+                    stderr.WriteLine("Missing value for --message.");
+                    return 1;
+                }
+                message = parsedMessage;
+            }
+            else if (TryReadFlagValue(args, ref i, "--pipe", out string? parsedPipe, out bool missingPipe))
+            {
+                if (missingPipe)
+                {
+                    stderr.WriteLine("Missing value for --pipe.");
+                    return 1;
+                }
+                pipeName = parsedPipe!;
+            }
+            else
+            {
+                stderr.WriteLine($"Unrecognized argument '{arg}'.");
+                return 1;
+            }
+        }
+
+        string? line = HookFraming.BuildNotifyPipeLine(agent, status, sessionId, cwd, message, DateTimeOffset.UtcNow);
+        if (line is null)
+        {
+            stderr.WriteLine("Usage: Isla.Hook.exe --notify --agent <name> --status working|needs_you|done|error [--session <id>] [--cwd <path>] [--message <text>]");
+            return 1;
+        }
+
+        HookFraming.TrySendLine(pipeName, line);
+        return 0;
+    }
+
     private static bool TryReadFlagValue(
         string[] args,
         ref int index,
         string flagName,
         out string? value,
-        out bool missingValue)
+        out bool missingValue,
+        bool allowLeadingDashes = false)
     {
         string arg = args[index];
         if (arg == flagName)
         {
             if (index + 1 >= args.Length ||
                 string.IsNullOrWhiteSpace(args[index + 1]) ||
-                args[index + 1].StartsWith("--", StringComparison.Ordinal))
+                (!allowLeadingDashes && args[index + 1].StartsWith("--", StringComparison.Ordinal)))
             {
                 value = null;
                 missingValue = true;
@@ -293,13 +415,18 @@ public static class Program
         return false;
     }
 
-    internal static int Run(string[] args, Stream stdin)
+    internal static int Run(string[] args, Stream stdin, TextWriter? stdout = null)
     {
+        string agent = ParseAgent(args);
+        bool isAntigravity = string.Equals(agent, HookFraming.AntigravityAgent, StringComparison.OrdinalIgnoreCase);
+
         try
         {
             string pipeName = ParsePipeName(args);
             string rawJson = HookFraming.ReadBoundedUtf8(stdin, HookFraming.MaxStdinBytes);
-            string? line = HookFraming.BuildPipeLine(rawJson, DateTimeOffset.UtcNow);
+            string? line = isAntigravity
+                ? HookFraming.BuildAntigravityPipeLine(rawJson, DateTimeOffset.UtcNow)
+                : HookFraming.BuildPipeLine(rawJson, DateTimeOffset.UtcNow, agent);
             if (line is not null)
             {
                 HookFraming.TrySendLine(pipeName, line);
@@ -307,10 +434,52 @@ public static class Program
         }
         catch
         {
-            // Fail open: swallow unexpected errors rather than blocking Claude Code.
+            // Fail open: swallow unexpected errors rather than blocking Claude Code or Antigravity.
+        }
+        finally
+        {
+            if (isAntigravity && stdout is not null)
+            {
+                TryWriteAntigravityAck(stdout);
+            }
         }
 
         return 0;
+    }
+
+    private static void TryWriteAntigravityAck(TextWriter stdout)
+    {
+        try
+        {
+            stdout.WriteLine("{}");
+        }
+        catch
+        {
+            // Swallow broken stdout pipes; Antigravity must still receive exit code 0.
+        }
+    }
+
+    internal static string ParseAgent(string[] args)
+    {
+        for (int i = 0; i < args.Length; i++)
+        {
+            if (args[i] == "--agent" && i + 1 < args.Length && !string.IsNullOrWhiteSpace(args[i + 1]))
+            {
+                return args[i + 1].Trim();
+            }
+
+            const string prefix = "--agent=";
+            if (args[i].StartsWith(prefix, StringComparison.Ordinal) && args[i].Length > prefix.Length)
+            {
+                string value = args[i][prefix.Length..].Trim();
+                if (!string.IsNullOrWhiteSpace(value))
+                {
+                    return value;
+                }
+            }
+        }
+
+        return HookFraming.DefaultAgent;
     }
 
     internal static string ParsePipeName(string[] args)

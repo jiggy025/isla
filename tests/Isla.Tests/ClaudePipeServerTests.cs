@@ -50,6 +50,27 @@ public sealed class ClaudePipeServerTests : IDisposable
         Assert.Equal("Bash", evt.ToolName);
         Assert.Equal("Approve command", evt.Message);
         Assert.Equal(now, evt.Timestamp);
+        Assert.Equal("claude", evt.Agent);
+    }
+
+    [Fact]
+    public void TryParse_reads_agent_field_and_defaults_to_claude_when_absent()
+    {
+        var okAntigravity = ClaudeEventParser.TryParse(
+            """{"agent":"antigravity","session_id":"c1","hook_event_name":"Stop"}""",
+            out var agEvt);
+
+        Assert.True(okAntigravity);
+        Assert.NotNull(agEvt);
+        Assert.Equal("antigravity", agEvt.Agent);
+
+        var okDefault = ClaudeEventParser.TryParse(
+            """{"session_id":"s1","hook_event_name":"Stop"}""",
+            out var claudeEvt);
+
+        Assert.True(okDefault);
+        Assert.NotNull(claudeEvt);
+        Assert.Equal("claude", claudeEvt.Agent);
     }
 
     [Fact]

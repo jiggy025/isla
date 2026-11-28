@@ -5,7 +5,8 @@ using System.Text.Json;
 namespace Isla.Widgets.Claude;
 
 /// <summary>
-/// One parsed hook event emitted by Claude Code via <c>Isla.Hook</c>.
+/// One parsed hook event emitted by an AI agent (Claude Code, Antigravity, or generic
+/// <c>--notify</c> helper) via <c>Isla.Hook</c>.
 /// Immutable so it can be passed safely from the pipe reader to the UI thread.
 /// </summary>
 public sealed record ClaudeHookEvent(
@@ -15,7 +16,8 @@ public sealed record ClaudeHookEvent(
     string? NotificationType,
     string? ToolName,
     string? Message,
-    DateTimeOffset Timestamp);
+    DateTimeOffset Timestamp,
+    string Agent = "claude");
 
 /// <summary>
 /// Parses single-line UTF-8 JSON frames emitted by <c>Isla.Hook</c> into
@@ -68,6 +70,7 @@ public static class ClaudeEventParser
                 return false;
             }
 
+            string agent = TryGetNonEmptyString(root, "agent") ?? "claude";
             string cwd = GetOptionalString(root, "cwd") ?? "";
             string? notificationType = TryGetNonEmptyString(root, "notification_type");
             string? toolName = TryGetNonEmptyString(root, "tool_name");
@@ -81,7 +84,8 @@ public static class ClaudeEventParser
                 NotificationType: notificationType,
                 ToolName: toolName,
                 Message: message,
-                Timestamp: timestamp);
+                Timestamp: timestamp,
+                Agent: agent);
             return true;
         }
     }

@@ -5,12 +5,15 @@ using System.Text.Json;
 namespace Isla.Hook;
 
 /// <summary>
-/// Compacts Claude Code hook JSON into one single-line UTF-8 frame and sends
-/// it over Isla's local named pipe with a short timeout so hooks never stall.
+/// Compacts AI hook JSON (Claude Code, Antigravity, or generic <c>--notify</c> calls)
+/// into one single-line UTF-8 frame and sends it over Isla's local named pipe with
+/// a short timeout so hooks never stall.
 /// </summary>
 public static class HookFraming
 {
     public const string DefaultPipeName = "isla";
+    public const string DefaultAgent = "claude";
+    public const string AntigravityAgent = "antigravity";
     public const int MaxStdinBytes = 256 * 1024;
     public const int MaxMessageChars = 200;
 
@@ -19,7 +22,7 @@ public static class HookFraming
     /// formats them as one compact single-line JSON string. Returns null when
     /// the input is malformed or missing required fields.
     /// </summary>
-    public static string? BuildPipeLine(string rawJson, DateTimeOffset now)
+    public static string? BuildPipeLine(string rawJson, DateTimeOffset now, string agent = DefaultAgent)
     {
         if (string.IsNullOrWhiteSpace(rawJson))
         {
@@ -51,42 +54,205 @@ public static class HookFraming
                 return null;
             }
 
+            string effectiveAgent = string.IsNullOrWhiteSpace(agent) ? DefaultAgent : agent.Trim();
             string cwd = GetOptionalString(root, "cwd") ?? "";
             string? notificationType = GetOptionalString(root, "notification_type");
             string? toolName = GetOptionalString(root, "tool_name");
             string? message = NormalizeMessage(GetOptionalString(root, "message"));
 
-            // Utf8JsonWriter with default options writes compact single-line JSON
-            // and escapes control characters, keeping one event per pipe line.
-            using var buffer = new MemoryStream();
-            using var writer = new Utf8JsonWriter(buffer);
-
-            writer.WriteStartObject();
-            writer.WriteString("session_id", sessionId);
-            writer.WriteString("cwd", cwd);
-            writer.WriteString("hook_event_name", hookEventName);
-
-            if (!string.IsNullOrEmpty(notificationType))
-            {
-                writer.WriteString("notification_type", notificationType);
-            }
-
-            if (!string.IsNullOrEmpty(toolName))
-            {
-                writer.WriteString("tool_name", toolName);
-            }
-
-            if (!string.IsNullOrEmpty(message))
-            {
-                writer.WriteString("message", message);
-            }
-
-            writer.WriteNumber("ts", now.ToUnixTimeMilliseconds());
-            writer.WriteEndObject();
-            writer.Flush();
-
-            return Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length);
+            return WritePipeLine(effectiveAgent, sessionId, cwd, hookEventName, notificationType, toolName, message, now);
         }
+    }
+
+    /// <summary>
+    /// Translates Antigravity's camelCase hook payload (<c>conversationId</c>,
+    /// <c>hookEventName</c>, <c>toolCall.name</c>, <c>terminationReason</c>) into
+    /// Isla's normalized single-line pipe frame tagged with <c>"agent":"antigravity"</c>.
+    /// </summary>
+    public static string? BuildAntigravityPipeLine(string rawJson, DateTimeOffset now)
+    {
+        if (string.IsNullOrWhiteSpace(rawJson))
+        {
+            return null;
+        }
+
+        JsonDocument doc;
+        try
+        {
+            doc = JsonDocument.Parse(rawJson);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+
+        using (doc)
+        {
+            JsonElement root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+            {
+                return null;
+            }
+
+            string? sessionId = TryGetNonEmptyString(root, "conversationId")
+                ?? TryGetNonEmptyString(root, "session_id");
+            string? rawEvent = TryGetNonEmptyString(root, "hookEventName");
+            if (sessionId is null || rawEvent is null)
+            {
+                return null;
+            }
+
+            string cwd = GetOptionalString(root, "cwd") ?? "";
+            string? toolName = TryGetToolCallName(root);
+            string? terminationReason = TryGetNonEmptyString(root, "terminationReason");
+            string? error = GetOptionalString(root, "error");
+            string? rawMessage = GetOptionalString(root, "message");
+
+            string mappedEvent;
+            string? message;
+
+            switch (rawEvent)
+            {
+                case "SessionStart":
+                    mappedEvent = "SessionStart";
+                    message = NormalizeMessage(rawMessage);
+                    break;
+                case "PreInvocation":
+                    mappedEvent = "UserPromptSubmit";
+                    message = NormalizeMessage(rawMessage);
+                    break;
+                case "PostInvocation":
+                    mappedEvent = "PostToolUse";
+                    message = NormalizeMessage(rawMessage);
+                    break;
+                case "PreToolUse":
+                case "PostToolUse":
+                    mappedEvent = rawEvent;
+                    message = NormalizeMessage(rawMessage);
+                    break;
+                case "Stop":
+                    if (string.Equals(terminationReason, "ERROR", StringComparison.OrdinalIgnoreCase)
+                        || !string.IsNullOrWhiteSpace(error))
+                    {
+                        mappedEvent = "StopFailure";
+                        message = NormalizeMessage(error ?? rawMessage ?? terminationReason);
+                    }
+                    else
+                    {
+                        mappedEvent = "Stop";
+                        message = NormalizeMessage(rawMessage);
+                    }
+                    break;
+                default:
+                    mappedEvent = rawEvent;
+                    message = NormalizeMessage(rawMessage);
+                    break;
+            }
+
+            return WritePipeLine(AntigravityAgent, sessionId, cwd, mappedEvent, notificationType: null, toolName, message, now);
+        }
+    }
+
+    /// <summary>
+    /// Builds a pipe frame for a generic one-liner notification
+    /// (<c>Isla.Hook.exe --notify --agent &lt;name&gt; --status working|needs_you|done|error</c>).
+    /// </summary>
+    public static string? BuildNotifyPipeLine(
+        string? agent,
+        string? status,
+        string? sessionId,
+        string? cwd,
+        string? message,
+        DateTimeOffset now)
+    {
+        if (string.IsNullOrWhiteSpace(agent) || string.IsNullOrWhiteSpace(status))
+        {
+            return null;
+        }
+
+        string? mappedEvent = status.Trim().ToLowerInvariant() switch
+        {
+            "working" or "busy" or "running" => "UserPromptSubmit",
+            "needs_you" or "needs-you" or "needsyou" or "attention" or "permission" => "PermissionRequest",
+            "done" or "finished" or "stop" or "completed" => "Stop",
+            "error" or "failed" or "failure" => "StopFailure",
+            _ => null
+        };
+
+        if (mappedEvent is null)
+        {
+            return null;
+        }
+
+        string effectiveSession = string.IsNullOrWhiteSpace(sessionId) ? "default" : sessionId.Trim();
+        return WritePipeLine(
+            agent.Trim(),
+            effectiveSession,
+            cwd ?? "",
+            mappedEvent,
+            notificationType: null,
+            toolName: null,
+            NormalizeMessage(message),
+            now);
+    }
+
+    private static string WritePipeLine(
+        string agent,
+        string sessionId,
+        string cwd,
+        string hookEventName,
+        string? notificationType,
+        string? toolName,
+        string? message,
+        DateTimeOffset now)
+    {
+        // Utf8JsonWriter with default options writes compact single-line JSON
+        // and escapes control characters, keeping one event per pipe line.
+        using var buffer = new MemoryStream();
+        using var writer = new Utf8JsonWriter(buffer);
+
+        writer.WriteStartObject();
+        writer.WriteString("agent", agent);
+        writer.WriteString("session_id", sessionId);
+        writer.WriteString("cwd", cwd);
+        writer.WriteString("hook_event_name", hookEventName);
+
+        if (!string.IsNullOrEmpty(notificationType))
+        {
+            writer.WriteString("notification_type", notificationType);
+        }
+
+        if (!string.IsNullOrEmpty(toolName))
+        {
+            writer.WriteString("tool_name", toolName);
+        }
+
+        if (!string.IsNullOrEmpty(message))
+        {
+            writer.WriteString("message", message);
+        }
+
+        writer.WriteNumber("ts", now.ToUnixTimeMilliseconds());
+        writer.WriteEndObject();
+        writer.Flush();
+
+        return Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length);
+    }
+
+    private static string? TryGetToolCallName(JsonElement root)
+    {
+        if (root.TryGetProperty("toolCall", out JsonElement toolCall)
+            && toolCall.ValueKind == JsonValueKind.Object)
+        {
+            string? nested = TryGetNonEmptyString(toolCall, "name");
+            if (nested is not null)
+            {
+                return nested;
+            }
+        }
+
+        return TryGetNonEmptyString(root, "toolName")
+            ?? TryGetNonEmptyString(root, "tool_name");
     }
 
     /// <summary>
