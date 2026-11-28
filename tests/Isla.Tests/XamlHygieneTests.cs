@@ -37,4 +37,15 @@ public class XamlHygieneTests
             .Select(x => Path.GetFileName(x.File));
         Assert.Empty(bad);
     }
+
+    [Fact]
+    public void SharedStyles_defines_theme_aware_slim_scrollbar_style()
+    {
+        var sharedPath = Path.Combine(SourceRoot(), "Island", "SharedStyles.xaml");
+        var text = File.ReadAllText(sharedPath, Encoding.UTF8);
+
+        Assert.Contains("TargetType=\"ScrollBar\"", text);
+        Assert.Contains("PART_Track", text);
+        Assert.Contains("{DynamicResource IslaForeground}", text);
+    }
 }
