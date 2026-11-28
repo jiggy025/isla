@@ -1,0 +1,260 @@
+using System.Diagnostics;
+using NAudio.CoreAudioApi;
+using NAudio.CoreAudioApi.Interfaces;
+
+namespace Isla.Widgets.Volume;
+
+/// <summary>
+/// Adapter over Windows' Core Audio API (through NAudio): the default output
+/// device's master volume, and one "session" per app making sound.
+/// <para>
+/// Follows the default device: when you plug in headphones or switch output,
+/// Windows calls <see cref="IMMNotificationClient.OnDefaultDeviceChanged"/> and
+/// we rebind to the new device.
+/// </para>
+/// <para>
+/// Core Audio talks to us on background threads; everything is posted to the
+/// UI thread's SynchronizationContext (captured at creation). Every call is
+/// guarded and logged: with no audio device, master is 0 and the list is empty.
+/// </para>
+/// </summary>
+public sealed class CoreAudioMixer : IAudioMixer, IDisposable
+{
+    private readonly ErrorLog log;
+    private readonly SynchronizationContext? ui;
+    private readonly MMDeviceEnumerator? enumerator;
+    private readonly DeviceListener? listener;
+    private MMDevice? device;
+
+    public CoreAudioMixer(ErrorLog log)
+    {
+        this.log = log;
+        ui = SynchronizationContext.Current;
+        try
+        {
+            enumerator = new MMDeviceEnumerator();
+            listener = new DeviceListener(this);
+            enumerator.RegisterEndpointNotificationCallback(listener);
+        }
+        catch (Exception ex)
+        {
+            log.Append(ex);
+        }
+        Bind();
+    }
+
+    public event EventHandler? MasterChanged;
+    public event EventHandler? AppsChanged;
+
+    public float MasterVolume => Guard(() => device?.AudioEndpointVolume.MasterVolumeLevelScalar ?? 0f, 0f);
+
+    public bool MasterMuted => Guard(() => device?.AudioEndpointVolume.Mute ?? false, false);
+
+    public void SetMasterVolume(float volume) =>
+        Guard(() => { if (device is not null) device.AudioEndpointVolume.MasterVolumeLevelScalar = Math.Clamp(volume, 0f, 1f); });
+
+    public void SetMasterMuted(bool muted) =>
+        Guard(() => { if (device is not null) device.AudioEndpointVolume.Mute = muted; });
+
+    public IReadOnlyList<AppAudio> GetApps() => Guard(() =>
+    {
+        var result = new List<AppAudio>();
+        ForEachSession(session =>
+        {
+            var id = session.GetSessionInstanceIdentifier;
+            var (name, iconPath) = Describe(session);
+            result.Add(new AppAudio(id, name, iconPath, session.SimpleAudioVolume.Volume, session.SimpleAudioVolume.Mute));
+            return false; // keep going
+        });
+        return (IReadOnlyList<AppAudio>)result;
+    }, []);
+
+    public void SetAppVolume(string id, float volume) => WithSession(id, s => s.SimpleAudioVolume.Volume = Math.Clamp(volume, 0f, 1f));
+
+    public void SetAppMuted(string id, bool muted) => WithSession(id, s => s.SimpleAudioVolume.Mute = muted);
+
+    public void Dispose()
+    {
+        Unbind();
+        Guard(() =>
+        {
+            if (listener is not null)
+            {
+                enumerator?.UnregisterEndpointNotificationCallback(listener);
+            }
+            enumerator?.Dispose();
+        });
+    }
+
+    /// <summary>Attach to the current default output device.</summary>
+    private void Bind()
+    {
+        Unbind();
+        Guard(() =>
+        {
+            if (enumerator is null || !enumerator.HasDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia))
+            {
+                return;
+            }
+            device = enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
+            device.AudioEndpointVolume.OnVolumeNotification += OnVolumeNotification;
+            device.AudioSessionManager.OnSessionCreated += OnSessionCreated;
+        });
+    }
+
+    private void Unbind()
+    {
+        var old = device;
+        device = null;
+        if (old is null)
+        {
+            return;
+        }
+        Guard(() =>
+        {
+            old.AudioEndpointVolume.OnVolumeNotification -= OnVolumeNotification;
+            old.AudioSessionManager.OnSessionCreated -= OnSessionCreated;
+            old.Dispose();
+        });
+    }
+
+    private void OnVolumeNotification(AudioVolumeNotificationData data) => Post(() => MasterChanged?.Invoke(this, EventArgs.Empty));
+
+    private void OnSessionCreated(object sender, IAudioSessionControl newSession) => Post(() => AppsChanged?.Invoke(this, EventArgs.Empty));
+
+    private void OnDefaultDeviceChanged() => Post(() =>
+    {
+        Bind();
+        MasterChanged?.Invoke(this, EventArgs.Empty);
+        AppsChanged?.Invoke(this, EventArgs.Empty);
+    });
+
+    private void WithSession(string id, Action<AudioSessionControl> action) => Guard(() =>
+        ForEachSession(session =>
+        {
+            if (session.GetSessionInstanceIdentifier != id)
+            {
+                return false;
+            }
+            action(session);
+            return true; // found: stop
+        }));
+
+    /// <summary>Visits live sessions; <paramref name="visit"/> returns true to stop early.</summary>
+    private void ForEachSession(Func<AudioSessionControl, bool> visit)
+    {
+        if (device is null)
+        {
+            return;
+        }
+        var manager = device.AudioSessionManager;
+        manager.RefreshSessions();
+        var sessions = manager.Sessions;
+        for (var i = 0; i < sessions.Count; i++)
+        {
+            using var session = sessions[i]; // COM wrapper: release it promptly
+            if (session.State == AudioSessionState.AudioSessionStateExpired)
+            {
+                continue;
+            }
+            if (visit(session))
+            {
+                return;
+            }
+        }
+    }
+
+    private static (string Name, string? IconPath) Describe(AudioSessionControl session)
+    {
+        if (session.IsSystemSoundsSession)
+        {
+            return ("System sounds", null);
+        }
+
+        string? exe = null;
+        var name = session.DisplayName;
+        try
+        {
+            using var process = Process.GetProcessById((int)session.GetProcessID);
+            if (string.IsNullOrWhiteSpace(name) || name.StartsWith('@'))
+            {
+                // "@%SystemRoot%\..." style names are resource ids, not readable names.
+                name = process.ProcessName.Length > 0
+                    ? char.ToUpperInvariant(process.ProcessName[0]) + process.ProcessName[1..]
+                    : "App";
+            }
+            exe = process.MainModule?.FileName; // can be denied for elevated apps
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            // Process gone or not accessible: keep what we have.
+        }
+        return (string.IsNullOrWhiteSpace(name) ? "App" : name, exe);
+    }
+
+    private void Post(Action action)
+    {
+        void Run()
+        {
+            try
+            {
+                action();
+            }
+            catch (Exception ex)
+            {
+                log.Append(ex);
+            }
+        }
+
+        if (ui is null)
+        {
+            Run();
+        }
+        else
+        {
+            ui.Post(_ => Run(), null);
+        }
+    }
+
+    private T Guard<T>(Func<T> read, T fallback)
+    {
+        try
+        {
+            return read();
+        }
+        catch (Exception ex)
+        {
+            log.Append(ex);
+            return fallback;
+        }
+    }
+
+    private void Guard(Action action)
+    {
+        try
+        {
+            action();
+        }
+        catch (Exception ex)
+        {
+            log.Append(ex);
+        }
+    }
+
+    /// <summary>Windows calls this COM callback when audio devices change.</summary>
+    private sealed class DeviceListener(CoreAudioMixer owner) : IMMNotificationClient
+    {
+        public void OnDefaultDeviceChanged(DataFlow flow, Role role, string defaultDeviceId)
+        {
+            if (flow == DataFlow.Render && role == Role.Multimedia)
+            {
+                owner.OnDefaultDeviceChanged();
+            }
+        }
+
+        public void OnDeviceStateChanged(string deviceId, DeviceState newState) { }
+        public void OnDeviceAdded(string pwstrDeviceId) { }
+        public void OnDeviceRemoved(string deviceId) { }
+        public void OnPropertyValueChanged(string pwstrDeviceId, PropertyKey key) { }
+    }
+}
