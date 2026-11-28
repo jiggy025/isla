@@ -1,0 +1,77 @@
+<Window x:Class="Isla.Island.IslandWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:island="clr-namespace:Isla.Island"
+        xmlns:widgets="clr-namespace:Isla.Widgets"
+        Title="Isla"
+        Width="440" Height="240"
+        WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+        Topmost="True" ShowInTaskbar="False" ResizeMode="NoResize" ShowActivated="False"
+        FontFamily="Segoe UI Variable Text, Segoe UI">
+    <!--
+      The window is a fixed, fully transparent 440x240 box. Only the black pill
+      inside it is drawn. In a layered (AllowsTransparency) window, fully
+      transparent pixels don't take mouse input, so clicks beside the pill
+      fall through to whatever is underneath.
+    -->
+    <Window.Resources>
+        <widgets:WidgetTemplateSelector x:Key="CollapsedSelector" Mode="Collapsed" />
+        <widgets:WidgetTemplateSelector x:Key="ExpandedSelector" Mode="Expanded" />
+        <island:SelectedDotConverter x:Key="DotOpacity" />
+    </Window.Resources>
+
+    <Grid>
+        <Border x:Name="Pill"
+                Background="#FF0E0E0E"
+                HorizontalAlignment="Center" VerticalAlignment="Top"
+                ClipToBounds="True" Cursor="Hand">
+            <Border.ContextMenu>
+                <ContextMenu>
+                    <MenuItem Header="Hide for now" Command="{Binding HideForNowCommand}" />
+                    <MenuItem Header="Open settings file (restart to apply)" Click="OnOpenSettingsClick" />
+                    <Separator />
+                    <MenuItem Header="Quit Isla" Click="OnQuitClick" />
+                </ContextMenu>
+            </Border.ContextMenu>
+
+            <Grid>
+                <!-- Collapsed: the top-priority widget's small view. -->
+                <ContentControl x:Name="CollapsedContent"
+                                Content="{Binding CollapsedWidget}"
+                                ContentTemplateSelector="{StaticResource CollapsedSelector}"
+                                Margin="14,0" />
+
+                <!-- Expanded: header with title + page dots, then the selected widget. -->
+                <DockPanel x:Name="ExpandedContent" Margin="20,14,20,16" Visibility="Collapsed">
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+                        <ItemsControl DockPanel.Dock="Right" ItemsSource="{Binding Widgets}" VerticalAlignment="Center">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <StackPanel Orientation="Horizontal" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Ellipse Width="6" Height="6" Margin="3,0" Fill="White">
+                                        <Ellipse.Opacity>
+                                            <MultiBinding Converter="{StaticResource DotOpacity}">
+                                                <Binding />
+                                                <Binding Path="DataContext.SelectedWidget"
+                                                         RelativeSource="{RelativeSource AncestorType=Window}" />
+                                            </MultiBinding>
+                                        </Ellipse.Opacity>
+                                    </Ellipse>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <TextBlock Text="{Binding SelectedWidget.Title}" Foreground="White" Opacity="0.6"
+                                   FontSize="12" FontWeight="SemiBold" />
+                    </DockPanel>
+
+                    <ContentControl Content="{Binding SelectedWidget}"
+                                    ContentTemplateSelector="{StaticResource ExpandedSelector}" />
+                </DockPanel>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>
