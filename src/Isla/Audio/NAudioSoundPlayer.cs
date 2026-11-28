@@ -14,9 +14,29 @@ public sealed class NAudioSoundPlayer : ISoundPlayer, IDisposable
     private const float NoiseVolume = 0.25f;
 
     private readonly ErrorLog log;
+    private readonly SynchronizationContext? ui;
     private WasapiOut? output;
+    private NoiseKind wanted = NoiseKind.Off; // what the timer asked for
+    private int restartsInARow;               // stops endless restarts if the device keeps failing
 
-    public NAudioSoundPlayer(ErrorLog log) => this.log = log;
+    public NAudioSoundPlayer(ErrorLog log)
+    {
+        this.log = log;
+        ui = SynchronizationContext.Current;
+    }
+
+    /// <summary>
+    /// Re-opens the noise on the CURRENT default device. WASAPI output is tied to
+    /// the device it was opened on, so App calls this when the default output
+    /// changes (e.g. headphones plugged in).
+    /// </summary>
+    public void Restart()
+    {
+        if (wanted != NoiseKind.Off)
+        {
+            SetNoise(wanted);
+        }
+    }
 
     public void PlayChime()
     {
@@ -32,6 +52,11 @@ public sealed class NAudioSoundPlayer : ISoundPlayer, IDisposable
 
     public void SetNoise(NoiseKind kind)
     {
+        if (kind != wanted)
+        {
+            restartsInARow = 0;
+        }
+        wanted = kind;
         Stop();
         if (kind == NoiseKind.Off)
         {
@@ -40,9 +65,11 @@ public sealed class NAudioSoundPlayer : ISoundPlayer, IDisposable
 
         try
         {
-            output = new WasapiOut(AudioClientShareMode.Shared, latency: 200);
-            output.Init(new NoiseProvider(new NoiseGenerator(kind, Environment.TickCount), NoiseVolume));
-            output.Play();
+            var created = new WasapiOut(AudioClientShareMode.Shared, latency: 200);
+            created.PlaybackStopped += OnPlaybackStopped;
+            created.Init(new NoiseProvider(new NoiseGenerator(kind, Environment.TickCount), NoiseVolume));
+            created.Play();
+            output = created;
         }
         catch (Exception ex)
         {
@@ -51,20 +78,59 @@ public sealed class NAudioSoundPlayer : ISoundPlayer, IDisposable
         }
     }
 
-    public void Dispose() => Stop();
+    public void Dispose()
+    {
+        wanted = NoiseKind.Off;
+        Stop();
+    }
+
+    /// <summary>
+    /// WASAPI stops with an error when its device disappears (unplugged, or some
+    /// Bluetooth/USB devices after sleep). If noise is still wanted, reopen it
+    /// on whatever the default device is now — at most 3 times in a row.
+    /// </summary>
+    private void OnPlaybackStopped(object? sender, StoppedEventArgs e)
+    {
+        if (e.Exception is null || !ReferenceEquals(sender, output))
+        {
+            return; // a normal Stop(), or an old output we already replaced
+        }
+        log.Append(e.Exception);
+        if (wanted == NoiseKind.Off || restartsInARow >= 3)
+        {
+            return;
+        }
+        restartsInARow++;
+
+        // Not from inside NAudio's own callback: post it.
+        void RestartLater() => Restart();
+        if (ui is null)
+        {
+            RestartLater();
+        }
+        else
+        {
+            ui.Post(_ => RestartLater(), null);
+        }
+    }
 
     private void Stop()
     {
+        var old = output;
+        output = null; // before Stop(): its PlaybackStopped must see it as "old"
         try
         {
-            output?.Stop();
-            output?.Dispose();
+            if (old is not null)
+            {
+                old.PlaybackStopped -= OnPlaybackStopped;
+                old.Stop();
+                old.Dispose();
+            }
         }
         catch (Exception ex)
         {
             log.Append(ex);
         }
-        output = null;
     }
 
     /// <summary>

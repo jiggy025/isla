@@ -90,6 +90,7 @@ public partial class App : Application
         var clipboard = new ClipboardHistoryViewModel(clipboardWatcher, new EncryptedPinStore(folder), systemClock, BytesToImage);
 
         audioMixer = new CoreAudioMixer(errorLog);
+        audioMixer.DefaultDeviceChanged += (_, _) => soundPlayer.Restart(); // noise follows your headphones
         var volume = new VolumeMixerViewModel(audioMixer, IconProvider.GetIcon);
 
         StartTimerTicks(timer);
