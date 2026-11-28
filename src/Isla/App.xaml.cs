@@ -37,6 +37,8 @@ public partial class App : Application
     private bool hiddenForFullScreen;
 
     private WindowsMediaSource? mediaSource;
+    private NowPlayingWidgetViewModel? media;
+    private WasapiSpectrumSource? spectrumSource;
     private NAudioSoundPlayer? soundPlayer;
     private Win32ClipboardWatcher? clipboardWatcher;
     private CoreAudioMixer? audioMixer;
@@ -90,7 +92,15 @@ public partial class App : Application
 
         // Connecting to Windows' media API is async; it never throws (see CreateAsync).
         mediaSource = await WindowsMediaSource.CreateAsync(errorLog);
-        var media = new NowPlayingWidgetViewModel(mediaSource, new SystemClock(), BytesToImage);
+        spectrumSource = new WasapiSpectrumSource(errorLog);
+        media = new NowPlayingWidgetViewModel(mediaSource, new SystemClock(), BytesToImage, spectrumSource);
+        media.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(NowPlayingWidgetViewModel.IsPlaying))
+            {
+                SyncMediaVisualizer();
+            }
+        };
 
         // ---- Stage 3a widgets ----
         var folder = SettingsService.DefaultFolder;
@@ -105,7 +115,11 @@ public partial class App : Application
         clipboard = new ClipboardHistoryViewModel(clipboardWatcher, new EncryptedPinStore(folder), systemClock, BytesToImage);
 
         audioMixer = new CoreAudioMixer(errorLog);
-        audioMixer.DefaultDeviceChanged += (_, _) => soundPlayer.Restart(); // noise follows your headphones
+        audioMixer.DefaultDeviceChanged += (_, _) =>
+        {
+            soundPlayer.Restart(); // noise follows your headphones
+            spectrumSource?.Restart();
+        };
         var volume = new VolumeMixerViewModel(audioMixer, IconProvider.GetIcon);
 
         StartTimerTicks(timer);
@@ -148,12 +162,20 @@ public partial class App : Application
         };
 
         island = new IslandViewModel([general, media, timer, notes, clipboard, volume, launcher, inbox, claude]);
-        island.StateChanged += (_, _) => SyncGeneralExpanded();
+        island.StateChanged += (_, _) =>
+        {
+            SyncGeneralExpanded();
+            SyncMediaVisualizer();
+        };
         island.PropertyChanged += (_, args) =>
         {
             if (args.PropertyName == nameof(IslandViewModel.SelectedWidget))
             {
                 SyncGeneralExpanded();
+            }
+            else if (args.PropertyName == nameof(IslandViewModel.CollapsedWidget))
+            {
+                SyncMediaVisualizer();
             }
         };
 
@@ -166,6 +188,7 @@ public partial class App : Application
         // rewriting it on every start would also strip any // comments you added.
         ApplySettings(settings, save: false);
         window.Show();
+        SyncMediaVisualizer();
 
         StartClockTimer();
         StartFullScreenWatcher();
@@ -215,6 +238,7 @@ public partial class App : Application
             ? chosen
             : ThemeColors.AutoText(background);
         ThemeColors.Apply(Resources, background, text);
+        media?.SetPillBackground(background);
 
         if (window is not null && island is not null && clock is not null)
         {
@@ -239,6 +263,8 @@ public partial class App : Application
             {
                 claude.IsAlertingEnabled = s.Widgets.Any(w => w.Id == WidgetIds.Claude && w.Enabled);
             }
+
+            SyncMediaVisualizer();
         }
         // Timer lengths and the alert sound read the same settings object, so
         // they're already live; HideInFullScreen is read by the watcher each tick.
@@ -261,6 +287,24 @@ public partial class App : Application
             && ReferenceEquals(island.SelectedWidget, general));
     }
 
+    private void SyncMediaVisualizer()
+    {
+        if (media is null)
+        {
+            return;
+        }
+
+        var shouldVisualize =
+            island is not null
+            && island.State == IslandState.Collapsed
+            && ReferenceEquals(island.CollapsedWidget, media)
+            && media.IsPlaying
+            && !hiddenForFullScreen
+            && SystemParameters.ClientAreaAnimation;
+
+        media.SetVisualizerActive(shouldVisualize);
+    }
+
     protected override void OnExit(ExitEventArgs e)
     {
         settingsWindow?.Close();
@@ -269,6 +313,8 @@ public partial class App : Application
         SystemEvents.TimeChanged -= OnTimeChanged;
         SystemEvents.PowerModeChanged -= OnPowerModeChanged;
         notes?.SaveIfDirty(); // last chance for anything typed in the final second
+        media?.SetVisualizerActive(false);
+        spectrumSource?.Dispose();
         mediaSource?.Dispose();
         soundPlayer?.Dispose();
         clipboardWatcher?.Dispose();
@@ -435,12 +481,14 @@ public partial class App : Application
             {
                 hiddenForFullScreen = true;
                 window.Hide();
+                SyncMediaVisualizer();
             }
             else if (!fullScreen && hiddenForFullScreen)
             {
                 hiddenForFullScreen = false;
                 window.Show();
                 WindowStyles.ReassertTopmost(window.Handle);
+                SyncMediaVisualizer();
             }
         };
         timer.Start();
