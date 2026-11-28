@@ -16,7 +16,9 @@ public static class FullScreenRules
     // The desktop and taskbar can be "foreground" and cover the screen; they don't count.
     private static readonly HashSet<string> ShellClasses = ["Progman", "WorkerW", "Shell_TrayWnd"];
 
-    public static bool IsFullScreen(Int32Rect foregroundPx, Int32Rect monitorPx, string foregroundClassName, bool isOwnWindow, int notificationState)
+    /// <param name="isMaximized">True for a normal maximized window. With an auto-hiding
+    /// taskbar those cover the whole monitor too, but they aren't full-screen.</param>
+    public static bool IsFullScreen(Int32Rect foregroundPx, Int32Rect monitorPx, string foregroundClassName, bool isOwnWindow, bool isMaximized, int notificationState)
     {
         if (isOwnWindow || ShellClasses.Contains(foregroundClassName))
         {
@@ -29,11 +31,16 @@ public static class FullScreenRules
             return true;
         }
 
-        // Otherwise: does the foreground window cover the whole monitor?
-        // (A maximized window stops at the taskbar, so it doesn't.)
-        return foregroundPx.X <= monitorPx.X
-            && foregroundPx.Y <= monitorPx.Y
-            && foregroundPx.X + foregroundPx.Width >= monitorPx.X + monitorPx.Width
-            && foregroundPx.Y + foregroundPx.Height >= monitorPx.Y + monitorPx.Height;
+        // Real full-screen (F11 video, borderless game) is never in the
+        // "maximized" window state, so a maximized window doesn't count.
+        if (isMaximized)
+        {
+            return false;
+        }
+
+        // Otherwise: full-screen windows match the monitor EXACTLY. Windows that
+        // merely cover it (overhanging by their invisible 8 px resize border, as
+        // self-maximized apps do with an auto-hide taskbar) don't count.
+        return foregroundPx.Equals(monitorPx);
     }
 }

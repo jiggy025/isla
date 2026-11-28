@@ -26,6 +26,7 @@ public static class FullScreenDetector
             monitor.BoundsPx,
             className.ToString(),
             isOwn,
+            IsZoomed(fg),
             state);
     }
 }
