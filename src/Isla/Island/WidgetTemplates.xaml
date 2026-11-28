@@ -7,6 +7,7 @@
                     xmlns:notes="clr-namespace:Isla.Widgets.Notes"
                     xmlns:clip="clr-namespace:Isla.Widgets.Clipboard"
                     xmlns:volume="clr-namespace:Isla.Widgets.Volume"
+                    xmlns:inbox="clr-namespace:Isla.Widgets.Inbox"
                     xmlns:claude="clr-namespace:Isla.Widgets.Claude">
     <!-- Keys follow "{ViewModelTypeName}.{Collapsed|Expanded}" (see WidgetTemplateSelector). -->
 
@@ -89,6 +90,15 @@
 
     <DataTemplate x:Key="VolumeMixerViewModel.Expanded">
         <volume:VolumeExpandedView />
+    </DataTemplate>
+
+    <!-- ===== Inbox ===== -->
+    <DataTemplate x:Key="InboxWidgetViewModel.Peek">
+        <inbox:InboxPeekView />
+    </DataTemplate>
+
+    <DataTemplate x:Key="InboxWidgetViewModel.Expanded">
+        <inbox:InboxExpandedView />
     </DataTemplate>
 
     <!-- ===== Claude Code ===== -->
