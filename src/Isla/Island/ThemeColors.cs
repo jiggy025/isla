@@ -29,6 +29,17 @@ public static class ThemeColors
         new("Light", "#FFF2F2F2", "#FF111111"),
     ];
 
+    /// <summary>The least opacity a theme colour may have (128 of 255, i.e. 50%).</summary>
+    public const byte MinimumAlpha = 0x80;
+
+    /// <summary>
+    /// Like <see cref="TryParse"/>, but also rejects mostly-transparent colours:
+    /// a see-through pill would be invisible AND let clicks through it (see the
+    /// layered-window note in IslandWindow.xaml), leaving no way back to Settings.
+    /// </summary>
+    public static bool TryParseUsable(string? text, out Color color) =>
+        TryParse(text, out color) && color.A >= MinimumAlpha;
+
     /// <summary>
     /// White text on dark backgrounds, near-black on light ones, using the
     /// standard "relative luminance" formula (how bright a colour looks to us:

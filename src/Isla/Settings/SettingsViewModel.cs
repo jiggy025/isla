@@ -121,14 +121,14 @@ public sealed class SettingsViewModel : ObservableObject
         set
         {
             SetProperty(ref backgroundHex, value);
-            if (ThemeColors.TryParse(value, out _))
+            if (ThemeColors.TryParseUsable(value, out _))
             {
                 ColorError = null;
                 Change(true, () => settings.BackgroundColor = value.Trim());
             }
             else
             {
-                ColorError = "Use a colour like #1E3A2F";
+                ColorError = ThemeColors.TryParse(value, out _) ? TooTransparent : "Use a colour like #1E3A2F";
             }
         }
     }
@@ -146,17 +146,21 @@ public sealed class SettingsViewModel : ObservableObject
                 ColorError = null;
                 Change(true, () => settings.TextColor = null);
             }
-            else if (ThemeColors.TryParse(value, out _))
+            else if (ThemeColors.TryParseUsable(value, out _))
             {
                 ColorError = null;
                 Change(true, () => settings.TextColor = value.Trim());
             }
             else
             {
-                ColorError = "Use a colour like #FFFFFF, or leave text empty for automatic";
+                ColorError = ThemeColors.TryParse(value, out _)
+                    ? TooTransparent
+                    : "Use a colour like #FFFFFF, or leave text empty for automatic";
             }
         }
     }
+
+    private const string TooTransparent = "That colour is mostly transparent: the island would be invisible";
 
     private string? colorError;
     public string? ColorError { get => colorError; private set => SetProperty(ref colorError, value); }

@@ -76,6 +76,20 @@ public class ClipboardHistoryViewModelTests
         Assert.Equal(["a", "b"], Texts(vm));
     }
 
+    // Review fix: switching the Clipboard widget off should also stop recording.
+    [Fact]
+    public void Paused_capture_ignores_copies()
+    {
+        var vm = Make();
+
+        vm.IsCapturing = false;
+        clipboard.Copy("password123");
+        vm.IsCapturing = true;
+        clipboard.Copy("hello");
+
+        Assert.Equal(["hello"], Texts(vm));
+    }
+
     [Fact]
     public void Whitespace_only_is_ignored()
     {

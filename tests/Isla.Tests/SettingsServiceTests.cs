@@ -169,6 +169,14 @@ public sealed class SettingsServiceTests : IDisposable
     }
 
     [Fact]
+    public void Load_resets_transparent_background()
+    {
+        File.WriteAllText(SettingsFile, "{ \"BackgroundColor\": \"#00000000\" }");
+
+        Assert.Equal(AppSettings.DefaultBackground, new SettingsService(tempDir).Load().BackgroundColor);
+    }
+
+    [Fact]
     public void Load_resets_unparseable_colours()
     {
         File.WriteAllText(SettingsFile, "{ \"BackgroundColor\": \"nope\", \"TextColor\": \"#12\" }");

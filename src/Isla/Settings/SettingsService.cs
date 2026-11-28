@@ -115,11 +115,11 @@ public sealed class SettingsService
 
         s.Widgets = NormalizeWidgets(s.Widgets);
         s.HideAgainSeconds = Math.Clamp(s.HideAgainSeconds, 0, 60);
-        if (!ThemeColors.TryParse(s.BackgroundColor, out _))
+        if (!ThemeColors.TryParseUsable(s.BackgroundColor, out _))
         {
             s.BackgroundColor = AppSettings.DefaultBackground;
         }
-        if (s.TextColor is not null && !ThemeColors.TryParse(s.TextColor, out _))
+        if (s.TextColor is not null && !ThemeColors.TryParseUsable(s.TextColor, out _))
         {
             s.TextColor = null; // back to "automatic"
         }

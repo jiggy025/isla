@@ -60,8 +60,19 @@ public sealed class ClipboardHistoryViewModel : ObservableObject, IWidget
 
     private int PinnedCount => Items.Count(i => i.IsPinned);
 
+    /// <summary>
+    /// False while the Clipboard widget is switched off in settings: copies are
+    /// then not recorded at all (turning it off should mean "stop watching").
+    /// </summary>
+    public bool IsCapturing { get; set; } = true;
+
     private void OnCopied(ClipContent content)
     {
+        if (!IsCapturing)
+        {
+            return;
+        }
+
         if (!content.IsImage && (string.IsNullOrWhiteSpace(content.Text) || content.Text.Length > MaxTextChars))
         {
             return;

@@ -66,6 +66,20 @@ public class SettingsViewModelTests
     }
 
     [Fact]
+    public void Transparent_colours_are_rejected_with_a_reason()
+    {
+        var vm = Make();
+
+        vm.BackgroundHex = "#00112233";
+        vm.TextHex = "#10FFFFFF";
+
+        Assert.Equal(AppSettings.DefaultBackground, settings.BackgroundColor);
+        Assert.Null(settings.TextColor);
+        Assert.Contains("transparent", vm.ColorError);
+        Assert.Equal(0, applies);
+    }
+
+    [Fact]
     public void Empty_text_colour_means_follow()
     {
         settings.TextColor = "#FF111111";

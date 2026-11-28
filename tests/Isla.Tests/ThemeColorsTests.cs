@@ -25,6 +25,16 @@ public class ThemeColorsTests
     public void Invalid_hex_is_rejected(string? text) =>
         Assert.False(ThemeColors.TryParse(text, out _));
 
+    // Review fix: a see-through pill is invisible AND click-through (no way back to Settings).
+    [Fact]
+    public void Mostly_transparent_colours_are_not_usable()
+    {
+        Assert.False(ThemeColors.TryParseUsable("#00112233", out _));
+        Assert.False(ThemeColors.TryParseUsable("#7F112233", out _));
+        Assert.True(ThemeColors.TryParseUsable("#80112233", out _));
+        Assert.True(ThemeColors.TryParseUsable("#112233", out _));
+    }
+
     [Fact]
     public void AutoText_is_dark_on_light_and_white_on_dark()
     {
