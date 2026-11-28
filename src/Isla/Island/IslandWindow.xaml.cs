@@ -46,7 +46,31 @@ public partial class IslandWindow : Window
             target.MouseLeftButtonUp += OnReleased;
         }
         HiddenHitArea.MouseEnter += OnHiddenAreaEnter;
+        HiddenHitArea.MouseLeave += (_, _) => hoverArmed = true;
+        hoverArmTimer.Tick += (_, _) =>
+        {
+            hoverArmTimer.Stop();
+            if (!HiddenHitArea.IsMouseOver)
+            {
+                hoverArmed = true; // the mouse isn't on the bump: hovering may now bring it back
+            }
+        };
         hideAgainTimer.Tick += OnHideAgainTick;
+
+        // If mouse capture is lost without a button-up (another window grabbed
+        // focus, Win key, UAC prompt...), forget the half-finished drag.
+        Pill.LostMouseCapture += (_, _) => dragStart = null;
+        HiddenHitArea.LostMouseCapture += (_, _) => dragStart = null;
+
+        // The bump covers the pill while hidden, so it opens the pill's menu itself
+        // (otherwise Settings and Quit would be unreachable until you restore).
+        HiddenHitArea.ContextMenuOpening += (_, e) =>
+        {
+            Pill.ContextMenu.PlacementTarget = HiddenHitArea;
+            Pill.ContextMenu.IsOpen = true;
+            e.Handled = true;
+        };
+        HiddenHitArea.ContextMenu = new System.Windows.Controls.ContextMenu(); // needed for ContextMenuOpening to fire
         Pill.PreviewMouseWheel += OnPillWheel;
 
         Pill.DragEnter += OnPillDragOver;
@@ -227,6 +251,12 @@ public partial class IslandWindow : Window
         CollapsedContent.Visibility = state == IslandState.Collapsed ? Visibility.Visible : Visibility.Collapsed;
         PeekContent.Visibility = state == IslandState.Peek ? Visibility.Visible : Visibility.Collapsed;
         HiddenHitArea.Visibility = state == IslandState.Hidden ? Visibility.Visible : Visibility.Collapsed;
+        if (state == IslandState.Hidden)
+        {
+            hoverArmed = false;    // disarm until the mouse has been away...
+            hoverArmTimer.Stop();
+            hoverArmTimer.Start(); // ...or it turns out it isn't on the bump at all
+        }
         ExpandedContent.Visibility = state == IslandState.Expanded ? Visibility.Visible : Visibility.Collapsed;
 
         UIElement content = state switch
@@ -279,6 +309,11 @@ public partial class IslandWindow : Window
     {
         if (dragStart is not { } start)
         {
+            return;
+        }
+        if (e.LeftButton != MouseButtonState.Pressed)
+        {
+            dragStart = null; // the button-up got lost somewhere: this isn't a drag
             return;
         }
         var delta = e.GetPosition(this) - start;
@@ -352,9 +387,15 @@ public partial class IslandWindow : Window
         }
     }
 
+    // Hover-to-show is "armed" only once the mouse has been away from the bump.
+    // Without this, dragging the island up leaves the cursor right on the bump,
+    // and the new bump would instantly bring the island back.
+    private bool hoverArmed;
+    private readonly System.Windows.Threading.DispatcherTimer hoverArmTimer = new() { Interval = TimeSpan.FromMilliseconds(600) };
+
     private void OnHiddenAreaEnter(object sender, MouseEventArgs e)
     {
-        if (hoverToShow && vm.State == IslandState.Hidden && dragStart is null)
+        if (hoverToShow && hoverArmed && vm.State == IslandState.Hidden && dragStart is null)
         {
             RestoreFromHidden();
         }

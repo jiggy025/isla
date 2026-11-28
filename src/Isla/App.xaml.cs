@@ -1,4 +1,4 @@
-﻿using System.Windows;
+using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -41,6 +41,7 @@ public partial class App : Application
     private SettingsService settingsService = new(SettingsService.DefaultFolder);
     private IslandViewModel? island;
     private SettingsWindow? settingsWindow;
+    private ClipboardHistoryViewModel? clipboard;
 
     // "async void" is normally avoided, but it's the accepted exception for event
     // handlers and overrides like this one. Any exception still reaches the
@@ -90,7 +91,7 @@ public partial class App : Application
         notes = new NotesWidgetViewModel(new FileNotesStore(folder), errorLog);
 
         clipboardWatcher = new Win32ClipboardWatcher(errorLog);
-        var clipboard = new ClipboardHistoryViewModel(clipboardWatcher, new EncryptedPinStore(folder), systemClock, BytesToImage);
+        clipboard = new ClipboardHistoryViewModel(clipboardWatcher, new EncryptedPinStore(folder), systemClock, BytesToImage);
 
         audioMixer = new CoreAudioMixer(errorLog);
         audioMixer.DefaultDeviceChanged += (_, _) => soundPlayer.Restart(); // noise follows your headphones
@@ -104,7 +105,10 @@ public partial class App : Application
         window.SettingsRequested += (_, _) => ShowSettings();
         window.QuitRequested += (_, _) => Shutdown();
         window.PlacementInvalidated += (_, _) => Replace();
-        ApplySettings(settings); // colours, widget list, shape, monitor, behaviour (also places the window)
+        // Apply (colours, widgets, shape, monitor, behaviour; also places the window)
+        // but don't save: the file may not have loaded (then we're on defaults) and
+        // rewriting it on every start would also strip any // comments you added.
+        ApplySettings(settings, save: false);
         window.Show();
 
         StartClockTimer();
@@ -122,6 +126,10 @@ public partial class App : Application
     {
         if (settingsWindow is not null)
         {
+            if (settingsWindow.WindowState == WindowState.Minimized)
+            {
+                settingsWindow.WindowState = WindowState.Normal; // Activate() alone won't un-minimize
+            }
             settingsWindow.Activate();
             return;
         }
@@ -137,7 +145,9 @@ public partial class App : Application
     /// Applies every setting to the running island and saves the file. Safe to
     /// call any number of times (idempotent): it sets things, it doesn't toggle them.
     /// </summary>
-    private void ApplySettings(AppSettings s)
+    private void ApplySettings(AppSettings s) => ApplySettings(s, save: true);
+
+    private void ApplySettings(AppSettings s, bool save)
     {
         // Colours: the four theme brushes every view uses (DynamicResource → live).
         ThemeColors.TryParse(s.BackgroundColor, out var background);
@@ -153,11 +163,20 @@ public partial class App : Application
             island.SetVisibleWidgets(s.Widgets.Where(w => w.Enabled).Select(w => w.Id).ToList());
             clock.SetWorldClocks(s.WorldClockTimeZoneIds);
             window.ApplyBehaviour(s.HoverToShow, s.HideAgainSeconds);
+
+            // A hidden Clipboard widget also stops recording copies.
+            if (clipboard is not null)
+            {
+                clipboard.IsCapturing = s.Widgets.Any(w => w.Id == WidgetIds.Clipboard && w.Enabled);
+            }
         }
         // Timer lengths and the alert sound read the same settings object, so
         // they're already live; HideInFullScreen is read by the watcher each tick.
 
-        settingsService.Save(s);
+        if (save)
+        {
+            settingsService.Save(s);
+        }
     }
 
     protected override void OnExit(ExitEventArgs e)
