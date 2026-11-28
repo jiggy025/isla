@@ -115,10 +115,12 @@ public sealed class NowPlayingWidgetViewModel : ObservableObject, IWidget, IPeek
     {
         HasSession = s.HasSession;
         IsPlaying = s.HasSession && s.IsPlaying;
-        TitleText = s.HasSession ? s.Title : "Nothing playing";
+        // Browsers report an empty title between videos / during ads: show the app instead.
+        var title = s.Title.Length > 0 ? s.Title : s.AppName;
+        TitleText = s.HasSession ? title : "Nothing playing";
         ArtistText = s.HasSession ? s.Artist : "";
         AppName = s.AppName;
-        CollapsedText = s.Artist.Length > 0 ? $"{s.Title} — {s.Artist}" : s.Title;
+        CollapsedText = s.Artist.Length > 0 ? $"{title} — {s.Artist}" : title;
         ShowTimeline = s.HasSession && s.Duration > TimeSpan.Zero;
         CanSeek = ShowTimeline && s.CanSeek;
         DurationText = TimeFormat.Format(s.Duration);

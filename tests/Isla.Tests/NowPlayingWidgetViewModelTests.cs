@@ -74,6 +74,16 @@ public class NowPlayingWidgetViewModelTests
     public void Missing_artist_collapsed_text_is_title_only() =>
         Assert.Equal("Podcast 12", Make(Song("Podcast 12", "", playing: true)).CollapsedText);
 
+    // Review fix: a browser between videos / during ads reports an empty title.
+    [Fact]
+    public void Empty_title_falls_back_to_app_name()
+    {
+        var vm = Make(Song("", "", playing: true));
+
+        Assert.Equal("Spotify", vm.TitleText);
+        Assert.Equal("Spotify", vm.CollapsedText);
+    }
+
     [Fact]
     public void Position_is_interpolated_while_playing_and_clamped_to_duration()
     {

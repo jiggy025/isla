@@ -82,6 +82,25 @@ public class IslandViewModelTests
         Assert.Equal(1, vm.SelectedIndex);
     }
 
+    // Review fix: clicking the pill while it shows the song must open on the song,
+    // not on whatever page was last viewed.
+    [Fact]
+    public void Expand_from_collapsed_opens_on_the_widget_the_pill_shows()
+    {
+        var clock = new FakeWidget("clock", 10, true);
+        var media = new FakeWidget("media", 60, false);
+        var launcher = new FakeWidget("launcher", 0, false);
+        var vm = new IslandViewModel([clock, media, launcher]);
+        vm.ExpandCommand.Execute(null);
+        vm.PreviousWidgetCommand.Execute(null); // user wheels to the launcher (index 2)
+        vm.CollapseCommand.Execute(null);
+
+        media.IsActive = true; // music starts: the pill now shows the song
+        vm.ExpandCommand.Execute(null);
+
+        Assert.Same(media, vm.SelectedWidget);
+    }
+
     [Fact]
     public void EndPeek_after_user_expanded_does_nothing()
     {

@@ -123,6 +123,12 @@ public sealed class IslandViewModel : ObservableObject
         }
         else if (State == IslandState.Collapsed)
         {
+            // Open on what the pill is showing (e.g. the song), not the last page viewed.
+            var index = CollapsedWidget is null ? -1 : Widgets.IndexOf(CollapsedWidget);
+            if (index >= 0)
+            {
+                SelectedIndex = index;
+            }
             SetState(IslandState.Expanded);
         }
     }
