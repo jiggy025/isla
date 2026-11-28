@@ -10,6 +10,11 @@ public sealed record NotificationRegistryEntry(
     string? IconUri,
     string? ExecutablePath = null);
 
+/// <summary>One Start Menu shortcut used to enrich discovered notification/AI candidates with launch paths and icons.</summary>
+public sealed record NotificationShortcutEntry(
+    string ShortcutPath,
+    string DisplayName);
+
 /// <summary>Discovers apps the user can cherry-pick into General Space via the inline "+" picker.</summary>
 public interface INotificationAppCatalog
 {
@@ -81,7 +86,8 @@ public static class NotificationSenderFilter
         IEnumerable<NotificationRegistryEntry> notificationEntries,
         IEnumerable<RecentAppInfo> openApps,
         IEnumerable<string> detectedLocalAiKeys,
-        Func<string, ImageSource?>? iconLoader = null)
+        Func<string, ImageSource?>? iconLoader = null,
+        IEnumerable<NotificationShortcutEntry>? startMenuShortcuts = null)
     {
         var drafts = new Dictionary<string, CandidateDraft>(StringComparer.Ordinal);
 
@@ -116,15 +122,27 @@ public static class NotificationSenderFilter
                 draft.SourceKind = NotificationSourceKind.Notifications;
             }
 
-            // Prefer the base app AUMID (e.g. "MSEdge") over a per-site web-push AUMID.
-            if (draft.AppUserModelId is null || (IsBrowserWebAumid(draft.AppUserModelId) && !isWebAumid))
+            // Never persist a per-site web-push URL AUMID (shell:AppsFolder cannot launch it).
+            // For Edge web-push entries, fall back to the launchable base "MSEdge" AUMID.
+            var launchAumid = isWebAumid
+                ? (string.Equals(key, "edge", StringComparison.Ordinal) ? "MSEdge" : null)
+                : entry.Aumid.Trim();
+            if (launchAumid is not null
+                && (draft.AppUserModelId is null
+                    || (string.Equals(draft.AppUserModelId, "MSEdge", StringComparison.Ordinal) && !isWebAumid)))
             {
-                draft.AppUserModelId = entry.Aumid.Trim();
+                draft.AppUserModelId = launchAumid;
             }
 
             if (string.IsNullOrWhiteSpace(draft.ExecutablePath) && !string.IsNullOrWhiteSpace(entry.ExecutablePath))
             {
                 draft.ExecutablePath = entry.ExecutablePath.Trim();
+            }
+
+            var cleanedIconPath = CleanFilePathOrUri(entry.IconUri);
+            if (string.IsNullOrWhiteSpace(draft.IconPath) && cleanedIconPath is not null)
+            {
+                draft.IconPath = cleanedIconPath;
             }
 
             // Do not let a site name ("Facebook") overwrite the browser's own display name.
@@ -136,7 +154,7 @@ public static class NotificationSenderFilter
 
             if (draft.Icon is null && iconLoader is not null)
             {
-                var iconPath = !string.IsNullOrWhiteSpace(entry.IconUri) ? entry.IconUri : entry.ExecutablePath;
+                var iconPath = cleanedIconPath ?? entry.ExecutablePath;
                 if (!string.IsNullOrWhiteSpace(iconPath))
                 {
                     draft.Icon = iconLoader(iconPath);
@@ -189,6 +207,36 @@ public static class NotificationSenderFilter
             draft.SourceKind = NotificationSourceKind.AiHooks;
         }
 
+        // Enrich ONLY already-discovered candidates with Start Menu .lnk launch paths and icons,
+        // so closed apps (Edge, Thunderbird, Spotify, Antigravity, Claude) launch reliably and
+        // keep their real icons across restarts without flooding the picker with unrelated shortcuts.
+        if (startMenuShortcuts is not null)
+        {
+            foreach (var shortcut in startMenuShortcuts)
+            {
+                if (string.IsNullOrWhiteSpace(shortcut.ShortcutPath) || string.IsNullOrWhiteSpace(shortcut.DisplayName))
+                {
+                    continue;
+                }
+
+                var key = AppTileMatcher.CanonicalKey(shortcut.DisplayName);
+                if (!drafts.TryGetValue(key, out var draft))
+                {
+                    continue;
+                }
+
+                if (string.IsNullOrWhiteSpace(draft.ExecutablePath))
+                {
+                    draft.ExecutablePath = shortcut.ShortcutPath.Trim();
+                }
+
+                if (draft.Icon is null && iconLoader is not null)
+                {
+                    draft.Icon = iconLoader(shortcut.ShortcutPath);
+                }
+            }
+        }
+
         var results = new List<NotificationAppCandidate>(drafts.Count);
         foreach (var draft in drafts.Values)
         {
@@ -200,7 +248,8 @@ public static class NotificationSenderFilter
                 ExecutablePath: draft.ExecutablePath,
                 Icon: draft.Icon,
                 SupportsLiveHooks: draft.SupportsLiveHooks,
-                SourceKind: draft.SourceKind));
+                SourceKind: draft.SourceKind,
+                IconPath: draft.IconPath));
         }
 
         results.Sort(static (a, b) =>
@@ -284,6 +333,22 @@ public static class NotificationSenderFilter
             || aumid.Contains("!http://", StringComparison.OrdinalIgnoreCase)
             || aumid.Contains("!chrome-extension://", StringComparison.OrdinalIgnoreCase));
 
+    private static string? CleanFilePathOrUri(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return null;
+        }
+
+        var cleaned = raw.Trim().Trim('"');
+        if (cleaned.StartsWith("file:///", StringComparison.OrdinalIgnoreCase))
+        {
+            cleaned = cleaned[8..].Replace('/', '\\');
+        }
+
+        return string.IsNullOrWhiteSpace(cleaned) ? null : cleaned;
+    }
+
     private sealed class CandidateDraft(string canonicalKey)
     {
         public string CanonicalKey { get; } = canonicalKey;
@@ -291,6 +356,7 @@ public static class NotificationSenderFilter
         public bool HasExplicitDisplayName { get; set; }
         public string? AppUserModelId { get; set; }
         public string? ExecutablePath { get; set; }
+        public string? IconPath { get; set; }
         public ImageSource? Icon { get; set; }
         public bool SupportsLiveHooks { get; set; }
         public NotificationSourceKind SourceKind { get; set; } = NotificationSourceKind.RunningApp;

@@ -37,6 +37,7 @@ public static class AppTileMatcher
         ["openclawcompanion"] = "openclaw",
         ["thunderbird"] = "thunderbird",
         ["thunderbirdtoast"] = "thunderbird",
+        ["mozillathunderbird"] = "thunderbird",
         ["slack"] = "slack",
         ["spotify"] = "spotify",
         ["cursor"] = "cursor",

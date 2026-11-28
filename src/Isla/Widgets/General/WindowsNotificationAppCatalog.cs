@@ -29,8 +29,60 @@ public sealed class WindowsNotificationAppCatalog : INotificationAppCatalog
     {
         var entries = ReadRegistryNotificationSenders();
         var localAiKeys = DetectLocalAiFolders();
-        return NotificationSenderFilter.BuildCatalog(entries, recentApps.Current, localAiKeys, TryLoadIcon);
+        var shortcuts = EnumerateStartMenuShortcuts();
+        return NotificationSenderFilter.BuildCatalog(entries, recentApps.Current, localAiKeys, TryLoadIconFromPath, shortcuts);
     }
+
+    private static List<NotificationShortcutEntry> EnumerateStartMenuShortcuts()
+    {
+        var results = new List<NotificationShortcutEntry>();
+        string[] roots =
+        [
+            Environment.GetFolderPath(Environment.SpecialFolder.Programs),
+            Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms),
+        ];
+
+        var enumOptions = new EnumerationOptions
+        {
+            RecurseSubdirectories = true,
+            IgnoreInaccessible = true,
+            MaxRecursionDepth = 3,
+        };
+
+        foreach (var root in roots)
+        {
+            if (string.IsNullOrWhiteSpace(root) || !Directory.Exists(root))
+            {
+                continue;
+            }
+
+            try
+            {
+                foreach (var lnk in Directory.EnumerateFiles(root, "*.lnk", enumOptions))
+                {
+                    var name = Path.GetFileNameWithoutExtension(lnk);
+                    if (string.IsNullOrWhiteSpace(name) || IsAuxiliaryShortcutName(name))
+                    {
+                        continue;
+                    }
+
+                    results.Add(new NotificationShortcutEntry(lnk, name));
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Best-effort enrichment only.
+            }
+        }
+
+        return results;
+    }
+
+    private static bool IsAuxiliaryShortcutName(string name) =>
+        name.Contains("uninstall", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("readme", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("website", StringComparison.OrdinalIgnoreCase)
+        || name.Contains("manual", StringComparison.OrdinalIgnoreCase);
 
     private static List<NotificationRegistryEntry> ReadRegistryNotificationSenders()
     {
@@ -140,7 +192,7 @@ public sealed class WindowsNotificationAppCatalog : INotificationAppCatalog
         return found;
     }
 
-    private static ImageSource? TryLoadIcon(string pathOrUri)
+    public static ImageSource? TryLoadIconFromPath(string? pathOrUri)
     {
         if (string.IsNullOrWhiteSpace(pathOrUri))
         {

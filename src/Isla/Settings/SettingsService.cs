@@ -176,6 +176,7 @@ public sealed class SettingsService
             var displayName = (entry.DisplayName ?? "").Trim();
             var aumid = string.IsNullOrWhiteSpace(entry.AppUserModelId) ? null : entry.AppUserModelId.Trim();
             var exePath = string.IsNullOrWhiteSpace(entry.ExecutablePath) ? null : entry.ExecutablePath.Trim();
+            var iconPath = string.IsNullOrWhiteSpace(entry.IconPath) ? null : entry.IconPath.Trim();
 
             if (rawKey.Length == 0 && displayName.Length == 0 && aumid is null && exePath is null)
             {
@@ -204,6 +205,7 @@ public sealed class SettingsService
                 DisplayName = displayName,
                 AppUserModelId = aumid,
                 ExecutablePath = exePath,
+                IconPath = iconPath,
             });
         }
 

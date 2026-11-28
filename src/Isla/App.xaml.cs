@@ -139,7 +139,7 @@ public partial class App : Application
             notificationCatalog,
             aiHookController,
             shellLauncher,
-            IconProvider.GetIcon);
+            WindowsNotificationAppCatalog.TryLoadIconFromPath);
         general.WindowActivated += (_, _) => window?.SuppressRestoreFocus();
         general.WatchedAppsChanged += (_, _) =>
         {

@@ -17,8 +17,9 @@ public partial class GeneralSpaceExpandedView : UserControl
         {
             Title = "Add app to General Space",
             Multiselect = false,
+            DereferenceLinks = false,
             Filter = "Applications|*.exe;*.lnk|All files|*.*",
-            InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+            InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms),
         };
 
         if (ShowHeldOpen(() => dialog.ShowDialog()))

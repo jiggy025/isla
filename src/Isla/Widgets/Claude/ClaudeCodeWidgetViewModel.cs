@@ -155,14 +155,17 @@ public sealed class ClaudeCodeWidgetViewModel : ObservableObject, IWidget, IPeek
         ClaudeSessionViewModel? existing) =>
         evt.EventName switch
         {
-            "UserPromptSubmit" or "PostToolUse" or "PostToolUseFailure" or "ElicitationResult" =>
+            "UserPromptSubmit" =>
+                (ClaudeSessionStatus.Working, NonEmptyOr(evt.Message, "Working")),
+
+            "PostToolUse" or "PostToolUseFailure" or "ElicitationResult" =>
                 (ClaudeSessionStatus.Working, "Working"),
 
             "PreToolUse" =>
                 (ClaudeSessionStatus.Working, FormatWithTool(evt.ToolName, "Running", "Working")),
 
             "PermissionRequest" =>
-                (ClaudeSessionStatus.NeedsYou, FormatWithTool(evt.ToolName, "Approve", "Needs approval")),
+                (ClaudeSessionStatus.NeedsYou, FormatWithTool(evt.ToolName, "Approve", NonEmptyOr(evt.Message, "Needs approval"))),
 
             "Elicitation" =>
                 (ClaudeSessionStatus.NeedsYou, NonEmptyOr(evt.Message, "Needs input")),
@@ -170,7 +173,7 @@ public sealed class ClaudeCodeWidgetViewModel : ObservableObject, IWidget, IPeek
             "Notification" => ResolveNotification(evt, existing),
 
             "Stop" =>
-                (ClaudeSessionStatus.Done, "Finished"),
+                (ClaudeSessionStatus.Done, NonEmptyOr(evt.Message, "Finished")),
 
             "StopFailure" =>
                 (ClaudeSessionStatus.NeedsYou, NonEmptyOr(evt.Message, "Stopped with error")),
@@ -208,6 +211,8 @@ public sealed class ClaudeCodeWidgetViewModel : ObservableObject, IWidget, IPeek
         var now = clock.Now;
         var seq = ++nextSequence;
 
+        var isStop = string.Equals(evt.EventName, "Stop", StringComparison.Ordinal);
+
         ClaudeSessionViewModel session;
         if (existing is null)
         {
@@ -220,7 +225,8 @@ public sealed class ClaudeCodeWidgetViewModel : ObservableObject, IWidget, IPeek
                 nextDetail,
                 now,
                 seq,
-                evt.Agent);
+                evt.Agent,
+                completedCount: isStop ? 1 : 0);
             InsertSorted(session);
         }
         else
@@ -236,6 +242,11 @@ public sealed class ClaudeCodeWidgetViewModel : ObservableObject, IWidget, IPeek
             session.Detail = nextDetail;
             session.UpdatedAt = now;
             session.Sequence = seq;
+            if (isStop)
+            {
+                session.CompletedCount++;
+            }
+
             MoveSorted(session);
         }
 

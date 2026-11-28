@@ -301,6 +301,17 @@ public sealed class ClaudeHookTests
             Assert.Equal("StopFailure", doc.RootElement.GetProperty("hook_event_name").GetString());
             Assert.Equal("Rate limit hit", doc.RootElement.GetProperty("message").GetString());
         }
+
+        var workspaceFallbackLine = HookFraming.BuildAntigravityPipeLine(
+            """{"conversationId":"conv-456","workspacePaths":["D:\\Jiggy_Files\\Isla"],"hookEventName":"Stop","terminationReason":"ERROR","error":""}""",
+            now);
+        Assert.NotNull(workspaceFallbackLine);
+        using (var doc = JsonDocument.Parse(workspaceFallbackLine))
+        {
+            Assert.Equal(@"D:\Jiggy_Files\Isla", doc.RootElement.GetProperty("cwd").GetString());
+            Assert.Equal("StopFailure", doc.RootElement.GetProperty("hook_event_name").GetString());
+            Assert.Equal("ERROR", doc.RootElement.GetProperty("message").GetString());
+        }
     }
 
     [Theory]

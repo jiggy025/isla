@@ -610,6 +610,82 @@ public sealed class GeneralSpaceViewModelTests : IDisposable
     }
 
     [Fact]
+    public void Standalone_notify_done_and_repeated_stop_badge_tile_while_session_start_stays_unbadged()
+    {
+        var (vm, _, _) = CreateSut(Watch("codex", "Codex"));
+
+        // SessionStart ("Ready") must NOT badge the watched tile.
+        claudeSource.Emit(MakeClaudeEvent("s1", "SessionStart", @"D:\work\isla", agent: "codex"));
+        Assert.Equal(0, vm.Tiles.Single(t => t.CanonicalKey == "codex").BadgeCount);
+
+        // Standalone --notify --status done (no prior Working event) MUST badge immediately and keep message.
+        clock.Now += TimeSpan.FromSeconds(5);
+        claudeSource.Emit(MakeClaudeEvent("default", "Stop", @"D:\work\isla", message: "All green", agent: "codex"));
+        var codexTile = vm.Tiles.Single(t => t.CanonicalKey == "codex");
+        Assert.Equal(1, codexTile.BadgeCount);
+        Assert.Equal("All green", Assert.Single(codexTile.PeekItems).Body);
+
+        // Clearing the peek clears the badge; a second Stop on "default" badges again.
+        vm.ClickTileCommand.Execute(codexTile);
+        vm.ClearPeekingTileCommand.Execute(null);
+        Assert.Equal(0, vm.Tiles.Single(t => t.CanonicalKey == "codex").BadgeCount);
+
+        clock.Now += TimeSpan.FromSeconds(5);
+        claudeSource.Emit(MakeClaudeEvent("default", "Stop", @"D:\work\isla", message: "Deploy done", agent: "codex"));
+        codexTile = vm.Tiles.Single(t => t.CanonicalKey == "codex");
+        Assert.Equal(1, codexTile.BadgeCount);
+        Assert.Equal("Deploy done", Assert.Single(codexTile.PeekItems).Body);
+    }
+
+    [Fact]
+    public void Regressions_back_host_fallback_live_peek_open_window_ai_merge_and_empty_hint()
+    {
+        var (emptyVm, _, _) = CreateSut();
+        Assert.True(emptyVm.HasNoWatchedApps);
+
+        recentApps.HostWindowResolver = project => project == "api" ? new IntPtr(0x77) : new IntPtr(0x55);
+        recentApps.Items.Add(MakeApp(0x50, "Antigravity", "Antigravity", 1, "Antigravity"));
+
+        var (vm, _, _) = CreateSut(
+            Watch("claude", "Claude"),
+            Watch("antigravity", "Antigravity"),
+            Watch("discord", "Discord"));
+        Assert.False(vm.HasNoWatchedApps);
+
+        // Antigravity open window merges with Antigravity AI session on the SAME tile.
+        claudeSource.Emit(MakeClaudeEvent("ag-1", "PermissionRequest", @"D:\work\isla", message: "Approve", agent: "antigravity"));
+        var agTile = vm.Tiles.Single(t => t.CanonicalKey == "antigravity");
+        Assert.Equal(new IntPtr(0x50), agTile.Hwnd);
+        Assert.Equal(1, agTile.BadgeCount);
+
+        // Claude CLI (no Claude Desktop window) falls back to FindBestClaudeHostWindow(projectName).
+        claudeSource.Emit(MakeClaudeEvent("cl-1", "PermissionRequest", @"D:\work\api", toolName: "Edit", agent: "claude"));
+        var claudeTile = vm.Tiles.Single(t => t.CanonicalKey == "claude");
+        vm.ClickTileCommand.Execute(claudeTile);
+        vm.BackCommand.Execute(null);
+        Assert.False(vm.IsPeeking);
+        Assert.Equal(1, vm.Tiles.Single(t => t.CanonicalKey == "claude").BadgeCount);
+
+        vm.ClickTileCommand.Execute(vm.Tiles.Single(t => t.CanonicalKey == "claude"));
+        vm.OpenPeekItemCommand.Execute(Assert.Single(vm.PeekingTile!.PeekItems));
+        Assert.Equal("api", recentApps.HostLookupQueries.Last());
+        Assert.Equal(new IntPtr(0x77), activator.ActivatedHwnds.Last());
+
+        // PeekingTile updates live on incoming notifications and auto-closes when cleared externally.
+        notifications.Items.Add(MakeNotif(1, "Discord", "Discord", 1, "Ping 1", "A"));
+        notifications.RaiseChanged();
+        vm.ClickTileCommand.Execute(vm.Tiles.Single(t => t.CanonicalKey == "discord"));
+        Assert.Equal(1, vm.PeekingTile!.BadgeCount);
+
+        notifications.RaiseAdded(MakeNotif(2, "Discord", "com.squirrel.Discord.Discord", 2, "Ping 2", "B"));
+        Assert.Equal(2, vm.PeekingTile!.BadgeCount);
+
+        notifications.Items.Clear();
+        notifications.RaiseChanged();
+        Assert.False(vm.IsPeeking);
+    }
+
+    [Fact]
     public void WidgetTemplates_registers_general_collapsed_and_expanded_templates()
     {
         var templatesPath = Path.GetFullPath(Path.Combine(

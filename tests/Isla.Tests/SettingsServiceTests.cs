@@ -211,6 +211,7 @@ public sealed class SettingsServiceTests : IDisposable
                     DisplayName = "Antigravity",
                     AppUserModelId = "electron.app.Antigravity",
                     ExecutablePath = @"C:\Apps\Antigravity.exe",
+                    IconPath = @"C:\Icons\ag.png",
                 },
                 new WatchedAppSetting
                 {
@@ -229,6 +230,7 @@ public sealed class SettingsServiceTests : IDisposable
         Assert.Equal("Antigravity", loaded.GeneralApps[0].DisplayName);
         Assert.Equal("electron.app.Antigravity", loaded.GeneralApps[0].AppUserModelId);
         Assert.Equal(@"C:\Apps\Antigravity.exe", loaded.GeneralApps[0].ExecutablePath);
+        Assert.Equal(@"C:\Icons\ag.png", loaded.GeneralApps[0].IconPath);
         Assert.Equal("edge", loaded.GeneralApps[1].Key);
         Assert.Null(loaded.GeneralApps[1].ExecutablePath);
     }

@@ -416,5 +416,30 @@ public class ClaudeCodeWidgetViewModelTests
         Assert.Equal(2, sound.ChimeCount);
     }
 
+    [Fact]
+    public void Stop_prompt_and_permission_preserve_custom_messages_and_increment_completed_count()
+    {
+        var vm = Make();
+
+        source.Emit(Evt("s1", "SessionStart", cwd: @"D:\repos\isla", agent: "codex"));
+        var session = Assert.Single(vm.Sessions);
+        Assert.Equal(0, session.CompletedCount);
+
+        source.Emit(Evt("s1", "UserPromptSubmit", cwd: @"D:\repos\isla", message: "Building release", agent: "codex"));
+        Assert.Equal("Building release", session.Detail);
+
+        source.Emit(Evt("s1", "PermissionRequest", cwd: @"D:\repos\isla", message: "Approve deploy", agent: "codex"));
+        Assert.Equal("Approve deploy", session.Detail);
+
+        source.Emit(Evt("s1", "Stop", cwd: @"D:\repos\isla", message: "All green", agent: "codex"));
+        Assert.Equal(ClaudeSessionStatus.Done, session.Status);
+        Assert.Equal("All green", session.Detail);
+        Assert.Equal(1, session.CompletedCount);
+
+        source.Emit(Evt("s1", "Stop", cwd: @"D:\repos\isla", message: "Deploy finished", agent: "codex"));
+        Assert.Equal("Deploy finished", session.Detail);
+        Assert.Equal(2, session.CompletedCount);
+    }
+
     private static string CallerPath([CallerFilePath] string path = "") => path;
 }

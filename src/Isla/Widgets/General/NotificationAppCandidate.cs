@@ -17,7 +17,8 @@ public sealed record NotificationAppCandidate(
     string? ExecutablePath,
     ImageSource? Icon,
     bool SupportsLiveHooks,
-    NotificationSourceKind SourceKind)
+    NotificationSourceKind SourceKind,
+    string? IconPath = null)
 {
     public bool HasIcon => Icon is not null;
 

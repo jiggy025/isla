@@ -56,7 +56,7 @@ public sealed class GeneralSpaceViewModel : ObservableObject, IWidget
     private readonly Dictionary<string, ImageSource?> exeIconsByPath = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConditionalWeakTable<byte[], IconBox> iconCache = new();
     private readonly HashSet<uint> optimisticallyDismissedIds = [];
-    private readonly HashSet<string> workingSessionKeys = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, long> seenCompletedCounts = new(StringComparer.Ordinal);
     private readonly HashSet<string> unreadFinishedSessionKeys = new(StringComparer.Ordinal);
     private readonly HashSet<ClaudeSessionViewModel> observedClaudeSessions = [];
 
@@ -107,10 +107,7 @@ public sealed class GeneralSpaceViewModel : ObservableObject, IWidget
         foreach (var session in this.claude.Sessions)
         {
             ObserveClaudeSession(session);
-            if (session.Status == ClaudeSessionStatus.Working)
-            {
-                workingSessionKeys.Add(SessionKey(session));
-            }
+            seenCompletedCounts[SessionKey(session)] = session.CompletedCount;
         }
 
         RebuildTiles();
@@ -180,6 +177,7 @@ public sealed class GeneralSpaceViewModel : ObservableObject, IWidget
     public bool IsPeeking => PeekingTile is not null;
     public bool IsGridVisible => !IsPeeking && !IsPickingApp;
     public bool HasAvailableApps => AvailableApps.Count > 0;
+    public bool HasNoWatchedApps => watchedApps.Count == 0;
 
     public event EventHandler? WindowActivated;
     public event EventHandler? WatchedAppsChanged;
@@ -245,6 +243,7 @@ public sealed class GeneralSpaceViewModel : ObservableObject, IWidget
             ExecutablePath = trimmedPath,
         });
 
+        OnPropertyChanged(nameof(HasNoWatchedApps));
         RebuildTiles();
         WatchedAppsChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -282,6 +281,7 @@ public sealed class GeneralSpaceViewModel : ObservableObject, IWidget
                 DisplayName = displayName,
                 AppUserModelId = string.IsNullOrWhiteSpace(item.AppUserModelId) ? null : item.AppUserModelId.Trim(),
                 ExecutablePath = string.IsNullOrWhiteSpace(item.ExecutablePath) ? null : item.ExecutablePath.Trim(),
+                IconPath = string.IsNullOrWhiteSpace(item.IconPath) ? null : item.IconPath.Trim(),
             });
         }
     }
@@ -351,8 +351,10 @@ public sealed class GeneralSpaceViewModel : ObservableObject, IWidget
             DisplayName = candidate.DisplayName,
             AppUserModelId = candidate.AppUserModelId,
             ExecutablePath = candidate.ExecutablePath,
+            IconPath = candidate.IconPath,
         });
 
+        OnPropertyChanged(nameof(HasNoWatchedApps));
         RebuildTiles();
         WatchedAppsChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -375,6 +377,7 @@ public sealed class GeneralSpaceViewModel : ObservableObject, IWidget
             PeekingTile = null;
         }
 
+        OnPropertyChanged(nameof(HasNoWatchedApps));
         RebuildTiles();
         WatchedAppsChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -484,7 +487,7 @@ public sealed class GeneralSpaceViewModel : ObservableObject, IWidget
         if (item.ClaudeSession is { } session)
         {
             var key = SessionKey(session);
-            workingSessionKeys.Remove(key);
+            seenCompletedCounts.Remove(key);
             unreadFinishedSessionKeys.Remove(key);
             claude.DismissCommand.Execute(session);
         }
@@ -727,7 +730,8 @@ public sealed class GeneralSpaceViewModel : ObservableObject, IWidget
             ?? draft.FallbackRecentIcon
             ?? notificationIcon
             ?? LookupCandidateIcon(draft.CanonicalKey)
-            ?? LookupExeIcon(exePath);
+            ?? LookupExeIcon(exePath)
+            ?? LookupExeIcon(draft.Setting.IconPath);
 
         var hwnd = draft.RecentApp?.Hwnd ?? IntPtr.Zero;
         var supportsHooks = hookController.SupportsHooks(draft.CanonicalKey);
@@ -884,7 +888,7 @@ public sealed class GeneralSpaceViewModel : ObservableObject, IWidget
                 {
                     UnobserveClaudeSession(removed);
                     var key = SessionKey(removed);
-                    workingSessionKeys.Remove(key);
+                    seenCompletedCounts.Remove(key);
                     unreadFinishedSessionKeys.Remove(key);
                 }
             }
@@ -909,7 +913,8 @@ public sealed class GeneralSpaceViewModel : ObservableObject, IWidget
             return;
         }
 
-        if (string.IsNullOrEmpty(e.PropertyName) || e.PropertyName == nameof(ClaudeSessionViewModel.Status))
+        if (string.IsNullOrEmpty(e.PropertyName)
+            || e.PropertyName is nameof(ClaudeSessionViewModel.Status) or nameof(ClaudeSessionViewModel.CompletedCount))
         {
             TrackClaudeStatusTransition(session);
             RebuildTiles();
@@ -949,7 +954,10 @@ public sealed class GeneralSpaceViewModel : ObservableObject, IWidget
         }
 
         var currentKeys = new HashSet<string>(claude.Sessions.Select(SessionKey), StringComparer.Ordinal);
-        workingSessionKeys.RemoveWhere(id => !currentKeys.Contains(id));
+        foreach (var staleKey in seenCompletedCounts.Keys.Where(k => !currentKeys.Contains(k)).ToList())
+        {
+            seenCompletedCounts.Remove(staleKey);
+        }
         unreadFinishedSessionKeys.RemoveWhere(id => !currentKeys.Contains(id));
 
         foreach (var session in claude.Sessions)
@@ -967,12 +975,17 @@ public sealed class GeneralSpaceViewModel : ObservableObject, IWidget
         var key = SessionKey(session);
         if (session.Status == ClaudeSessionStatus.Working)
         {
-            workingSessionKeys.Add(key);
             unreadFinishedSessionKeys.Remove(key);
         }
-        else if (session.Status == ClaudeSessionStatus.Done && workingSessionKeys.Remove(key))
+
+        var seen = seenCompletedCounts.GetValueOrDefault(key, 0);
+        if (session.CompletedCount > seen)
         {
-            unreadFinishedSessionKeys.Add(key);
+            seenCompletedCounts[key] = session.CompletedCount;
+            if (session.Status == ClaudeSessionStatus.Done)
+            {
+                unreadFinishedSessionKeys.Add(key);
+            }
         }
     }
 

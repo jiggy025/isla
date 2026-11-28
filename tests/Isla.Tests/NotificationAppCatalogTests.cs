@@ -151,4 +151,74 @@ public sealed class NotificationAppCatalogTests : IDisposable
         Assert.False(controller.IsConnected("antigravity"));
         Assert.True(File.Exists(antigravityPath + ".bak"));
     }
+
+    [Fact]
+    public void BuildCatalog_replaces_edge_web_push_aumid_and_enriches_from_start_menu_shortcuts()
+    {
+        var registryEntries = new NotificationRegistryEntry[]
+        {
+            new("Microsoft.MicrosoftEdge.Stable_8wekyb3d8bbwe!https://www.facebook.com/", "Facebook", null),
+            new("ThunderbirdToast-D78BF5DD33499EC2", null, @"C:\Icons\tb.png"),
+            new("Spotify.desktop.client", null, @"C:\Icons\spotify.png"),
+            new("electron.app.Antigravity", null, null),
+        };
+
+        var shortcuts = new NotificationShortcutEntry[]
+        {
+            new(@"C:\StartMenu\Microsoft Edge.lnk", "Microsoft Edge"),
+            new(@"C:\StartMenu\Mozilla Thunderbird.lnk", "Mozilla Thunderbird"),
+            new(@"C:\StartMenu\Spotify.lnk", "Spotify"),
+            new(@"C:\StartMenu\Antigravity.lnk", "Antigravity"),
+            new(@"C:\StartMenu\Random Uninstaller.lnk", "Random Uninstaller"),
+        };
+
+        var catalog = NotificationSenderFilter.BuildCatalog(
+            registryEntries,
+            openApps: [],
+            detectedLocalAiKeys: [],
+            iconLoader: null,
+            startMenuShortcuts: shortcuts);
+
+        // Unrelated Start Menu shortcut must NOT flood the picker.
+        Assert.DoesNotContain(catalog, c => c.CanonicalKey == "randomuninstaller");
+
+        // Edge never persists a web-push URL AUMID and gets its launchable Start Menu .lnk.
+        var edge = Assert.Single(catalog, c => c.CanonicalKey == "edge");
+        Assert.Equal("MSEdge", edge.AppUserModelId);
+        Assert.Equal(@"C:\StartMenu\Microsoft Edge.lnk", edge.ExecutablePath);
+
+        // Thunderbird, Spotify, Antigravity each get enriched with their launchable .lnk & IconPath.
+        var tb = Assert.Single(catalog, c => c.CanonicalKey == "thunderbird");
+        Assert.Equal(@"C:\StartMenu\Mozilla Thunderbird.lnk", tb.ExecutablePath);
+        Assert.Equal(@"C:\Icons\tb.png", tb.IconPath);
+
+        var spotify = Assert.Single(catalog, c => c.CanonicalKey == "spotify");
+        Assert.Equal(@"C:\StartMenu\Spotify.lnk", spotify.ExecutablePath);
+
+        var ag = Assert.Single(catalog, c => c.CanonicalKey == "antigravity");
+        Assert.Equal(@"C:\StartMenu\Antigravity.lnk", ag.ExecutablePath);
+    }
+
+    [Fact]
+    public void FileAiHookController_returns_false_with_error_on_missing_exe_or_malformed_json()
+    {
+        var claudePath = Path.Combine(_tempDir, ".claude", "settings.json");
+        var agPath = Path.Combine(_tempDir, ".gemini", "config", "hooks.json");
+
+        var missingExeController = new FileAiHookController(claudePath, agPath, () => null);
+        Assert.False(missingExeController.Connect("claude", out var missingErr));
+        Assert.False(string.IsNullOrWhiteSpace(missingErr));
+
+        var hookExe = Path.Combine(_tempDir, "Isla.Hook.exe");
+        File.WriteAllText(hookExe, "");
+        Directory.CreateDirectory(Path.GetDirectoryName(agPath)!);
+        File.WriteAllText(agPath, "{ broken json");
+
+        var badJsonController = new FileAiHookController(claudePath, agPath, () => hookExe);
+        Assert.False(badJsonController.IsConnected("antigravity"));
+        Assert.False(badJsonController.Connect("antigravity", out var badErr));
+        Assert.False(string.IsNullOrWhiteSpace(badErr));
+        Assert.False(badJsonController.Disconnect("antigravity", out var badDisconnectErr));
+        Assert.False(string.IsNullOrWhiteSpace(badDisconnectErr));
+    }
 }

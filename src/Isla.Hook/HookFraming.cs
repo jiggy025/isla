@@ -102,11 +102,11 @@ public static class HookFraming
                 return null;
             }
 
-            string cwd = GetOptionalString(root, "cwd") ?? "";
+            string cwd = TryGetNonEmptyString(root, "cwd") ?? TryGetFirstWorkspacePath(root) ?? "";
             string? toolName = TryGetToolCallName(root);
             string? terminationReason = TryGetNonEmptyString(root, "terminationReason");
-            string? error = GetOptionalString(root, "error");
-            string? rawMessage = GetOptionalString(root, "message");
+            string? error = TryGetNonEmptyString(root, "error");
+            string? rawMessage = TryGetNonEmptyString(root, "message");
 
             string mappedEvent;
             string? message;
@@ -253,6 +253,27 @@ public static class HookFraming
 
         return TryGetNonEmptyString(root, "toolName")
             ?? TryGetNonEmptyString(root, "tool_name");
+    }
+
+    private static string? TryGetFirstWorkspacePath(JsonElement root)
+    {
+        if (root.TryGetProperty("workspacePaths", out JsonElement paths)
+            && paths.ValueKind == JsonValueKind.Array)
+        {
+            foreach (JsonElement item in paths.EnumerateArray())
+            {
+                if (item.ValueKind == JsonValueKind.String)
+                {
+                    string? path = item.GetString();
+                    if (!string.IsNullOrWhiteSpace(path))
+                    {
+                        return path;
+                    }
+                }
+            }
+        }
+
+        return null;
     }
 
     /// <summary>

@@ -62,7 +62,7 @@ public static class Program
             if (args.Length > 0)
             {
                 stderr.WriteLine(
-                    "Unrecognized arguments. Usage: Isla.Hook.exe --preview-hooks | --install-hooks | --remove-hooks [--settings <path>] [--hook-exe <path>] | --notify --agent <name> --status working|needs_you|done [--message <text>]");
+                    "Unrecognized arguments. Usage: Isla.Hook.exe --preview-hooks | --install-hooks | --remove-hooks | --preview-antigravity-hooks | --install-antigravity-hooks | --remove-antigravity-hooks [--settings <path>] [--hook-exe <path>] | --notify --agent <name> --status working|needs_you|done|error [--message <text>]");
                 return 1;
             }
 

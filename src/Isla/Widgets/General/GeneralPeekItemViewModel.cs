@@ -76,7 +76,7 @@ public sealed class GeneralPeekItemViewModel : ObservableObject
             : session.Detail;
 
         return new GeneralPeekItemViewModel(
-            key: $"claude:{session.SessionId}",
+            key: $"ai:{session.AgentKey}:{session.SessionId}",
             notificationId: null,
             claudeSession: session,
             title: title,

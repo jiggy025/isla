@@ -55,6 +55,7 @@ public sealed class WatchedAppSetting
     public string DisplayName { get; set; } = "";
     public string? AppUserModelId { get; set; }
     public string? ExecutablePath { get; set; }
+    public string? IconPath { get; set; }
 }
 
 /// <summary>One row of the widget list: which widget, and whether it's shown.</summary>

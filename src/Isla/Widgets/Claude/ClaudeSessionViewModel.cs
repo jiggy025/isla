@@ -14,7 +14,8 @@ public sealed class ClaudeSessionViewModel : ObservableObject
         string detail,
         DateTimeOffset updatedAt,
         long sequence = 0,
-        string agent = "claude")
+        string agent = "claude",
+        long completedCount = 0)
     {
         SessionId = sessionId;
         Agent = string.IsNullOrWhiteSpace(agent) ? "claude" : agent.Trim();
@@ -25,6 +26,7 @@ public sealed class ClaudeSessionViewModel : ObservableObject
         this.status = status;
         this.detail = detail;
         this.updatedAt = updatedAt;
+        this.completedCount = completedCount;
         Sequence = sequence;
     }
 
@@ -67,6 +69,10 @@ public sealed class ClaudeSessionViewModel : ObservableObject
 
     private DateTimeOffset updatedAt;
     public DateTimeOffset UpdatedAt { get => updatedAt; internal set => SetProperty(ref updatedAt, value); }
+
+    private long completedCount;
+    /// <summary>Incremented on every Stop event so General Space badges standalone or repeated completions while leaving SessionStart unbadged.</summary>
+    public long CompletedCount { get => completedCount; internal set => SetProperty(ref completedCount, value); }
 
     public bool IsNeedsYou => Status == ClaudeSessionStatus.NeedsYou;
     public bool IsWorking => Status == ClaudeSessionStatus.Working;

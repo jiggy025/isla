@@ -82,9 +82,24 @@
                 Margin="10,6" />
 
         <!-- Right: 3x2 cherry-picked app grid, inline peek, or inline "+" app picker -->
-        <Grid Grid.Column="2">
+        <DockPanel Grid.Column="2">
+            <!-- Quiet hook-configuration error banner (only shown when Connect/Disconnect fails) -->
+            <TextBlock DockPanel.Dock="Bottom"
+                       Text="{Binding LastHookError}"
+                       FontSize="10" Foreground="#FFF59E0B"
+                       TextTrimming="CharacterEllipsis"
+                       Margin="4,3,4,0"
+                       Visibility="{Binding LastHookError, Converter={StaticResource NullToCollapsed}}" />
+
+            <Grid>
             <!-- Mode 1: 3x2 Cherry-Picked Tile Grid + subtle "+" tile -->
-            <Grid Visibility="{Binding IsGridVisible, Converter={StaticResource BoolToVis}}">
+            <DockPanel Visibility="{Binding IsGridVisible, Converter={StaticResource BoolToVis}}">
+                <TextBlock DockPanel.Dock="Bottom"
+                           Text="Add apps to watch"
+                           FontSize="10.5" Opacity="0.45"
+                           HorizontalAlignment="Center"
+                           Margin="0,2,0,0"
+                           Visibility="{Binding HasNoWatchedApps, Converter={StaticResource BoolToVis}}" />
                 <ItemsControl ItemsSource="{Binding Tiles}">
                     <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate>
@@ -217,7 +232,7 @@
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
-            </Grid>
+            </DockPanel>
 
             <!-- Mode 2: Inline Peek Panel -->
             <DockPanel Visibility="{Binding IsPeeking, Converter={StaticResource BoolToVis}}">
@@ -488,6 +503,7 @@
                     </ScrollViewer>
                 </Grid>
             </DockPanel>
-        </Grid>
+            </Grid>
+        </DockPanel>
     </Grid>
 </UserControl>
