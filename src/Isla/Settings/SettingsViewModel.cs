@@ -1,0 +1,374 @@
+using System.Collections.ObjectModel;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Isla.Interop;
+using Isla.Island;
+
+namespace Isla.Settings;
+
+/// <summary>One choice in the monitor dropdown. DeviceName null = "whichever is primary".</summary>
+public sealed record MonitorOption(string? DeviceName, string Label);
+
+/// <summary>One row in the widget list: on/off checkbox plus ▲▼ buttons.</summary>
+public sealed class WidgetRowViewModel : ObservableObject
+{
+    private readonly SettingsViewModel owner;
+
+    public WidgetRowViewModel(SettingsViewModel owner, string id, string displayName, bool enabled)
+    {
+        this.owner = owner;
+        Id = id;
+        DisplayName = displayName;
+        this.enabled = enabled;
+        MoveUpCommand = new RelayCommand(() => owner.Move(this, -1));
+        MoveDownCommand = new RelayCommand(() => owner.Move(this, +1));
+    }
+
+    public string Id { get; }
+    public string DisplayName { get; }
+    public IRelayCommand MoveUpCommand { get; }
+    public IRelayCommand MoveDownCommand { get; }
+
+    private bool enabled;
+    public bool Enabled
+    {
+        get => enabled;
+        set
+        {
+            if (enabled == value)
+            {
+                return;
+            }
+            if (owner.TrySetEnabled(this, value))
+            {
+                SetProperty(ref enabled, value);
+            }
+            else
+            {
+                // Refused (it's the last widget on): tell the checkbox to show the old value again.
+                OnPropertyChanged();
+            }
+        }
+    }
+}
+
+/// <summary>
+/// Backs the settings window. It edits the LIVE settings object and calls
+/// <c>apply</c> after every change, so the island updates instantly and App
+/// saves the file — there's no Save button.
+/// </summary>
+public sealed class SettingsViewModel : ObservableObject
+{
+    private static readonly Dictionary<string, string> WidgetNames = new()
+    {
+        [WidgetIds.Clock] = "Clock & battery",
+        [WidgetIds.Media] = "Now playing",
+        [WidgetIds.Timer] = "Focus timer",
+        [WidgetIds.Notes] = "Notes",
+        [WidgetIds.Clipboard] = "Clipboard",
+        [WidgetIds.Volume] = "Volume",
+        [WidgetIds.Launcher] = "Launcher",
+    };
+
+    private readonly AppSettings settings;
+    private readonly IStartupRegistration startup;
+    private readonly Action<AppSettings> apply;
+
+    public SettingsViewModel(AppSettings settings, IStartupRegistration startup, IReadOnlyList<MonitorInfo> monitors, Action<AppSettings> apply)
+    {
+        this.settings = settings;
+        this.startup = startup;
+        this.apply = apply;
+
+        backgroundHex = settings.BackgroundColor;
+        textHex = settings.TextColor ?? "";
+
+        var options = new List<MonitorOption> { new(null, "Primary monitor") };
+        foreach (var m in monitors)
+        {
+            var number = new string(m.DeviceName.Where(char.IsDigit).ToArray());
+            options.Add(new MonitorOption(m.DeviceName, $"Display {number} ({m.BoundsPx.Width}×{m.BoundsPx.Height})"));
+        }
+        Monitors = options;
+        selectedMonitor = options.FirstOrDefault(o => o.DeviceName == settings.MonitorDeviceName) ?? options[0];
+
+        Widgets = new ObservableCollection<WidgetRowViewModel>(settings.Widgets.Select(w =>
+            new WidgetRowViewModel(this, w.Id, WidgetNames.GetValueOrDefault(w.Id, w.Id), w.Enabled)));
+
+        WorldClocks = new ObservableCollection<string>(settings.WorldClockTimeZoneIds);
+
+        UsePresetCommand = new RelayCommand<ColorPreset>(UsePreset);
+        AddClockCommand = new RelayCommand(AddClock);
+        RemoveClockCommand = new RelayCommand<string>(RemoveClock);
+    }
+
+    // ---------- Appearance ----------
+
+    public IslandShape Shape
+    {
+        get => settings.Shape;
+        set => Change(settings.Shape != value, () => settings.Shape = value);
+    }
+
+    public IReadOnlyList<ColorPreset> Presets => ThemeColors.Presets;
+    public IRelayCommand<ColorPreset> UsePresetCommand { get; }
+
+    private string backgroundHex;
+    /// <summary>What's typed in the box. Only valid colours reach the settings.</summary>
+    public string BackgroundHex
+    {
+        get => backgroundHex;
+        set
+        {
+            SetProperty(ref backgroundHex, value);
+            if (ThemeColors.TryParse(value, out _))
+            {
+                ColorError = null;
+                Change(true, () => settings.BackgroundColor = value.Trim());
+            }
+            else
+            {
+                ColorError = "Use a colour like #1E3A2F";
+            }
+        }
+    }
+
+    private string textHex;
+    /// <summary>Empty = automatic (white or near-black to suit the background).</summary>
+    public string TextHex
+    {
+        get => textHex;
+        set
+        {
+            SetProperty(ref textHex, value);
+            if (string.IsNullOrWhiteSpace(value))
+            {
+                ColorError = null;
+                Change(true, () => settings.TextColor = null);
+            }
+            else if (ThemeColors.TryParse(value, out _))
+            {
+                ColorError = null;
+                Change(true, () => settings.TextColor = value.Trim());
+            }
+            else
+            {
+                ColorError = "Use a colour like #FFFFFF, or leave text empty for automatic";
+            }
+        }
+    }
+
+    private string? colorError;
+    public string? ColorError { get => colorError; private set => SetProperty(ref colorError, value); }
+
+    // ---------- Display ----------
+
+    public IReadOnlyList<MonitorOption> Monitors { get; }
+
+    private MonitorOption selectedMonitor;
+    public MonitorOption SelectedMonitor
+    {
+        get => selectedMonitor;
+        set
+        {
+            if (value is not null && SetProperty(ref selectedMonitor, value))
+            {
+                Change(true, () => settings.MonitorDeviceName = value.DeviceName);
+            }
+        }
+    }
+
+    // ---------- Widgets ----------
+
+    public ObservableCollection<WidgetRowViewModel> Widgets { get; }
+
+    internal bool TrySetEnabled(WidgetRowViewModel row, bool enabled)
+    {
+        var setting = settings.Widgets.First(w => w.Id == row.Id);
+        if (!enabled && settings.Widgets.Count(w => w.Enabled) <= 1)
+        {
+            return false; // the island always shows at least one widget
+        }
+        Change(true, () => setting.Enabled = enabled);
+        return true;
+    }
+
+    internal void Move(WidgetRowViewModel row, int delta)
+    {
+        var from = Widgets.IndexOf(row);
+        var to = from + delta;
+        if (from < 0 || to < 0 || to >= Widgets.Count)
+        {
+            return;
+        }
+
+        Widgets.Move(from, to);
+        var setting = settings.Widgets[from];
+        settings.Widgets.RemoveAt(from);
+        settings.Widgets.Insert(to, setting);
+        Change(true, () => { });
+    }
+
+    // ---------- Behaviour ----------
+
+    /// <summary>Read from and written to the registry directly (not settings.json).</summary>
+    public bool StartWithWindows
+    {
+        get => startup.IsEnabled;
+        set
+        {
+            startup.SetEnabled(value);
+            OnPropertyChanged();
+        }
+    }
+
+    public bool HideInFullScreen
+    {
+        get => settings.HideInFullScreen;
+        set => Change(settings.HideInFullScreen != value, () => settings.HideInFullScreen = value);
+    }
+
+    public bool HoverToShow
+    {
+        get => settings.HoverToShow;
+        set => Change(settings.HoverToShow != value, () => settings.HoverToShow = value);
+    }
+
+    /// <summary>0 = off, up to 60 seconds.</summary>
+    public int HideAgainSeconds
+    {
+        get => settings.HideAgainSeconds;
+        set
+        {
+            var v = Math.Clamp(value, 0, 60);
+            Change(settings.HideAgainSeconds != v, () => settings.HideAgainSeconds = v);
+        }
+    }
+
+    public bool AlertSound
+    {
+        get => settings.AlertSound;
+        set => Change(settings.AlertSound != value, () => settings.AlertSound = value);
+    }
+
+    // ---------- Focus timer ----------
+
+    public int WorkMinutes
+    {
+        get => settings.Timer.WorkMinutes;
+        set => SetMinutes(value, 180, v => settings.Timer.WorkMinutes = v, settings.Timer.WorkMinutes);
+    }
+
+    public int ShortBreakMinutes
+    {
+        get => settings.Timer.ShortBreakMinutes;
+        set => SetMinutes(value, 180, v => settings.Timer.ShortBreakMinutes = v, settings.Timer.ShortBreakMinutes);
+    }
+
+    public int LongBreakMinutes
+    {
+        get => settings.Timer.LongBreakMinutes;
+        set => SetMinutes(value, 180, v => settings.Timer.LongBreakMinutes = v, settings.Timer.LongBreakMinutes);
+    }
+
+    public int RoundsBeforeLongBreak
+    {
+        get => settings.Timer.RoundsBeforeLongBreak;
+        set => SetMinutes(value, 12, v => settings.Timer.RoundsBeforeLongBreak = v, settings.Timer.RoundsBeforeLongBreak);
+    }
+
+    // ---------- World clocks ----------
+
+    public ObservableCollection<string> WorldClocks { get; }
+
+    private string newClockId = "";
+    public string NewClockId { get => newClockId; set => SetProperty(ref newClockId, value ?? ""); }
+
+    private string? clockError;
+    public string? ClockError { get => clockError; private set => SetProperty(ref clockError, value); }
+
+    public IRelayCommand AddClockCommand { get; }
+    public IRelayCommand<string> RemoveClockCommand { get; }
+
+    // ---------- helpers ----------
+
+    /// <summary>Applies one change: writes it, raises PropertyChanged for the caller, then apply().</summary>
+    private void Change(bool changed, Action write, [System.Runtime.CompilerServices.CallerMemberName] string? property = null)
+    {
+        if (!changed)
+        {
+            return;
+        }
+        write();
+        if (property is not null && property != nameof(BackgroundHex) && property != nameof(TextHex))
+        {
+            OnPropertyChanged(property);
+        }
+        apply(settings);
+    }
+
+    private void SetMinutes(int value, int max, Action<int> write, int current,
+        [System.Runtime.CompilerServices.CallerMemberName] string? property = null)
+    {
+        var v = Math.Clamp(value, 1, max);
+        Change(v != current, () => write(v), property);
+        if (v != value)
+        {
+            OnPropertyChanged(property); // show the clamped number in the box
+        }
+    }
+
+    private void UsePreset(ColorPreset? preset)
+    {
+        if (preset is null)
+        {
+            return;
+        }
+        // Set both, then apply once.
+        settings.BackgroundColor = preset.Background;
+        settings.TextColor = preset.Text;
+        backgroundHex = preset.Background;
+        textHex = preset.Text;
+        ColorError = null;
+        OnPropertyChanged(nameof(BackgroundHex));
+        OnPropertyChanged(nameof(TextHex));
+        apply(settings);
+    }
+
+    private void AddClock()
+    {
+        var id = NewClockId.Trim();
+        if (id.Length == 0)
+        {
+            return;
+        }
+        try
+        {
+            TimeZoneInfo.FindSystemTimeZoneById(id);
+        }
+        catch (Exception ex) when (ex is TimeZoneNotFoundException or InvalidTimeZoneException)
+        {
+            ClockError = "Unknown time zone. Try names like Asia/Tokyo or Europe/London";
+            return;
+        }
+
+        ClockError = null;
+        NewClockId = "";
+        if (WorldClocks.Contains(id))
+        {
+            return;
+        }
+        WorldClocks.Add(id);
+        settings.WorldClockTimeZoneIds.Add(id);
+        apply(settings);
+    }
+
+    private void RemoveClock(string? id)
+    {
+        if (id is not null && WorldClocks.Remove(id))
+        {
+            settings.WorldClockTimeZoneIds.Remove(id);
+            apply(settings);
+        }
+    }
+}

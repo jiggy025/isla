@@ -1,0 +1,214 @@
+using System.Windows;
+using Isla.Interop;
+using Isla.Island;
+using Isla.Settings;
+
+namespace Isla.Tests;
+
+public class SettingsViewModelTests
+{
+    private sealed class FakeStartup : IStartupRegistration
+    {
+        public bool IsEnabled { get; private set; }
+        public void SetEnabled(bool enabled) => IsEnabled = enabled;
+    }
+
+    private static readonly MonitorInfo Display2 = new(@"\\.\DISPLAY2", new Int32Rect(0, 0, 1920, 1080), true, 1.0);
+    private static readonly MonitorInfo Display1 = new(@"\\.\DISPLAY1", new Int32Rect(1920, 0, 2560, 1440), false, 1.0);
+
+    private readonly AppSettings settings = new();
+    private readonly FakeStartup startup = new();
+    private int applies;
+
+    private SettingsViewModel Make() => new(settings, startup, [Display2, Display1], _ => applies++);
+
+    [Fact]
+    public void Changing_shape_updates_settings_and_applies()
+    {
+        var vm = Make();
+
+        vm.Shape = IslandShape.Floating;
+
+        Assert.Equal(IslandShape.Floating, settings.Shape);
+        Assert.Equal(1, applies);
+    }
+
+    [Fact]
+    public void Preset_sets_both_colours_and_applies_once()
+    {
+        var vm = Make();
+        var light = ThemeColors.Presets.Single(p => p.Name == "Light");
+
+        vm.UsePresetCommand.Execute(light);
+
+        Assert.Equal("#FFF2F2F2", settings.BackgroundColor);
+        Assert.Equal("#FF111111", settings.TextColor);
+        Assert.Equal("#FFF2F2F2", vm.BackgroundHex);
+        Assert.Equal(1, applies);
+    }
+
+    [Fact]
+    public void Invalid_background_keeps_previous_and_sets_error()
+    {
+        var vm = Make();
+
+        vm.BackgroundHex = "#12";
+
+        Assert.Equal(AppSettings.DefaultBackground, settings.BackgroundColor);
+        Assert.NotNull(vm.ColorError);
+        Assert.Equal(0, applies);
+
+        vm.BackgroundHex = "#1E3A2F";
+
+        Assert.Equal("#1E3A2F", settings.BackgroundColor);
+        Assert.Null(vm.ColorError);
+        Assert.Equal(1, applies);
+    }
+
+    [Fact]
+    public void Empty_text_colour_means_follow()
+    {
+        settings.TextColor = "#FF111111";
+        var vm = Make();
+
+        vm.TextHex = "  ";
+
+        Assert.Null(settings.TextColor);
+        Assert.Equal(1, applies);
+    }
+
+    [Fact]
+    public void Monitor_options_start_with_primary_and_select_saved()
+    {
+        settings.MonitorDeviceName = @"\\.\DISPLAY1";
+        var vm = Make();
+
+        Assert.Equal(["Primary monitor", "Display 2 (1920×1080)", "Display 1 (2560×1440)"], vm.Monitors.Select(m => m.Label));
+        Assert.Equal(@"\\.\DISPLAY1", vm.SelectedMonitor.DeviceName);
+
+        vm.SelectedMonitor = vm.Monitors[0];
+        Assert.Null(settings.MonitorDeviceName);
+        Assert.Equal(1, applies);
+    }
+
+    [Fact]
+    public void Move_up_and_down_reorder_widgets_in_settings()
+    {
+        var vm = Make();
+        var volume = vm.Widgets.Single(w => w.Id == WidgetIds.Volume);
+
+        volume.MoveUpCommand.Execute(null);
+
+        Assert.Equal(WidgetIds.Volume, settings.Widgets[4].Id);
+        Assert.Equal(WidgetIds.Volume, vm.Widgets[4].Id);
+        Assert.Equal(1, applies);
+
+        vm.Widgets[0].MoveUpCommand.Execute(null); // already first: nothing happens
+        Assert.Equal(1, applies);
+    }
+
+    [Fact]
+    public void Disabling_a_widget_applies()
+    {
+        var vm = Make();
+
+        vm.Widgets.Single(w => w.Id == WidgetIds.Notes).Enabled = false;
+
+        Assert.False(settings.Widgets.Single(w => w.Id == WidgetIds.Notes).Enabled);
+        Assert.Equal(1, applies);
+    }
+
+    [Fact]
+    public void Cannot_disable_last_enabled_widget()
+    {
+        var vm = Make();
+        foreach (var row in vm.Widgets.Skip(1))
+        {
+            row.Enabled = false;
+        }
+        applies = 0;
+
+        vm.Widgets[0].Enabled = false;
+
+        Assert.True(vm.Widgets[0].Enabled);
+        Assert.True(settings.Widgets[0].Enabled);
+        Assert.Equal(0, applies);
+    }
+
+    [Fact]
+    public void Start_with_windows_reads_and_writes_registration()
+    {
+        var vm = Make();
+        Assert.False(vm.StartWithWindows);
+
+        vm.StartWithWindows = true;
+
+        Assert.True(startup.IsEnabled);
+        Assert.True(vm.StartWithWindows);
+    }
+
+    [Fact]
+    public void Behaviour_settings_apply_and_hide_again_is_clamped()
+    {
+        var vm = Make();
+
+        vm.HoverToShow = true;
+        vm.HideInFullScreen = false;
+        vm.AlertSound = false;
+        vm.HideAgainSeconds = 99;
+
+        Assert.True(settings.HoverToShow);
+        Assert.False(settings.HideInFullScreen);
+        Assert.False(settings.AlertSound);
+        Assert.Equal(60, settings.HideAgainSeconds);
+        Assert.Equal(4, applies);
+    }
+
+    [Fact]
+    public void Timer_minutes_are_clamped()
+    {
+        var vm = Make();
+
+        vm.WorkMinutes = 0;
+        vm.LongBreakMinutes = 500;
+        vm.RoundsBeforeLongBreak = 40;
+
+        Assert.Equal(1, settings.Timer.WorkMinutes);
+        Assert.Equal(180, settings.Timer.LongBreakMinutes);
+        Assert.Equal(12, settings.Timer.RoundsBeforeLongBreak);
+        Assert.Equal(1, vm.WorkMinutes);
+    }
+
+    [Fact]
+    public void Add_valid_clock_and_reject_invalid()
+    {
+        var vm = Make();
+
+        vm.NewClockId = " Asia/Tokyo ";
+        vm.AddClockCommand.Execute(null);
+        Assert.Equal(["Asia/Tokyo"], settings.WorldClockTimeZoneIds);
+        Assert.Equal("", vm.NewClockId);
+        Assert.Null(vm.ClockError);
+
+        vm.NewClockId = "Mars/Base";
+        vm.AddClockCommand.Execute(null);
+        Assert.NotNull(vm.ClockError);
+
+        vm.NewClockId = "Asia/Tokyo";
+        vm.AddClockCommand.Execute(null);
+        Assert.Single(settings.WorldClockTimeZoneIds);
+    }
+
+    [Fact]
+    public void Remove_clock_applies()
+    {
+        settings.WorldClockTimeZoneIds = ["Asia/Tokyo", "Europe/London"];
+        var vm = Make();
+
+        vm.RemoveClockCommand.Execute("Asia/Tokyo");
+
+        Assert.Equal(["Europe/London"], settings.WorldClockTimeZoneIds);
+        Assert.Equal(["Europe/London"], vm.WorldClocks);
+        Assert.Equal(1, applies);
+    }
+}
