@@ -1,0 +1,92 @@
+using CommunityToolkit.Mvvm.ComponentModel;
+using Isla.Island;
+using Isla.Widgets;
+
+namespace Isla.Tests;
+
+public class IslandViewModelTests
+{
+    private sealed class FakeWidget(string id, int priority, bool isActive) : ObservableObject, IWidget
+    {
+        private bool active = isActive;
+        public string Id { get; } = id;
+        public string Title => Id;
+        public int Priority { get; } = priority;
+        public bool IsActive { get => active; set => SetProperty(ref active, value); }
+    }
+
+    private static FakeWidget W(string id) => new(id, 10, true);
+
+    [Fact]
+    public void Collapsed_widget_is_highest_priority_active_one()
+    {
+        var clock = new FakeWidget("clock", 10, true);
+        var timer = new FakeWidget("timer", 80, false);
+        var vm = new IslandViewModel([clock, timer]);
+
+        Assert.Same(clock, vm.CollapsedWidget);
+
+        timer.IsActive = true; // raises PropertyChanged
+        Assert.Same(timer, vm.CollapsedWidget);
+    }
+
+    [Fact]
+    public void Equal_priority_tie_goes_to_earlier_widget()
+    {
+        var a = new FakeWidget("a", 10, true);
+        var b = new FakeWidget("b", 10, true);
+
+        Assert.Same(a, new IslandViewModel([a, b]).CollapsedWidget);
+    }
+
+    [Fact]
+    public void Next_and_previous_wrap_around()
+    {
+        var vm = new IslandViewModel([W("a"), W("b"), W("c")]);
+
+        vm.PreviousWidgetCommand.Execute(null);
+        Assert.Equal(2, vm.SelectedIndex);
+        Assert.Equal("c", vm.SelectedWidget?.Id);
+
+        vm.NextWidgetCommand.Execute(null);
+        Assert.Equal(0, vm.SelectedIndex);
+    }
+
+    [Fact]
+    public void State_transitions_raise_StateChanged()
+    {
+        var vm = new IslandViewModel([W("a")]);
+        var seen = new List<IslandState>();
+        vm.StateChanged += (_, s) => seen.Add(s);
+
+        vm.ExpandCommand.Execute(null);
+        vm.CollapseCommand.Execute(null);
+        vm.HideForNowCommand.Execute(null);
+        vm.RestoreCommand.Execute(null);
+
+        Assert.Equal([IslandState.Expanded, IslandState.Collapsed, IslandState.Hidden, IslandState.Collapsed], seen);
+    }
+
+    [Fact]
+    public void Expand_while_hidden_is_ignored()
+    {
+        var vm = new IslandViewModel([W("a")]);
+        vm.HideForNowCommand.Execute(null);
+
+        vm.ExpandCommand.Execute(null);
+
+        Assert.Equal(IslandState.Hidden, vm.State);
+    }
+
+    [Fact]
+    public void Collapse_when_already_collapsed_raises_nothing()
+    {
+        var vm = new IslandViewModel([W("a")]);
+        var count = 0;
+        vm.StateChanged += (_, _) => count++;
+
+        vm.CollapseCommand.Execute(null);
+
+        Assert.Equal(0, count);
+    }
+}
