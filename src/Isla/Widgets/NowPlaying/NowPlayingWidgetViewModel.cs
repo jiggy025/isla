@@ -1,6 +1,8 @@
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Isla.Audio;
 using Isla.Widgets.ClockBattery;
 
 namespace Isla.Widgets.NowPlaying;
@@ -15,15 +17,26 @@ public sealed class NowPlayingWidgetViewModel : ObservableObject, IWidget, IPeek
     private readonly IMediaSource source;
     private readonly IClock clock;
     private readonly Func<byte[], ImageSource?> imageFor;
+    private readonly IAudioSpectrumSource spectrumSource;
+    private readonly Func<ImageSource?, Color, Brush?> accentBrushFor;
 
     private MediaSnapshot snapshot;
     private byte[]? lastThumbnail;
+    private Color pillBackground = Color.FromRgb(0x0E, 0x0E, 0x0E);
+    private bool hostWantsVisualizer;
 
-    public NowPlayingWidgetViewModel(IMediaSource source, IClock clock, Func<byte[], ImageSource?>? imageFor = null)
+    public NowPlayingWidgetViewModel(
+        IMediaSource source,
+        IClock clock,
+        Func<byte[], ImageSource?>? imageFor = null,
+        IAudioSpectrumSource? spectrumSource = null,
+        Func<ImageSource?, Color, Brush?>? accentBrushFor = null)
     {
         this.source = source;
         this.clock = clock;
         this.imageFor = imageFor ?? (_ => null);
+        this.spectrumSource = spectrumSource ?? NullAudioSpectrumSource.Instance;
+        this.accentBrushFor = accentBrushFor ?? DefaultAccentBrushFor;
         snapshot = source.Current; // before the commands: their CanExecute reads it
 
         // AsyncRelayCommand: like RelayCommand, but for methods that return a Task.
@@ -72,6 +85,14 @@ public sealed class NowPlayingWidgetViewModel : ObservableObject, IWidget, IPeek
     private ImageSource? art;
     public ImageSource? Art { get => art; private set => SetProperty(ref art, value); }
 
+    private Brush? accentBrush;
+    /// <summary>Album-art accent brush for the collapsed beat bars, or null to fall back to theme foreground.</summary>
+    public Brush? AccentBrush { get => accentBrush; private set => SetProperty(ref accentBrush, value); }
+
+    private bool isVisualizerActive;
+    /// <summary>True only while the collapsed Now Playing pill is visible and audio is playing.</summary>
+    public bool IsVisualizerActive { get => isVisualizerActive; private set => SetProperty(ref isVisualizerActive, value); }
+
     private bool showTimeline;
     /// <summary>False for live streams (no duration) and when nothing plays.</summary>
     public bool ShowTimeline { get => showTimeline; private set => SetProperty(ref showTimeline, value); }
@@ -95,6 +116,28 @@ public sealed class NowPlayingWidgetViewModel : ObservableObject, IWidget, IPeek
 
     /// <summary>Moves the position forward; called every second while the expanded view is visible.</summary>
     public void Tick() => UpdatePosition();
+
+    /// <summary>Tells the widget whether its collapsed pill is currently visible and eligible to animate.</summary>
+    public void SetVisualizerActive(bool active)
+    {
+        hostWantsVisualizer = active;
+        SyncVisualizer();
+    }
+
+    /// <summary>Updates the pill background colour used to guarantee beat-bar contrast.</summary>
+    public void SetPillBackground(Color background)
+    {
+        if (pillBackground == background)
+        {
+            return;
+        }
+
+        pillBackground = background;
+        AccentBrush = Art is not null ? accentBrushFor(Art, pillBackground) : null;
+    }
+
+    /// <summary>Reads the latest 4 normalized audio frequency-band levels into <paramref name="destination"/>.</summary>
+    public void ReadSpectrumBands(Span<float> destination) => spectrumSource.ReadBands(destination);
 
     private void OnSourceChanged()
     {
@@ -125,24 +168,55 @@ public sealed class NowPlayingWidgetViewModel : ObservableObject, IWidget, IPeek
         CanSeek = ShowTimeline && s.CanSeek;
         DurationText = TimeFormat.Format(s.Duration);
 
-        // Only decode the image again when the bytes actually changed.
+        // Only decode the image and extract accent colour when the bytes actually changed.
         if (!ReferenceEquals(s.Thumbnail, lastThumbnail))
         {
             lastThumbnail = s.Thumbnail;
             Art = s.HasSession && s.Thumbnail is { Length: > 0 } bytes ? imageFor(bytes) : null;
+            AccentBrush = Art is not null ? accentBrushFor(Art, pillBackground) : null;
         }
         if (!s.HasSession)
         {
             Art = null;
+            AccentBrush = null;
         }
 
         UpdatePosition();
+        SyncVisualizer();
         IsActive = IsPlaying; // last: the island re-picks the pill when this changes
 
         PlayPauseCommand.NotifyCanExecuteChanged();
         NextCommand.NotifyCanExecuteChanged();
         PreviousCommand.NotifyCanExecuteChanged();
         SeekCommand.NotifyCanExecuteChanged();
+    }
+
+    private void SyncVisualizer()
+    {
+        var effective = hostWantsVisualizer && IsPlaying;
+        if (effective != IsVisualizerActive || spectrumSource.IsActive != effective)
+        {
+            spectrumSource.SetActive(effective);
+            IsVisualizerActive = effective;
+        }
+    }
+
+    private static Brush? DefaultAccentBrushFor(ImageSource? image, Color background)
+    {
+        if (image is not BitmapSource bitmap)
+        {
+            return null;
+        }
+
+        var color = AlbumAccentColor.TryExtract(bitmap, background);
+        if (color is null)
+        {
+            return null;
+        }
+
+        var brush = new SolidColorBrush(color.Value);
+        brush.Freeze();
+        return brush;
     }
 
     private void UpdatePosition()

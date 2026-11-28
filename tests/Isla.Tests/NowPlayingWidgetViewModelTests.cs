@@ -1,4 +1,5 @@
 using System.Windows.Media;
+using Isla.Audio;
 using Isla.Widgets;
 using Isla.Widgets.ClockBattery;
 using Isla.Widgets.NowPlaying;
@@ -206,5 +207,126 @@ public class NowPlayingWidgetViewModelTests
         var vm = new NowPlayingWidgetViewModel(src, clock, _ => img);
 
         Assert.Same(img, vm.Art);
+    }
+
+    private sealed class FakeSpectrumSource : IAudioSpectrumSource
+    {
+        public bool IsActive { get; private set; }
+        public List<bool> ActiveCalls { get; } = [];
+        public float[] NextBands { get; set; } = [0.2f, 0.5f, 0.8f, 0.4f];
+
+        public void SetActive(bool active)
+        {
+            IsActive = active;
+            ActiveCalls.Add(active);
+        }
+
+        public void ReadBands(Span<float> destination)
+        {
+            var count = Math.Min(destination.Length, NextBands.Length);
+            for (var i = 0; i < count; i++)
+            {
+                destination[i] = NextBands[i];
+            }
+        }
+
+        public void Restart() { }
+        public void Dispose() { }
+    }
+
+    [Fact]
+    public void Visualizer_activates_only_when_host_requests_it_and_track_is_playing()
+    {
+        var spectrum = new FakeSpectrumSource();
+        source = new FakeMediaSource(Song("Blue", "Yung Kai", playing: false));
+        var vm = new NowPlayingWidgetViewModel(source, clock, spectrumSource: spectrum);
+
+        vm.SetVisualizerActive(true);
+        Assert.False(vm.IsVisualizerActive);
+        Assert.False(spectrum.IsActive);
+
+        source.Set(Song("Blue", "Yung Kai", playing: true));
+        Assert.True(vm.IsVisualizerActive);
+        Assert.True(spectrum.IsActive);
+
+        vm.SetVisualizerActive(false);
+        Assert.False(vm.IsVisualizerActive);
+        Assert.False(spectrum.IsActive);
+    }
+
+    [Fact]
+    public void Pausing_or_ending_session_immediately_stops_visualizer_capture()
+    {
+        var spectrum = new FakeSpectrumSource();
+        source = new FakeMediaSource(Song("Blue", "Yung Kai", playing: true));
+        var vm = new NowPlayingWidgetViewModel(source, clock, spectrumSource: spectrum);
+
+        vm.SetVisualizerActive(true);
+        Assert.True(vm.IsVisualizerActive);
+        Assert.True(spectrum.IsActive);
+
+        source.Set(Song("Blue", "Yung Kai", playing: false));
+        Assert.False(vm.IsVisualizerActive);
+        Assert.False(spectrum.IsActive);
+
+        source.Set(Song("Blue", "Yung Kai", playing: true));
+        Assert.True(vm.IsVisualizerActive);
+        Assert.True(spectrum.IsActive);
+
+        source.Set(MediaSnapshot.None);
+        Assert.False(vm.IsVisualizerActive);
+        Assert.False(spectrum.IsActive);
+    }
+
+    [Fact]
+    public void ReadSpectrumBands_forwards_to_spectrum_source()
+    {
+        var spectrum = new FakeSpectrumSource { NextBands = [0.1f, 0.4f, 0.7f, 0.9f] };
+        source = new FakeMediaSource(Song("Blue", "Yung Kai", playing: true));
+        var vm = new NowPlayingWidgetViewModel(source, clock, spectrumSource: spectrum);
+
+        Span<float> bands = stackalloc float[4];
+        vm.ReadSpectrumBands(bands);
+
+        Assert.Equal([0.1f, 0.4f, 0.7f, 0.9f], bands.ToArray());
+    }
+
+    [Fact]
+    public void AccentBrush_updates_when_art_or_pill_background_changes_and_clears_when_session_ends()
+    {
+        var img1 = new DrawingImage();
+        var img2 = new DrawingImage();
+        var brush1 = new SolidColorBrush(Colors.LimeGreen);
+        var brush2 = new SolidColorBrush(Colors.DeepSkyBlue);
+        var calls = 0;
+
+        source = new FakeMediaSource(Song("Blue", "Yung Kai", playing: true) with { Thumbnail = [1] });
+        var vm = new NowPlayingWidgetViewModel(
+            source,
+            clock,
+            bytes => bytes[0] == 1 ? img1 : img2,
+            accentBrushFor: (img, bg) =>
+            {
+                calls++;
+                if (ReferenceEquals(img, img1)) return bg == Colors.White ? brush2 : brush1;
+                if (ReferenceEquals(img, img2)) return brush2;
+                return null;
+            });
+
+        Assert.Same(brush1, vm.AccentBrush);
+        Assert.Equal(1, calls);
+
+        // Same thumbnail bytes (e.g. seek/pause): should not recompute accent.
+        source.Set(source.Current with { Position = TimeSpan.FromSeconds(5) });
+        Assert.Equal(1, calls);
+
+        // Theme switch: recomputes accent for new background.
+        vm.SetPillBackground(Colors.White);
+        Assert.Same(brush2, vm.AccentBrush);
+        Assert.Equal(2, calls);
+
+        // Session ends: clears accent back to null.
+        source.Set(MediaSnapshot.None);
+        Assert.Null(vm.AccentBrush);
     }
 }
