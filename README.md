@@ -44,3 +44,7 @@ dotnet test Isla.slnx -c Release
 
 The built app and companion hook executable are output side-by-side in:
 `src/Isla/bin/Release/net10.0-windows10.0.19041.0/` (`Isla.exe` and `Isla.Hook.exe`).
+
+## Roadmap & License
+- See [docs/product-roadmap.md](docs/product-roadmap.md) for the open-core roadmap and release milestones.
+- Licensed under the [MIT License](LICENSE).
