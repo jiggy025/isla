@@ -136,6 +136,58 @@ public class AiLimitsWidgetViewModelTests
             Calls.Add((providerId, force));
             return Task.FromResult(true);
         }
+
+        public Task<bool> SignInAsync(string providerId, CancellationToken ct = default) =>
+            Task.FromResult(true);
+    }
+
+    [Fact]
+    public async Task Background_probe_gate_skips_passive_probes_but_manual_refresh_still_forces_probe()
+    {
+        var clock = new FakeClock(new DateTimeOffset(2026, 11, 29, 10, 0, 0, TimeSpan.Zero));
+        var provider = new FakeProvider("antigravity", [Snap("antigravity", "Antigravity", fiveHourUsedPct: 40, weeklyUsedPct: 60)]);
+        var prober = new FakeProber();
+        var vm = new AiLimitsWidgetViewModel([provider], clock, prober) { IsBackgroundProbeEnabled = false };
+
+        await vm.ProbeAndRefreshAsync(force: false);
+        Assert.Empty(prober.Calls); // passive background probing suppressed!
+
+        await vm.RefreshCommand.ExecuteAsync(null);
+        Assert.Contains(("antigravity", true), prober.Calls); // explicit user click still probes!
+    }
+
+    [Fact]
+    public async Task RunProviderActionCommand_invokes_action_callback_and_refreshes()
+    {
+        var clock = new FakeClock(new DateTimeOffset(2026, 11, 29, 10, 0, 0, TimeSpan.Zero));
+        var snap = new AiProviderSnapshot(
+            "claude",
+            "Claude",
+            "",
+            new UsageWindow("5h limit", 0, "\u2014", "", "5h:none", true, HasData: false),
+            new UsageWindow("Weekly limit", 0, "\u2014", "", "7d:none", true, HasData: false),
+            HasData: false,
+            StatusHint: "Sign in: claude auth login",
+            ActionLabel: "Sign in",
+            ActionKind: AiProviderActionKind.SignInCli);
+        var provider = new FakeProvider("claude", [snap]);
+        (string Id, AiProviderActionKind Kind)? invoked = null;
+        var vm = new AiLimitsWidgetViewModel(
+            [provider],
+            clock,
+            onProviderAction: (id, kind) =>
+            {
+                invoked = (id, kind);
+                return Task.CompletedTask;
+            });
+
+        vm.Refresh();
+        var row = Assert.Single(vm.Providers);
+        Assert.True(row.HasAction);
+        Assert.Equal("Sign in", row.ActionLabel);
+
+        await vm.RunProviderActionCommand.ExecuteAsync(row);
+        Assert.Equal(("claude", AiProviderActionKind.SignInCli), invoked);
     }
 
     [Fact]

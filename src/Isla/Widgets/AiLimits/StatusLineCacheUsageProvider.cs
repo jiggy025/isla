@@ -42,22 +42,36 @@ public sealed class StatusLineCacheUsageProvider : IAiUsageProvider
         if (cached is null)
         {
             string hint;
+            string? actionLabel = null;
+            var actionKind = AiProviderActionKind.None;
+
             if (statusLineController is not null && !statusLineController.IsCliInstalled(providerId))
             {
                 hint = string.Equals(providerId, HookFraming.AntigravityAgent, StringComparison.OrdinalIgnoreCase)
                     ? "Install agy CLI"
                     : "Install Claude Code CLI";
+                actionLabel = "Install";
+                actionKind = AiProviderActionKind.InstallCli;
             }
             else if (statusLineController?.IsConnected(providerId) == true)
             {
-                hint = string.Equals(providerId, HookFraming.DefaultAgent, StringComparison.OrdinalIgnoreCase)
-                       && isAuthLoggedIn?.Invoke(providerId) == false
-                    ? "Sign in: claude auth login"
-                    : "Waiting for CLI session";
+                if (string.Equals(providerId, HookFraming.DefaultAgent, StringComparison.OrdinalIgnoreCase)
+                    && isAuthLoggedIn?.Invoke(providerId) == false)
+                {
+                    hint = "Sign in: claude auth login";
+                    actionLabel = "Sign in";
+                    actionKind = AiProviderActionKind.SignInCli;
+                }
+                else
+                {
+                    hint = "Waiting for CLI session";
+                }
             }
             else
             {
                 hint = "Connect in Settings";
+                actionLabel = "Enable";
+                actionKind = AiProviderActionKind.ConnectStatusLine;
             }
 
             return
@@ -69,7 +83,9 @@ public sealed class StatusLineCacheUsageProvider : IAiUsageProvider
                     FiveHour: EmptyWindow("5h limit", "5h", showRemaining),
                     Weekly: EmptyWindow("Weekly limit", "7d", showRemaining),
                     HasData: false,
-                    StatusHint: hint),
+                    StatusHint: hint,
+                    ActionLabel: actionLabel,
+                    ActionKind: actionKind),
             ];
         }
 

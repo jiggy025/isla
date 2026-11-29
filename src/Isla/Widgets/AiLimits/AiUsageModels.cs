@@ -9,6 +9,14 @@ public enum UsageAlertLevel
     Reached,
 }
 
+public enum AiProviderActionKind
+{
+    None,
+    InstallCli,
+    ConnectStatusLine,
+    SignInCli,
+}
+
 /// <summary>One 5-hour or weekly subscription rate-limit window for a single AI provider.</summary>
 public sealed record UsageWindow(
     string Label,
@@ -43,7 +51,9 @@ public sealed record AiProviderSnapshot(
     UsageWindow FiveHour,
     UsageWindow Weekly,
     bool HasData,
-    string? StatusHint = null);
+    string? StatusHint = null,
+    string? ActionLabel = null,
+    AiProviderActionKind ActionKind = AiProviderActionKind.None);
 
 /// <summary>Pluggable source of real subscription limit snapshots for one or more AI tools.</summary>
 public interface IAiUsageProvider

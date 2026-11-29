@@ -54,11 +54,43 @@ public sealed class AiProviderRowViewModel : ObservableObject
             if (SetProperty(ref statusHint, value))
             {
                 OnPropertyChanged(nameof(HasStatusHint));
+                OnPropertyChanged(nameof(ShowPlainHint));
             }
         }
     }
 
     public bool HasStatusHint => !string.IsNullOrWhiteSpace(StatusHint);
+
+    private string? actionLabel;
+    public string? ActionLabel
+    {
+        get => actionLabel;
+        private set
+        {
+            if (SetProperty(ref actionLabel, value))
+            {
+                OnPropertyChanged(nameof(HasAction));
+                OnPropertyChanged(nameof(ShowPlainHint));
+            }
+        }
+    }
+
+    private AiProviderActionKind actionKind;
+    public AiProviderActionKind ActionKind
+    {
+        get => actionKind;
+        private set
+        {
+            if (SetProperty(ref actionKind, value))
+            {
+                OnPropertyChanged(nameof(HasAction));
+                OnPropertyChanged(nameof(ShowPlainHint));
+            }
+        }
+    }
+
+    public bool HasAction => ActionKind != AiProviderActionKind.None && !string.IsNullOrWhiteSpace(ActionLabel);
+    public bool ShowPlainHint => HasStatusHint && !HasAction;
 
     private string fiveHourLabel = "5h limit";
     public string FiveHourLabel { get => fiveHourLabel; private set => SetProperty(ref fiveHourLabel, value); }
@@ -109,6 +141,8 @@ public sealed class AiProviderRowViewModel : ObservableObject
         BadgeText = s.BadgeText;
         HasData = s.HasData;
         StatusHint = s.StatusHint;
+        ActionLabel = s.ActionLabel;
+        ActionKind = s.ActionKind;
 
         FiveHourLabel = s.FiveHour.Label;
         FiveHourUsedPercent = s.FiveHour.UsedPercent;
@@ -137,6 +171,7 @@ public sealed class AiLimitsWidgetViewModel : ObservableObject, IWidget, IPeekSo
     private readonly IReadOnlyList<IAiUsageProvider> providers;
     private readonly IClock clock;
     private readonly IAiLimitsCliProber? cliProber;
+    private readonly Func<string, AiProviderActionKind, Task>? onProviderAction;
     private readonly HashSet<string> seenAlerts = new(StringComparer.Ordinal);
     private bool initialized;
     private int refreshInFlight;
@@ -144,13 +179,16 @@ public sealed class AiLimitsWidgetViewModel : ObservableObject, IWidget, IPeekSo
     public AiLimitsWidgetViewModel(
         IReadOnlyList<IAiUsageProvider> providers,
         IClock clock,
-        IAiLimitsCliProber? cliProber = null)
+        IAiLimitsCliProber? cliProber = null,
+        Func<string, AiProviderActionKind, Task>? onProviderAction = null)
     {
         this.providers = providers;
         this.clock = clock;
         this.cliProber = cliProber;
+        this.onProviderAction = onProviderAction;
 
         RefreshCommand = new AsyncRelayCommand(() => ProbeAndRefreshAsync(force: true));
+        RunProviderActionCommand = new AsyncRelayCommand<AiProviderRowViewModel>(RunProviderActionAsync);
     }
 
     public string Id => WidgetIds.AiLimits;
@@ -163,8 +201,10 @@ public sealed class AiLimitsWidgetViewModel : ObservableObject, IWidget, IPeekSo
     public ObservableCollection<AiProviderRowViewModel> Providers { get; } = [];
 
     public bool IsPeekingEnabled { get; set; } = true;
+    public bool IsBackgroundProbeEnabled { get; set; } = true;
 
     public IAsyncRelayCommand RefreshCommand { get; }
+    public IAsyncRelayCommand<AiProviderRowViewModel> RunProviderActionCommand { get; }
 
     private AiLimitPeekInfo? latestPeek;
     public AiLimitPeekInfo? LatestPeek { get => latestPeek; private set => SetProperty(ref latestPeek, value); }
@@ -207,7 +247,7 @@ public sealed class AiLimitsWidgetViewModel : ObservableObject, IWidget, IPeekSo
     public async Task ProbeAndRefreshAsync(bool force = false, CancellationToken ct = default)
     {
         await RefreshAsync();
-        if (cliProber is null)
+        if (cliProber is null || (!force && !IsBackgroundProbeEnabled))
         {
             return;
         }
@@ -218,6 +258,17 @@ public sealed class AiLimitsWidgetViewModel : ObservableObject, IWidget, IPeekSo
         {
             await RefreshAsync();
         }
+    }
+
+    private async Task RunProviderActionAsync(AiProviderRowViewModel? row)
+    {
+        if (row is null || row.ActionKind == AiProviderActionKind.None || onProviderAction is null)
+        {
+            return;
+        }
+
+        await onProviderAction(row.ProviderId, row.ActionKind);
+        await RefreshAsync();
     }
 
     /// <summary>Silently probes a single provider (e.g. immediately after enabling its toggle in Settings).</summary>

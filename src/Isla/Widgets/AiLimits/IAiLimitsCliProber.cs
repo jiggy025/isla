@@ -21,6 +21,8 @@ public interface IAiLimitsCliProber
     Task<bool> ProbeAsync(string providerId, bool force = false, CancellationToken ct = default);
 
     bool? IsAuthLoggedIn(string providerId);
+
+    Task<bool> SignInAsync(string providerId, CancellationToken ct = default);
 }
 
 public sealed class ProcessAiLimitsCliProber : IAiLimitsCliProber
@@ -40,6 +42,7 @@ public sealed class ProcessAiLimitsCliProber : IAiLimitsCliProber
     private const int AntigravityTimeoutMs = 15_000;
     private const int ClaudeAuthTimeoutMs = 6_000;
     private const int ClaudeUsageConPtyTimeoutMs = 16_000;
+    private const int ClaudeSignInTimeoutMs = 120_000;
 
     private readonly IAiStatusLineController controller;
     private readonly ProcessRunner runProcess;
@@ -147,6 +150,39 @@ public sealed class ProcessAiLimitsCliProber : IAiLimitsCliProber
         {
             inFlight.TryRemove(providerId, out _);
         }
+    }
+
+    /// <summary>
+    /// Launches the provider's official browser sign-in flow (e.g. <c>claude auth login</c>)
+    /// without requiring the user to type terminal commands.
+    /// </summary>
+    public async Task<bool> SignInAsync(string providerId, CancellationToken ct = default)
+    {
+        if (!string.Equals(providerId, HookFraming.DefaultAgent, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        var exePath = controller.ResolveCliExecutablePath(providerId);
+        if (string.IsNullOrWhiteSpace(exePath))
+        {
+            return false;
+        }
+
+        try
+        {
+            var (exitCode, _) = await runProcess(exePath, "auth login", ClaudeSignInTimeoutMs, ct).ConfigureAwait(false);
+            if (exitCode == 0)
+            {
+                await ProbeAsync(providerId, force: true, ct).ConfigureAwait(false);
+                return true;
+            }
+        }
+        catch
+        {
+        }
+
+        return false;
     }
 
     public static bool? ParseClaudeAuthLoggedIn(string? stdout) =>

@@ -57,26 +57,34 @@ public sealed class AiUsageProvidersTests : IDisposable
         var claudeProvider = new StatusLineCacheUsageProvider("claude", "Claude", () => settings, controller, cachePath);
         var now = new DateTimeOffset(2026, 11, 29, 10, 0, 0, TimeSpan.Zero);
 
-        // Neither CLI installed -> clear install hints.
+        // Neither CLI installed -> clear install hints + Install action pill.
         var agyUninstalled = Assert.Single(agyProvider.ReadSnapshots(now));
         Assert.False(agyUninstalled.HasData);
         Assert.Equal("Install agy CLI", agyUninstalled.StatusHint);
+        Assert.Equal("Install", agyUninstalled.ActionLabel);
+        Assert.Equal(AiProviderActionKind.InstallCli, agyUninstalled.ActionKind);
         Assert.False(agyUninstalled.FiveHour.HasData);
         Assert.Equal("\u2014", agyUninstalled.FiveHour.ValueText);
 
         var claudeUninstalled = Assert.Single(claudeProvider.ReadSnapshots(now));
         Assert.Equal("Install Claude Code CLI", claudeUninstalled.StatusHint);
+        Assert.Equal("Install", claudeUninstalled.ActionLabel);
+        Assert.Equal(AiProviderActionKind.InstallCli, claudeUninstalled.ActionKind);
 
-        // Installed but not connected -> Connect in Settings.
+        // Installed but not connected -> Connect in Settings + 1-click Enable action pill.
         controller.InstalledClis.Add("antigravity");
         var notConnected = Assert.Single(agyProvider.ReadSnapshots(now));
         Assert.Equal("Connect in Settings", notConnected.StatusHint);
+        Assert.Equal("Enable", notConnected.ActionLabel);
+        Assert.Equal(AiProviderActionKind.ConnectStatusLine, notConnected.ActionKind);
 
-        // Installed and connected -> Waiting for CLI session.
+        // Installed and connected -> Waiting for CLI session (no action button).
         controller.Connected.Add("antigravity");
         var waiting = Assert.Single(agyProvider.ReadSnapshots(now));
         Assert.False(waiting.HasData);
         Assert.Equal("Waiting for CLI session", waiting.StatusHint);
+        Assert.Null(waiting.ActionLabel);
+        Assert.Equal(AiProviderActionKind.None, waiting.ActionKind);
     }
 
     [Fact]
@@ -291,6 +299,12 @@ public sealed class AiUsageProvidersTests : IDisposable
 
         var snap = Assert.Single(claudeProvider.ReadSnapshots(now));
         Assert.Equal("Sign in: claude auth login", snap.StatusHint);
+        Assert.Equal("Sign in", snap.ActionLabel);
+        Assert.Equal(AiProviderActionKind.SignInCli, snap.ActionKind);
+
+        // One-click SignInAsync runs `claude auth login` silently (opens browser) and returns true on exit 0.
+        Assert.True(await prober.SignInAsync("claude"));
+        Assert.Contains(calls, c => c.Args == "auth login");
     }
 
     [Fact]
