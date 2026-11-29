@@ -48,6 +48,11 @@ public static class Program
             return RunNotify(args, stderr);
         }
 
+        if (HasStatusLineFlag(args))
+        {
+            return RunStatusLine(args, isInputRedirected, openStandardInput, stdout);
+        }
+
         string agent = ParseAgent(args);
         bool isAntigravity = string.Equals(agent, HookFraming.AntigravityAgent, StringComparison.OrdinalIgnoreCase);
 
@@ -315,6 +320,85 @@ public static class Program
         }
 
         return false;
+    }
+
+    private static bool HasStatusLineFlag(string[] args)
+    {
+        foreach (string arg in args)
+        {
+            if (arg == "--statusline")
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    internal static int RunStatusLine(
+        string[] args,
+        bool isInputRedirected,
+        Func<Stream> openStandardInput,
+        TextWriter stdout)
+    {
+        if (!isInputRedirected)
+        {
+            return 0;
+        }
+
+        try
+        {
+            string agent = ParseAgent(args);
+            string pipeName = ParsePipeName(args);
+            string cachePath = ParseCachePath(args);
+
+            using Stream stdin = openStandardInput();
+            string rawJson = HookFraming.ReadBoundedUtf8(stdin, HookFraming.MaxStdinBytes);
+            DateTimeOffset now = DateTimeOffset.UtcNow;
+
+            if (StatusLineParser.TryParse(agent, rawJson, now, out StatusLineLimitSnapshot? snapshot)
+                && snapshot is not null)
+            {
+                AiLimitsCacheStore.Upsert(cachePath, snapshot);
+                string pipeLine = HookFraming.BuildRateLimitsUpdatedPipeLine(snapshot.Agent, snapshot.UpdatedAt);
+                HookFraming.TrySendLine(pipeName, pipeLine);
+
+                string summary = StatusLineParser.FormatStatusLineText(snapshot);
+                if (!string.IsNullOrEmpty(summary))
+                {
+                    stdout.WriteLine(summary);
+                }
+            }
+        }
+        catch
+        {
+            // Fail open: statusLine commands must never break or block the CLI TUI.
+        }
+
+        return 0;
+    }
+
+    internal static string ParseCachePath(string[] args)
+    {
+        for (int i = 0; i < args.Length; i++)
+        {
+            if (args[i] == "--cache" && i + 1 < args.Length && !string.IsNullOrWhiteSpace(args[i + 1]))
+            {
+                return args[i + 1];
+            }
+
+            const string prefix = "--cache=";
+            if (args[i].StartsWith(prefix, StringComparison.Ordinal) && args[i].Length > prefix.Length)
+            {
+                string value = args[i][prefix.Length..];
+                if (!string.IsNullOrWhiteSpace(value))
+                {
+                    return value;
+                }
+            }
+        }
+
+        return AiLimitsCacheStore.DefaultCachePath;
     }
 
     internal static int RunNotify(string[] args, TextWriter stderr)

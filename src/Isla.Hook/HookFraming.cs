@@ -14,6 +14,7 @@ public static class HookFraming
     public const string DefaultPipeName = "isla";
     public const string DefaultAgent = "claude";
     public const string AntigravityAgent = "antigravity";
+    public const string RateLimitsUpdatedEventName = "RateLimitsUpdated";
     public const int MaxStdinBytes = 256 * 1024;
     public const int MaxMessageChars = 200;
 
@@ -193,6 +194,24 @@ public static class HookFraming
             notificationType: null,
             toolName: null,
             NormalizeMessage(message),
+            now);
+    }
+
+    /// <summary>
+    /// Builds a lightweight pipe frame signaling Isla that a <c>statusLine</c>
+    /// hook refreshed real subscription limits in the local cache file.
+    /// </summary>
+    public static string BuildRateLimitsUpdatedPipeLine(string agent, DateTimeOffset now)
+    {
+        string effectiveAgent = string.IsNullOrWhiteSpace(agent) ? DefaultAgent : agent.Trim().ToLowerInvariant();
+        return WritePipeLine(
+            effectiveAgent,
+            sessionId: "statusline",
+            cwd: "",
+            hookEventName: RateLimitsUpdatedEventName,
+            notificationType: null,
+            toolName: null,
+            message: null,
             now);
     }
 
