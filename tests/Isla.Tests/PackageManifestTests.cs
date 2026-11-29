@@ -128,4 +128,58 @@ public class PackageManifestTests
     {
         Assert.False(PackageIdentity.HasIdentity);
     }
+
+    [Fact]
+    public void Store_appx_manifest_is_self_contained_without_sparse_attributes_and_assets_exist()
+    {
+        var storeManifestPath = Path.Combine(PackageDir(), "AppxManifest.Store.xml");
+        Assert.True(File.Exists(storeManifestPath), $"Missing Store manifest: {storeManifestPath}");
+
+        var doc = XDocument.Load(storeManifestPath);
+        XNamespace appxNs = "http://schemas.microsoft.com/appx/manifest/foundation/windows10";
+        XNamespace uapNs = "http://schemas.microsoft.com/appx/manifest/uap/windows10";
+        XNamespace uap3Ns = "http://schemas.microsoft.com/appx/manifest/uap/windows10/3";
+        XNamespace uap10Ns = "http://schemas.microsoft.com/appx/manifest/uap/windows10/10";
+        XNamespace rescapNs = "http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities";
+
+        var package = doc.Root!;
+        var properties = package.Element(appxNs + "Properties");
+        Assert.NotNull(properties);
+        // Microsoft Store self-contained MSIX must NOT declare AllowExternalContent.
+        Assert.Null(properties.Element(uap10Ns + "AllowExternalContent"));
+
+        var capabilities = package.Element(appxNs + "Capabilities");
+        Assert.NotNull(capabilities);
+        var rescapNames = capabilities.Elements(rescapNs + "Capability")
+            .Select(e => (string?)e.Attribute("Name"))
+            .ToHashSet(StringComparer.Ordinal);
+        Assert.Contains("runFullTrust", rescapNames);
+        Assert.DoesNotContain("unvirtualizedResources", rescapNames);
+
+        var uap3Names = capabilities.Elements(uap3Ns + "Capability")
+            .Select(e => (string?)e.Attribute("Name"))
+            .ToHashSet(StringComparer.Ordinal);
+        Assert.Contains("userNotificationListener", uap3Names);
+
+        var visual = package.Element(appxNs + "Applications")?.Element(appxNs + "Application")?.Element(uapNs + "VisualElements");
+        Assert.NotNull(visual);
+        foreach (var rel in new[] { (string?)properties.Element(appxNs + "Logo"), (string?)visual.Attribute("Square44x44Logo"), (string?)visual.Attribute("Square150x150Logo") })
+        {
+            Assert.False(string.IsNullOrWhiteSpace(rel));
+            var full = Path.Combine(PackageDir(), rel!.Replace('\\', Path.DirectorySeparatorChar));
+            Assert.True(File.Exists(full), $"Missing Store asset: {full}");
+        }
+    }
+
+    [Fact]
+    public void Application_ico_asset_exists_with_valid_ico_header()
+    {
+        var icoPath = Path.Combine(RepoRoot(), "src", "Isla", "Assets", "Isla.ico");
+        Assert.True(File.Exists(icoPath), $"Missing icon: {icoPath}");
+
+        var header = new byte[4];
+        using var fs = File.OpenRead(icoPath);
+        Assert.Equal(4, fs.Read(header, 0, 4));
+        Assert.Equal(new byte[] { 0x00, 0x00, 0x01, 0x00 }, header);
+    }
 }

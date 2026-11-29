@@ -30,20 +30,29 @@ Isla **never** reads OAuth tokens, browser cookies, keychains, or undocumented i
 
 ---
 
-## Building & Testing
+## Download & Install (No Developer Tools Needed)
+
+1. Download **`Isla-win-Setup.exe`** from the latest [GitHub Release](https://github.com/jiggy025/isla/releases/latest) (or install via the Microsoft Store once published).
+2. Run `Isla-win-Setup.exe` — no administrator prompt and no separate `.NET` runtime download required.
+3. On first launch, the **Welcome to Isla** setup card lets you pick your theme, shape (`Notch` or `Floating`), and **Everyday** vs **AI Power Tools** layout in 10 seconds.
+
+Standalone installs automatically check for quiet background updates from GitHub Releases (Microsoft Store builds update through the Store).
+
+---
+
+## Building & Packaging from Source
 
 Requires the **.NET 10 SDK** on Windows 10 (19041+) / Windows 11.
 
 ```powershell
-# Build Release
-dotnet build Isla.slnx -c Release
-
-# Run full unit & hygiene test suite
+# Build & test Release
 dotnet test Isla.slnx -c Release
+
+# Pack self-contained Isla-win-Setup.exe + Portable.zip (+ optional Store MSIX)
+.\scripts\pack-release.ps1 -Version 1.0.0 -IncludeStoreMsix
 ```
 
-The built app and companion hook executable are output side-by-side in:
-`src/Isla/bin/Release/net10.0-windows10.0.19041.0/` (`Isla.exe` and `Isla.Hook.exe`).
+Installer and package outputs are written to `releases/` (`Isla-win-Setup.exe`, `Isla-win-Portable.zip`, Velopack update feeds, and `Isla-1.0.0-store.msix`).
 
 ## Roadmap & License
 - See [docs/product-roadmap.md](docs/product-roadmap.md) for the open-core roadmap and release milestones.

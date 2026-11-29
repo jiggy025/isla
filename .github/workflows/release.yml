@@ -1,0 +1,63 @@
+name: Release Isla (Windows Installer + Store MSIX)
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Semantic version (e.g. 1.0.0)'
+        required: true
+        default: '1.0.0'
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Resolve release version
+        id: ver
+        shell: pwsh
+        run: |
+          if ("${{ github.event_name }}" -eq "workflow_dispatch") {
+            $v = "${{ inputs.version }}"
+          } else {
+            $v = "${{ github.ref_name }}".TrimStart('v')
+          }
+          echo "version=$v" >> $env:GITHUB_OUTPUT
+
+      - name: Build, test, and pack installer + Store MSIX
+        shell: pwsh
+        run: |
+          .\scripts\pack-release.ps1 -Version "${{ steps.ver.outputs.version }}" -OutputDir releases -IncludeStoreMsix
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: isla-v${{ steps.ver.outputs.version }}-win-x64
+          path: releases/*
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            releases/Isla-win-Setup.exe
+            releases/Isla-win-Portable.zip
+            releases/RELEASES
+            releases/releases.win.json
+            releases/*.nupkg
+            releases/*.msix
