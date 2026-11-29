@@ -91,6 +91,7 @@ public sealed class SettingsViewModel : ObservableObject
     private readonly Action<AppSettings> apply;
     private readonly IAiStatusLineController? statusLineController;
     private readonly Action<string>? onStatusLineConnected;
+    private readonly Action? onShowWelcome;
 
     public SettingsViewModel(
         AppSettings settings,
@@ -98,13 +99,15 @@ public sealed class SettingsViewModel : ObservableObject
         IReadOnlyList<MonitorInfo> monitors,
         Action<AppSettings> apply,
         IAiStatusLineController? statusLineController = null,
-        Action<string>? onStatusLineConnected = null)
+        Action<string>? onStatusLineConnected = null,
+        Action? onShowWelcome = null)
     {
         this.settings = settings;
         this.startup = startup;
         this.apply = apply;
         this.statusLineController = statusLineController;
         this.onStatusLineConnected = onStatusLineConnected;
+        this.onShowWelcome = onShowWelcome;
 
         backgroundHex = settings.BackgroundColor;
         textHex = settings.TextColor ?? "";
@@ -126,6 +129,7 @@ public sealed class SettingsViewModel : ObservableObject
         UsePresetCommand = new RelayCommand<ColorPreset>(UsePreset);
         AddClockCommand = new RelayCommand(AddClock);
         RemoveClockCommand = new RelayCommand<string>(RemoveClock);
+        ShowWelcomeCommand = new RelayCommand(() => this.onShowWelcome?.Invoke());
     }
 
     // ---------- Navigation ----------
@@ -368,6 +372,14 @@ public sealed class SettingsViewModel : ObservableObject
         get => settings.AiLimits.ShowRemainingPercent;
         set => Change(settings.AiLimits.ShowRemainingPercent != value, () => settings.AiLimits.ShowRemainingPercent = value);
     }
+
+    public bool AiBackgroundProbeEnabled
+    {
+        get => settings.AiLimits.BackgroundProbeEnabled;
+        set => Change(settings.AiLimits.BackgroundProbeEnabled != value, () => settings.AiLimits.BackgroundProbeEnabled = value);
+    }
+
+    public IRelayCommand ShowWelcomeCommand { get; }
 
     private string? statusLineError;
     public string? StatusLineError { get => statusLineError; private set => SetProperty(ref statusLineError, value); }

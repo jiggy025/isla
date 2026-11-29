@@ -8,6 +8,9 @@ namespace Isla.Settings;
 /// </summary>
 public sealed class AppSettings
 {
+    /// <summary>False on a brand-new install so the welcome setup card appears once.</summary>
+    public bool OnboardingCompleted { get; set; }
+
     public IslandShape Shape { get; set; } = IslandShape.Notch;
 
     /// <summary>Windows device name like <c>\\.\DISPLAY1</c>; null = primary monitor.</summary>
@@ -104,6 +107,7 @@ public sealed class AiLimitsSettings
 {
     public bool LimitPeeksEnabled { get; set; } = true;
     public bool ShowRemainingPercent { get; set; } = true;
+    public bool BackgroundProbeEnabled { get; set; } = true;
     public bool ClaudeStatusLineUserDisabled { get; set; }
     public bool AntigravityStatusLineUserDisabled { get; set; }
 }

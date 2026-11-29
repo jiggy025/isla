@@ -54,7 +54,13 @@ public sealed class SettingsService
 
         try
         {
-            return Normalize(JsonSerializer.Deserialize<AppSettings>(json, JsonOptions) ?? new AppSettings());
+            var loaded = JsonSerializer.Deserialize<AppSettings>(json, JsonOptions) ?? new AppSettings();
+            if (!JsonHasProperty(json, nameof(AppSettings.OnboardingCompleted)))
+            {
+                // Existing settings.json from an earlier version: don't nag upgraders with first-run setup.
+                loaded.OnboardingCompleted = true;
+            }
+            return Normalize(loaded);
         }
         catch (JsonException)
         {
@@ -222,6 +228,33 @@ public sealed class SettingsService
 
     private static AiLimitsSettings NormalizeAiLimits(AiLimitsSettings? input) =>
         input ?? new AiLimitsSettings();
+
+    private static bool JsonHasProperty(string json, string propertyName)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(json, new JsonDocumentOptions
+            {
+                CommentHandling = JsonCommentHandling.Skip,
+                AllowTrailingCommas = true,
+            });
+            if (doc.RootElement.ValueKind != JsonValueKind.Object)
+            {
+                return false;
+            }
+            foreach (var prop in doc.RootElement.EnumerateObject())
+            {
+                if (prop.Name.Equals(propertyName, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+        }
+        catch (JsonException)
+        {
+        }
+        return false;
+    }
 
     private static void TryIo(Action action)
     {

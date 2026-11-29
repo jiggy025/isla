@@ -318,5 +318,25 @@ public sealed class SettingsServiceTests : IDisposable
         var upgraded = svc.Load().AiLimits;
         Assert.True(upgraded.LimitPeeksEnabled);
         Assert.True(upgraded.ShowRemainingPercent);
+        Assert.True(upgraded.BackgroundProbeEnabled);
+    }
+
+    [Fact]
+    public void Load_sets_onboarding_false_on_fresh_install_and_true_for_upgraded_files()
+    {
+        // Brand-new user (missing file) sees first-run onboarding.
+        var fresh = new SettingsService(tempDir).Load();
+        Assert.False(fresh.OnboardingCompleted);
+
+        // Existing pre-onboarding settings.json without the key upgrades seamlessly without nagging.
+        File.WriteAllText(SettingsFile, "{ \"Shape\": \"Floating\" }");
+        var upgraded = new SettingsService(tempDir).Load();
+        Assert.True(upgraded.OnboardingCompleted);
+
+        // Explicit false in JSON is preserved.
+        File.WriteAllText(SettingsFile, "{ \"OnboardingCompleted\": false, \"AiLimits\": { \"BackgroundProbeEnabled\": false } }");
+        var explicitFalse = new SettingsService(tempDir).Load();
+        Assert.False(explicitFalse.OnboardingCompleted);
+        Assert.False(explicitFalse.AiLimits.BackgroundProbeEnabled);
     }
 }

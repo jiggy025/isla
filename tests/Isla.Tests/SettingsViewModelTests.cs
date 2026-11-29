@@ -370,8 +370,10 @@ public class SettingsViewModelTests
 
         vm.AiLimitPeeksEnabled = false;
         vm.AiShowRemainingPercent = false;
+        vm.AiBackgroundProbeEnabled = false;
         Assert.False(settings.AiLimits.LimitPeeksEnabled);
         Assert.False(settings.AiLimits.ShowRemainingPercent);
+        Assert.False(settings.AiLimits.BackgroundProbeEnabled);
 
         vm.ClaudeStatusLineConnected = true;
         vm.AntigravityStatusLineConnected = true;
@@ -379,7 +381,7 @@ public class SettingsViewModelTests
         Assert.True(vm.AntigravityStatusLineConnected);
         Assert.False(settings.AiLimits.ClaudeStatusLineUserDisabled);
         Assert.Null(vm.StatusLineError);
-        Assert.Equal(4, applies);
+        Assert.Equal(5, applies);
 
         // Turning off records explicit user opt-out so startup won't re-enable it.
         vm.ClaudeStatusLineConnected = false;
@@ -389,5 +391,16 @@ public class SettingsViewModelTests
         vm.ClaudeStatusLineConnected = true;
         Assert.False(vm.ClaudeStatusLineConnected);
         Assert.Equal("Could not find Isla.Hook.exe", vm.StatusLineError);
+    }
+
+    [Fact]
+    public void ShowWelcomeCommand_invokes_callback()
+    {
+        var opened = 0;
+        var vm = new SettingsViewModel(settings, startup, [Display2, Display1], _ => applies++, onShowWelcome: () => opened++);
+
+        vm.ShowWelcomeCommand.Execute(null);
+
+        Assert.Equal(1, opened);
     }
 }
