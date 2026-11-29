@@ -13,6 +13,11 @@ public sealed class AppSettings
     /// <summary>Windows device name like <c>\\.\DISPLAY1</c>; null = primary monitor.</summary>
     public string? MonitorDeviceName { get; set; }
 
+    /// <summary>Saved monitor-local DIP anchor (pill horizontal center X, pill top Y) when Floating; null = top-center.</summary>
+    public double? FloatingCenterXDip { get; set; }
+
+    public double? FloatingTopDip { get; set; }
+
     /// <summary>IANA time zone ids, e.g. "Asia/Tokyo".</summary>
     public List<string> WorldClockTimeZoneIds { get; set; } = [];
 

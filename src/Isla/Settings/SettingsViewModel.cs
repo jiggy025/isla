@@ -144,7 +144,15 @@ public sealed class SettingsViewModel : ObservableObject
     public IslandShape Shape
     {
         get => settings.Shape;
-        set => Change(settings.Shape != value, () => settings.Shape = value);
+        set => Change(settings.Shape != value, () =>
+        {
+            settings.Shape = value;
+            if (value == IslandShape.Notch)
+            {
+                settings.FloatingCenterXDip = null;
+                settings.FloatingTopDip = null;
+            }
+        });
     }
 
     public IReadOnlyList<ColorPreset> Presets => ThemeColors.Presets;
@@ -214,8 +222,25 @@ public sealed class SettingsViewModel : ObservableObject
         {
             if (value is not null && SetProperty(ref selectedMonitor, value))
             {
-                Change(true, () => settings.MonitorDeviceName = value.DeviceName);
+                Change(true, () =>
+                {
+                    settings.MonitorDeviceName = value.DeviceName;
+                    settings.FloatingCenterXDip = null;
+                    settings.FloatingTopDip = null;
+                });
             }
+        }
+    }
+
+    /// <summary>Refreshes Shape and SelectedMonitor after the user drags the island directly.</summary>
+    public void SyncFromSettings()
+    {
+        OnPropertyChanged(nameof(Shape));
+        var match = Monitors.FirstOrDefault(o => o.DeviceName == settings.MonitorDeviceName) ?? Monitors[0];
+        if (!Equals(selectedMonitor, match))
+        {
+            selectedMonitor = match;
+            OnPropertyChanged(nameof(SelectedMonitor));
         }
     }
 

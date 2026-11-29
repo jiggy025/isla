@@ -117,6 +117,13 @@ public sealed class SettingsService
         s.Widgets = NormalizeWidgets(s.Widgets);
         s.GeneralApps = NormalizeGeneralApps(s.GeneralApps);
         s.HideAgainSeconds = Math.Clamp(s.HideAgainSeconds, 0, 60);
+        if (s.FloatingCenterXDip is not { } fx || s.FloatingTopDip is not { } fy
+            || !double.IsFinite(fx) || !double.IsFinite(fy)
+            || fx < 0 || fy < 0)
+        {
+            s.FloatingCenterXDip = null;
+            s.FloatingTopDip = null;
+        }
         if (!ThemeColors.TryParseUsable(s.BackgroundColor, out _))
         {
             s.BackgroundColor = AppSettings.DefaultBackground;

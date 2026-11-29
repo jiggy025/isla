@@ -270,4 +270,30 @@ public sealed class SettingsServiceTests : IDisposable
 
         Assert.Empty(new SettingsService(tempDir).Load().GeneralApps);
     }
+
+    [Fact]
+    public void Load_round_trips_and_normalizes_floating_position()
+    {
+        var svc = new SettingsService(tempDir);
+        svc.Save(new AppSettings
+        {
+            Shape = IslandShape.Floating,
+            FloatingCenterXDip = 640.5,
+            FloatingTopDip = 120.25,
+        });
+
+        var loaded = svc.Load();
+        Assert.Equal(640.5, loaded.FloatingCenterXDip);
+        Assert.Equal(120.25, loaded.FloatingTopDip);
+
+        File.WriteAllText(SettingsFile, "{ \"FloatingCenterXDip\": -10, \"FloatingTopDip\": 50 }");
+        var neg = svc.Load();
+        Assert.Null(neg.FloatingCenterXDip);
+        Assert.Null(neg.FloatingTopDip);
+
+        File.WriteAllText(SettingsFile, "{ \"FloatingCenterXDip\": 300 }");
+        var partial = svc.Load();
+        Assert.Null(partial.FloatingCenterXDip);
+        Assert.Null(partial.FloatingTopDip);
+    }
 }

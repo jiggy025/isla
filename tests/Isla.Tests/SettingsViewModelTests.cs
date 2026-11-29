@@ -257,4 +257,43 @@ public class SettingsViewModelTests
         Assert.Equal(SettingsSection.Appearance, vm.SelectedSection);
         Assert.Contains(nameof(SettingsViewModel.SelectedSection), changed);
     }
+
+    [Fact]
+    public void Switching_to_notch_or_changing_monitor_clears_saved_floating_anchor()
+    {
+        settings.Shape = IslandShape.Floating;
+        settings.FloatingCenterXDip = 500;
+        settings.FloatingTopDip = 300;
+        var vm = Make();
+
+        vm.Shape = IslandShape.Notch;
+        Assert.Null(settings.FloatingCenterXDip);
+        Assert.Null(settings.FloatingTopDip);
+
+        settings.Shape = IslandShape.Floating;
+        settings.FloatingCenterXDip = 500;
+        settings.FloatingTopDip = 300;
+        vm.SelectedMonitor = vm.Monitors[2];
+
+        Assert.Null(settings.FloatingCenterXDip);
+        Assert.Null(settings.FloatingTopDip);
+    }
+
+    [Fact]
+    public void SyncFromSettings_refreshes_shape_and_monitor_without_reapplying()
+    {
+        var vm = Make();
+        var changed = new List<string?>();
+        vm.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+        settings.Shape = IslandShape.Floating;
+        settings.MonitorDeviceName = @"\\.\DISPLAY1";
+        vm.SyncFromSettings();
+
+        Assert.Equal(IslandShape.Floating, vm.Shape);
+        Assert.Equal(@"\\.\DISPLAY1", vm.SelectedMonitor.DeviceName);
+        Assert.Contains(nameof(SettingsViewModel.Shape), changed);
+        Assert.Contains(nameof(SettingsViewModel.SelectedMonitor), changed);
+        Assert.Equal(0, applies);
+    }
 }
