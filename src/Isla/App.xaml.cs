@@ -45,6 +45,7 @@ public partial class App : Application
     private NotesWidgetViewModel? notes;
     private SettingsService settingsService = new(SettingsService.DefaultFolder);
     private IslandViewModel? island;
+    private SettingsViewModel? settingsViewModel;
     private SettingsWindow? settingsWindow;
     private ClipboardHistoryViewModel? clipboard;
     private WindowsNotificationSource? notificationSource;
@@ -183,6 +184,7 @@ public partial class App : Application
         window.SettingsRequested += (_, _) => ShowSettings();
         window.QuitRequested += (_, _) => Shutdown();
         window.PlacementInvalidated += (_, _) => Replace();
+        window.PlacementCommitted += OnPlacementCommitted;
         // Apply (colours, widgets, shape, monitor, behaviour; also places the window)
         // but don't save: the file may not have loaded (then we're on defaults) and
         // rewriting it on every start would also strip any // comments you added.
@@ -218,10 +220,28 @@ public partial class App : Application
         }
 
         var vm = new SettingsViewModel(settings, new RegistryStartupRegistration(), MonitorService.GetMonitors(), ApplySettings);
+        settingsViewModel = vm;
         settingsWindow = new SettingsWindow(vm, () => OpenSettingsFile(settingsService.FilePath), () => Shutdown());
-        settingsWindow.Closed += (_, _) => settingsWindow = null;
+        settingsWindow.Closed += (_, _) =>
+        {
+            settingsWindow = null;
+            settingsViewModel = null;
+        };
         settingsWindow.Show();
         settingsWindow.Activate();
+    }
+
+    private void OnPlacementCommitted(object? sender, IslandPlacementCommitEventArgs e)
+    {
+        currentMonitor = e.Monitor;
+        settings.Shape = e.Shape;
+        settings.MonitorDeviceName = e.Monitor.IsPrimary && settings.MonitorDeviceName is null
+            ? null
+            : e.Monitor.DeviceName;
+        settings.FloatingCenterXDip = e.FloatingAnchorDip?.X;
+        settings.FloatingTopDip = e.FloatingAnchorDip?.Y;
+        settingsService.Save(settings);
+        settingsViewModel?.SyncFromSettings();
     }
 
     /// <summary>
@@ -398,7 +418,12 @@ public partial class App : Application
         }
         if (currentMonitor is not null)
         {
-            window?.PlaceOn(currentMonitor);
+            Point? savedAnchor = settings.Shape == IslandShape.Floating
+                && settings.FloatingCenterXDip is { } fx
+                && settings.FloatingTopDip is { } fy
+                ? new Point(fx, fy)
+                : null;
+            window?.PlaceOn(currentMonitor, savedAnchor);
         }
     }
 
