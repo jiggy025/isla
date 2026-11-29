@@ -1,3 +1,5 @@
+using System.Windows;
+using Isla.Interop;
 using Isla.Island;
 
 namespace Isla.Tests;
@@ -61,5 +63,78 @@ public class IslandGesturesTests
         bool expected)
     {
         Assert.Equal(expected, HoverPolicy.ShouldArmAutoHide(state, seconds));
+    }
+
+    [Fact]
+    public void Notch_drag_up_hides_while_down_or_sideways_detaches_to_free_drag()
+    {
+        Assert.Equal(
+            DragStartAction.HideUp,
+            IslandDragRules.ClassifyDragStart(IslandState.Collapsed, IslandShape.Notch, dxDip: 0, dyDip: -14, released: false));
+        Assert.Equal(
+            DragStartAction.BeginFreeDrag,
+            IslandDragRules.ClassifyDragStart(IslandState.Collapsed, IslandShape.Notch, dxDip: 0, dyDip: 10, released: false));
+        Assert.Equal(
+            DragStartAction.BeginFreeDrag,
+            IslandDragRules.ClassifyDragStart(IslandState.Collapsed, IslandShape.Notch, dxDip: 14, dyDip: 0, released: false));
+        Assert.Equal(
+            DragStartAction.BeginFreeDrag,
+            IslandDragRules.ClassifyDragStart(IslandState.Peek, IslandShape.Notch, dxDip: -15, dyDip: 2, released: false));
+        Assert.Equal(
+            DragStartAction.Click,
+            IslandDragRules.ClassifyDragStart(IslandState.Collapsed, IslandShape.Notch, dxDip: 2, dyDip: 2, released: true));
+    }
+
+    [Fact]
+    public void Floating_drag_starts_free_drag_in_any_direction_and_never_hides_up()
+    {
+        Assert.Equal(
+            DragStartAction.BeginFreeDrag,
+            IslandDragRules.ClassifyDragStart(IslandState.Collapsed, IslandShape.Floating, dxDip: 0, dyDip: -20, released: false));
+        Assert.Equal(
+            DragStartAction.BeginFreeDrag,
+            IslandDragRules.ClassifyDragStart(IslandState.Collapsed, IslandShape.Floating, dxDip: 5, dyDip: 0, released: false));
+        Assert.Equal(
+            DragStartAction.Click,
+            IslandDragRules.ClassifyDragStart(IslandState.Collapsed, IslandShape.Floating, dxDip: 1, dyDip: -1, released: true));
+    }
+
+    [Fact]
+    public void Expanded_header_drag_detaches_or_moves_but_never_clicks_or_hides()
+    {
+        Assert.Equal(
+            DragStartAction.None,
+            IslandDragRules.ClassifyDragStart(IslandState.Expanded, IslandShape.Notch, dxDip: 0, dyDip: -25, released: false));
+        Assert.Equal(
+            DragStartAction.BeginFreeDrag,
+            IslandDragRules.ClassifyDragStart(IslandState.Expanded, IslandShape.Notch, dxDip: 0, dyDip: 12, released: false));
+        Assert.Equal(
+            DragStartAction.BeginFreeDrag,
+            IslandDragRules.ClassifyDragStart(IslandState.Expanded, IslandShape.Floating, dxDip: 0, dyDip: -6, released: false));
+        Assert.Equal(
+            DragStartAction.None,
+            IslandDragRules.ClassifyDragStart(IslandState.Expanded, IslandShape.Floating, dxDip: 1, dyDip: 1, released: true));
+    }
+
+    [Fact]
+    public void Magnetic_snap_uses_hysteresis_and_respects_canSnap_gate()
+    {
+        Assert.False(IslandDragRules.ShouldSnapToNotch(pillTopLocalDip: 10, currentlySnapped: false, canSnap: false));
+        Assert.False(IslandDragRules.ShouldSnapToNotch(pillTopLocalDip: 25, currentlySnapped: false, canSnap: true));
+        Assert.True(IslandDragRules.ShouldSnapToNotch(pillTopLocalDip: 24, currentlySnapped: false, canSnap: true));
+        Assert.True(IslandDragRules.ShouldSnapToNotch(pillTopLocalDip: 35, currentlySnapped: true, canSnap: true));
+        Assert.False(IslandDragRules.ShouldSnapToNotch(pillTopLocalDip: 44, currentlySnapped: true, canSnap: true));
+    }
+
+    [Fact]
+    public void FindMonitorAtPoint_matches_containing_or_nearest_monitor()
+    {
+        var primary = new MonitorInfo(@"\\.\DISPLAY1", new Int32Rect(0, 0, 1920, 1080), true, 1.0);
+        var secondary = new MonitorInfo(@"\\.\DISPLAY2", new Int32Rect(1920, 0, 1280, 720), false, 1.0);
+
+        Assert.Same(primary, IslandDragRules.FindMonitorAtPoint([primary, secondary], 500, 200, secondary));
+        Assert.Same(secondary, IslandDragRules.FindMonitorAtPoint([primary, secondary], 2200, 100, primary));
+        Assert.Same(secondary, IslandDragRules.FindMonitorAtPoint([primary, secondary], 2200, 900, primary));
+        Assert.Same(primary, IslandDragRules.FindMonitorAtPoint([], 500, 200, primary));
     }
 }

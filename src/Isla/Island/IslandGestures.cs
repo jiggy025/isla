@@ -1,3 +1,5 @@
+using Isla.Interop;
+
 namespace Isla.Island;
 
 public enum GestureResult
@@ -13,6 +15,15 @@ public enum GestureResult
 
     /// <summary>Pulled the hidden bump down: bring it back.</summary>
     RevealDown,
+}
+
+public enum DragStartAction
+{
+    None,
+    Click,
+    HideUp,
+    RevealDown,
+    BeginFreeDrag,
 }
 
 /// <summary>
@@ -44,6 +55,124 @@ public static class IslandGestures
             return GestureResult.Click;
         }
         return GestureResult.None;
+    }
+}
+
+/// <summary>
+/// Pure drag-detach, magnetic top-edge docking, and multi-monitor lookup rules.
+/// </summary>
+public static class IslandDragRules
+{
+    public const double DetachDownDistance = 10;
+    public const double DetachSideDistance = 14;
+    public const double DockSnapEnterDip = 24;
+    public const double DockSnapExitDip = 44;
+
+    public static DragStartAction ClassifyDragStart(
+        IslandState state,
+        IslandShape shape,
+        double dxDip,
+        double dyDip,
+        bool released)
+    {
+        if (state == IslandState.Hidden)
+        {
+            if (dyDip >= IslandGestures.RevealDistance)
+            {
+                return DragStartAction.RevealDown;
+            }
+            return released && Math.Abs(dxDip) < IslandGestures.ClickSlop && Math.Abs(dyDip) < IslandGestures.ClickSlop
+                ? DragStartAction.Click
+                : DragStartAction.None;
+        }
+
+        if (shape == IslandShape.Notch)
+        {
+            if (state is IslandState.Collapsed or IslandState.Peek
+                && dyDip <= -IslandGestures.HideDistance
+                && Math.Abs(dxDip) < DetachSideDistance)
+            {
+                return DragStartAction.HideUp;
+            }
+
+            if (dyDip >= DetachDownDistance || Math.Abs(dxDip) >= DetachSideDistance)
+            {
+                return DragStartAction.BeginFreeDrag;
+            }
+
+            return released
+                && state != IslandState.Expanded
+                && Math.Abs(dxDip) < IslandGestures.ClickSlop
+                && Math.Abs(dyDip) < IslandGestures.ClickSlop
+                ? DragStartAction.Click
+                : DragStartAction.None;
+        }
+
+        // Floating: dragging past ClickSlop in any direction starts free drag.
+        if (Math.Abs(dxDip) >= IslandGestures.ClickSlop || Math.Abs(dyDip) >= IslandGestures.ClickSlop)
+        {
+            return DragStartAction.BeginFreeDrag;
+        }
+
+        return released && state != IslandState.Expanded
+            ? DragStartAction.Click
+            : DragStartAction.None;
+    }
+
+    /// <summary>
+    /// Hysteresis check for magnetic top-edge docking: enters at &lt;= 24 DIPs from the
+    /// monitor's top edge and stays snapped until pulled down to &gt;= 44 DIPs.
+    /// </summary>
+    public static bool ShouldSnapToNotch(double pillTopLocalDip, bool currentlySnapped, bool canSnap)
+    {
+        if (!canSnap)
+        {
+            return false;
+        }
+
+        return currentlySnapped
+            ? pillTopLocalDip < DockSnapExitDip
+            : pillTopLocalDip <= DockSnapEnterDip;
+    }
+
+    public static MonitorInfo FindMonitorAtPoint(
+        IReadOnlyList<MonitorInfo> monitors,
+        int cursorX,
+        int cursorY,
+        MonitorInfo fallback)
+    {
+        if (monitors.Count == 0)
+        {
+            return fallback;
+        }
+
+        MonitorInfo? nearest = null;
+        var bestDistSq = double.MaxValue;
+
+        foreach (var m in monitors)
+        {
+            var r = m.BoundsPx;
+            var right = r.X + r.Width;
+            var bottom = r.Y + r.Height;
+
+            if (cursorX >= r.X && cursorX < right && cursorY >= r.Y && cursorY < bottom)
+            {
+                return m;
+            }
+
+            var clampedX = Math.Clamp(cursorX, r.X, Math.Max(r.X, right - 1));
+            var clampedY = Math.Clamp(cursorY, r.Y, Math.Max(r.Y, bottom - 1));
+            var dx = (double)(cursorX - clampedX);
+            var dy = (double)(cursorY - clampedY);
+            var distSq = dx * dx + dy * dy;
+            if (distSq < bestDistSq)
+            {
+                bestDistSq = distSq;
+                nearest = m;
+            }
+        }
+
+        return nearest ?? fallback;
     }
 }
 
