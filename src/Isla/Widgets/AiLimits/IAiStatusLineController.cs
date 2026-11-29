@@ -211,10 +211,10 @@ public sealed class FileAiStatusLineController : IAiStatusLineController
         {
             foreach (var raw in envPath.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
             {
-                var trimmed = raw.Trim().Trim('"');
-                if (trimmed.Length > 0)
+                var expanded = ExpandPathEntry(raw);
+                if (expanded.Length > 0)
                 {
-                    dirs.Add(trimmed);
+                    dirs.Add(expanded);
                 }
             }
         }
@@ -228,6 +228,7 @@ public sealed class FileAiStatusLineController : IAiStatusLineController
 
         if (IsAntigravity(providerId))
         {
+            dirs.Add(Path.Combine(localAppData, "agy", "bin"));
             dirs.Add(Path.Combine(localAppData, "Programs", "antigravity-cli"));
             dirs.Add(Path.Combine(localAppData, "Antigravity"));
         }
@@ -239,6 +240,12 @@ public sealed class FileAiStatusLineController : IAiStatusLineController
         }
 
         return dirs;
+    }
+
+    public static string ExpandPathEntry(string raw)
+    {
+        var trimmed = raw.Trim().Trim('"');
+        return trimmed.Length == 0 ? "" : Environment.ExpandEnvironmentVariables(trimmed);
     }
 
     private static string[]? ExecutableNamesFor(string providerId)

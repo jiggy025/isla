@@ -97,6 +97,11 @@ public sealed class AiUsageProvidersTests : IDisposable
         Assert.True(controller.IsCliInstalled("antigravity"));
         Assert.False(controller.IsCliInstalled("claude"));
 
+        // Unexpanded %ENV% entries in PATH (when Windows HKCU\Environment\Path is REG_SZ) are still resolved.
+        var expanded = FileAiStatusLineController.ExpandPathEntry("%LOCALAPPDATA%\\agy\\bin");
+        Assert.DoesNotContain("%LOCALAPPDATA%", expanded, StringComparison.OrdinalIgnoreCase);
+        Assert.EndsWith(Path.Combine("agy", "bin"), expanded, StringComparison.OrdinalIgnoreCase);
+
         // Startup auto-connect enables installed CLI by default, skips uninstalled CLI.
         var aiSettings = new AiLimitsSettings();
         controller.EnsureDefaultConnections(aiSettings);
