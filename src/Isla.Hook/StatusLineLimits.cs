@@ -721,9 +721,7 @@ public static class StatusLineMerger
         => IsInstalledCore(existingJson, HookFraming.AntigravityAgent);
 
     internal static bool IsIslaStatusLineCommand(string? command)
-        => !string.IsNullOrWhiteSpace(command)
-           && ClaudeHooksMerger.IsIslaHookCommand(command)
-           && command.Contains("--statusline", StringComparison.OrdinalIgnoreCase);
+        => TryParseStatusLineAgent(command, out _);
 
     private static bool IsInstalledCore(string? existingJson, string expectedAgent)
     {
@@ -745,13 +743,11 @@ public static class StatusLineMerger
             }
 
             var statusObj = root[StatusLineKey]!.AsObject();
-            if (statusObj["command"] is JsonValue cmdVal && cmdVal.TryGetValue(out string? cmd) && cmd is not null)
+            if (statusObj["command"] is JsonValue cmdVal
+                && cmdVal.TryGetValue(out string? cmd)
+                && TryParseStatusLineAgent(cmd, out string parsedAgent))
             {
-                // If an explicit --agent is present, ensure it matches expectedAgent (or default claude).
-                bool mentionsAgy = cmd.Contains(HookFraming.AntigravityAgent, StringComparison.OrdinalIgnoreCase);
-                return string.Equals(expectedAgent, HookFraming.AntigravityAgent, StringComparison.OrdinalIgnoreCase)
-                    ? mentionsAgy
-                    : !mentionsAgy;
+                return string.Equals(parsedAgent, expectedAgent, StringComparison.OrdinalIgnoreCase);
             }
 
             return false;
@@ -760,6 +756,64 @@ public static class StatusLineMerger
         {
             return false;
         }
+    }
+
+    /// <summary>
+    /// Validates that <paramref name="command"/> invokes <c>Isla.Hook.exe</c> with <c>--statusline</c>
+    /// and extracts the configured <c>--agent</c> strictly from the arguments tail after the executable
+    /// path (so directory names like <c>E:/antigravity/...</c> never confuse agent detection).
+    /// </summary>
+    private static bool TryParseStatusLineAgent(string? command, out string agent)
+    {
+        agent = HookFraming.DefaultAgent;
+        if (string.IsNullOrWhiteSpace(command) || !ClaudeHooksMerger.IsIslaHookCommand(command))
+        {
+            return false;
+        }
+
+        const string hookExe = "Isla.Hook.exe";
+        int idx = command.IndexOf(hookExe, StringComparison.OrdinalIgnoreCase);
+        if (idx < 0)
+        {
+            return false;
+        }
+
+        int tailStart = idx + hookExe.Length;
+        if (tailStart < command.Length && command[tailStart] == '"')
+        {
+            tailStart++;
+        }
+
+        string tail = tailStart < command.Length ? command[tailStart..] : "";
+        string[] tokens = tail.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+
+        bool hasStatusLine = false;
+        for (int i = 0; i < tokens.Length; i++)
+        {
+            string token = tokens[i].Trim('"');
+            if (token.Equals("--statusline", StringComparison.OrdinalIgnoreCase))
+            {
+                hasStatusLine = true;
+            }
+            else if (token.Equals("--agent", StringComparison.OrdinalIgnoreCase) && i + 1 < tokens.Length)
+            {
+                string next = tokens[++i].Trim('"');
+                if (!string.IsNullOrWhiteSpace(next))
+                {
+                    agent = next;
+                }
+            }
+            else if (token.StartsWith("--agent=", StringComparison.OrdinalIgnoreCase))
+            {
+                string val = token["--agent=".Length..].Trim('"');
+                if (!string.IsNullOrWhiteSpace(val))
+                {
+                    agent = val;
+                }
+            }
+        }
+
+        return hasStatusLine;
     }
 
     private static bool IsIslaStatusLineObject(JsonNode? node, bool requireEnabled)

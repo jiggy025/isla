@@ -261,6 +261,19 @@ public sealed class StatusLineLimitsTests : IDisposable
     }
 
     [Fact]
+    public void StatusLineMerger_DetectsAgentFromArgumentsNotExecutableDirectoryPath()
+    {
+        // Regression: executable path containing "antigravity" must not make Claude detection return false.
+        string claudeUnderAgyDir = StatusLineMerger.MergeClaude("{}", @"E:\antigravity\isla\bin\Release\Isla.Hook.exe");
+        Assert.True(StatusLineMerger.IsClaudeInstalled(claudeUnderAgyDir));
+        Assert.False(StatusLineMerger.IsAntigravityInstalled(claudeUnderAgyDir));
+
+        string agyUnderClaudeDir = StatusLineMerger.MergeAntigravity("{}", @"E:\claude\My Tools\Isla.Hook.exe");
+        Assert.True(StatusLineMerger.IsAntigravityInstalled(agyUnderClaudeDir));
+        Assert.False(StatusLineMerger.IsClaudeInstalled(agyUnderClaudeDir));
+    }
+
+    [Fact]
     public void StatusLineMerger_Antigravity_SetsEnabledTrueAndSafeRemoves()
     {
         string existing = "{\"model\":\"gemini-3-pro\"}";
