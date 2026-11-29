@@ -25,6 +25,9 @@ public sealed class AppSettings
 
     public TimerSettings Timer { get; set; } = new();
 
+    /// <summary>Daily and weekly limits &amp; peek preferences for the AI Limits widget.</summary>
+    public AiLimitsSettings AiLimits { get; set; } = new();
+
     /// <summary>Play a short sound for urgent events (timer finished...). Spec 5.4.</summary>
     public bool AlertSound { get; set; } = true;
 
@@ -82,8 +85,9 @@ public static class WidgetIds
     public const string Launcher = "launcher";
     public const string Inbox = "inbox";
     public const string Claude = "claude";
+    public const string AiLimits = "ai-limits";
 
-    public static IReadOnlyList<string> DefaultOrder { get; } = [Clock, Media, Timer, Notes, Clipboard, Volume, Launcher, Inbox, Claude];
+    public static IReadOnlyList<string> DefaultOrder { get; } = [Clock, Media, Timer, Notes, Clipboard, Volume, Launcher, Inbox, Claude, AiLimits];
 }
 
 /// <summary>Pomodoro lengths. Minutes are clamped to 1..180 when loaded.</summary>
@@ -93,4 +97,24 @@ public sealed class TimerSettings
     public int ShortBreakMinutes { get; set; } = 5;
     public int LongBreakMinutes { get; set; } = 15;
     public int RoundsBeforeLongBreak { get; set; } = 4;
+}
+
+/// <summary>Configured daily/weekly budgets and alert behavior for the AI Limits widget.</summary>
+public sealed class AiLimitsSettings
+{
+    public bool LimitPeeksEnabled { get; set; } = true;
+    public long ClaudeDailyTokens { get; set; } = 5_000_000;
+    public long ClaudeWeeklyTokens { get; set; } = 25_000_000;
+    public int AntigravityDailyTurns { get; set; } = 50;
+    public int AntigravityWeeklyTurns { get; set; } = 250;
+    public List<CustomAiLimitSetting> CustomAgents { get; set; } = [];
+}
+
+/// <summary>One custom turn-based AI limit tracker configured by the user.</summary>
+public sealed class CustomAiLimitSetting
+{
+    public string Key { get; set; } = "";
+    public string DisplayName { get; set; } = "";
+    public int DailyTurns { get; set; } = 50;
+    public int WeeklyTurns { get; set; } = 250;
 }

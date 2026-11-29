@@ -296,4 +296,24 @@ public class SettingsViewModelTests
         Assert.Contains(nameof(SettingsViewModel.SelectedMonitor), changed);
         Assert.Equal(0, applies);
     }
+
+    [Fact]
+    public void Ai_limits_settings_are_exposed_clamped_and_applied()
+    {
+        var vm = Make();
+        Assert.Contains(vm.Widgets, w => w.Id == WidgetIds.AiLimits && w.DisplayName == "AI Limits");
+
+        vm.AiLimitPeeksEnabled = false;
+        vm.ClaudeDailyMillionTokens = 10;
+        vm.ClaudeWeeklyMillionTokens = 60;
+        vm.AntigravityDailyTurns = 80;
+        vm.AntigravityWeeklyTurns = 400;
+
+        Assert.False(settings.AiLimits.LimitPeeksEnabled);
+        Assert.Equal(10_000_000, settings.AiLimits.ClaudeDailyTokens);
+        Assert.Equal(60_000_000, settings.AiLimits.ClaudeWeeklyTokens);
+        Assert.Equal(80, settings.AiLimits.AntigravityDailyTurns);
+        Assert.Equal(400, settings.AiLimits.AntigravityWeeklyTurns);
+        Assert.Equal(5, applies);
+    }
 }

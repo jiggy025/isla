@@ -141,7 +141,7 @@ public sealed class SettingsServiceTests : IDisposable
 
         var w = new SettingsService(tempDir).Load().Widgets;
 
-        Assert.Equal(["timer", "clock", "media", "notes", "clipboard", "volume", "launcher", "inbox", "claude"], w.Select(x => x.Id));
+        Assert.Equal(["timer", "clock", "media", "notes", "clipboard", "volume", "launcher", "inbox", "claude", "ai-limits"], w.Select(x => x.Id));
         Assert.False(w[0].Enabled);
         Assert.All(w.Skip(1), x => Assert.True(x.Enabled));
     }
@@ -295,5 +295,38 @@ public sealed class SettingsServiceTests : IDisposable
         var partial = svc.Load();
         Assert.Null(partial.FloatingCenterXDip);
         Assert.Null(partial.FloatingTopDip);
+    }
+
+    [Fact]
+    public void Load_round_trips_and_clamps_ai_limits_settings()
+    {
+        var svc = new SettingsService(tempDir);
+        svc.Save(new AppSettings
+        {
+            AiLimits = new AiLimitsSettings
+            {
+                LimitPeeksEnabled = false,
+                ClaudeDailyTokens = 8_000_000,
+                ClaudeWeeklyTokens = 40_000_000,
+                AntigravityDailyTurns = 75,
+                AntigravityWeeklyTurns = 350,
+                CustomAgents = [new CustomAiLimitSetting { Key = "cursor", DisplayName = "Cursor", DailyTurns = 40, WeeklyTurns = 200 }],
+            },
+        });
+
+        var loaded = svc.Load().AiLimits;
+        Assert.False(loaded.LimitPeeksEnabled);
+        Assert.Equal(8_000_000, loaded.ClaudeDailyTokens);
+        Assert.Equal(40_000_000, loaded.ClaudeWeeklyTokens);
+        Assert.Equal(75, loaded.AntigravityDailyTurns);
+        Assert.Equal(350, loaded.AntigravityWeeklyTurns);
+        var custom = Assert.Single(loaded.CustomAgents);
+        Assert.Equal("cursor", custom.Key);
+
+        File.WriteAllText(SettingsFile, "{ \"AiLimits\": { \"ClaudeDailyTokens\": -5, \"AntigravityDailyTurns\": 0, \"CustomAgents\": [null, { \"Key\": \" \" }] } }");
+        var clamped = svc.Load().AiLimits;
+        Assert.True(clamped.ClaudeDailyTokens >= 100_000);
+        Assert.True(clamped.AntigravityDailyTurns >= 1);
+        Assert.Empty(clamped.CustomAgents);
     }
 }

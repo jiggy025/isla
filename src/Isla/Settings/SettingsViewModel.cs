@@ -82,6 +82,7 @@ public sealed class SettingsViewModel : ObservableObject
         [WidgetIds.Launcher] = "Launcher",
         [WidgetIds.Inbox] = "Inbox",
         [WidgetIds.Claude] = "AI Sessions",
+        [WidgetIds.AiLimits] = "AI Limits",
     };
 
     private readonly AppSettings settings;
@@ -341,6 +342,38 @@ public sealed class SettingsViewModel : ObservableObject
     {
         get => settings.Timer.RoundsBeforeLongBreak;
         set => SetMinutes(value, 12, v => settings.Timer.RoundsBeforeLongBreak = v, settings.Timer.RoundsBeforeLongBreak);
+    }
+
+    // ---------- AI Limits ----------
+
+    public bool AiLimitPeeksEnabled
+    {
+        get => settings.AiLimits.LimitPeeksEnabled;
+        set => Change(settings.AiLimits.LimitPeeksEnabled != value, () => settings.AiLimits.LimitPeeksEnabled = value);
+    }
+
+    public int ClaudeDailyMillionTokens
+    {
+        get => (int)Math.Clamp(Math.Round(settings.AiLimits.ClaudeDailyTokens / 1_000_000.0), 1, 500);
+        set => SetMinutes(value, 500, v => settings.AiLimits.ClaudeDailyTokens = v * 1_000_000L, ClaudeDailyMillionTokens);
+    }
+
+    public int ClaudeWeeklyMillionTokens
+    {
+        get => (int)Math.Clamp(Math.Round(settings.AiLimits.ClaudeWeeklyTokens / 1_000_000.0), 1, 2000);
+        set => SetMinutes(value, 2000, v => settings.AiLimits.ClaudeWeeklyTokens = v * 1_000_000L, ClaudeWeeklyMillionTokens);
+    }
+
+    public int AntigravityDailyTurns
+    {
+        get => settings.AiLimits.AntigravityDailyTurns;
+        set => SetMinutes(value, 5000, v => settings.AiLimits.AntigravityDailyTurns = v, settings.AiLimits.AntigravityDailyTurns);
+    }
+
+    public int AntigravityWeeklyTurns
+    {
+        get => settings.AiLimits.AntigravityWeeklyTurns;
+        set => SetMinutes(value, 20000, v => settings.AiLimits.AntigravityWeeklyTurns = v, settings.AiLimits.AntigravityWeeklyTurns);
     }
 
     // ---------- World clocks ----------

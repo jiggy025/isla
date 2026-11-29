@@ -116,6 +116,7 @@ public sealed class SettingsService
 
         s.Widgets = NormalizeWidgets(s.Widgets);
         s.GeneralApps = NormalizeGeneralApps(s.GeneralApps);
+        s.AiLimits = NormalizeAiLimits(s.AiLimits);
         s.HideAgainSeconds = Math.Clamp(s.HideAgainSeconds, 0, 60);
         if (s.FloatingCenterXDip is not { } fx || s.FloatingTopDip is not { } fy
             || !double.IsFinite(fx) || !double.IsFinite(fy)
@@ -217,6 +218,42 @@ public sealed class SettingsService
         }
 
         return result;
+    }
+
+    private static AiLimitsSettings NormalizeAiLimits(AiLimitsSettings? input)
+    {
+        var a = input ?? new AiLimitsSettings();
+        a.ClaudeDailyTokens = Math.Clamp(a.ClaudeDailyTokens, 100_000L, 500_000_000L);
+        a.ClaudeWeeklyTokens = Math.Clamp(a.ClaudeWeeklyTokens, 100_000L, 2_000_000_000L);
+        a.AntigravityDailyTurns = Math.Clamp(a.AntigravityDailyTurns, 1, 5_000);
+        a.AntigravityWeeklyTurns = Math.Clamp(a.AntigravityWeeklyTurns, 1, 20_000);
+
+        var custom = new List<CustomAiLimitSetting>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "claude", "codex", "antigravity" };
+        foreach (var entry in a.CustomAgents ?? [])
+        {
+            if (entry is null || string.IsNullOrWhiteSpace(entry.Key))
+            {
+                continue;
+            }
+            var key = AppTileMatcher.CanonicalKey(entry.Key, null, null);
+            if (key.Length == 0 || !seen.Add(key))
+            {
+                continue;
+            }
+            var displayName = string.IsNullOrWhiteSpace(entry.DisplayName)
+                ? char.ToUpperInvariant(key[0]) + key[1..]
+                : entry.DisplayName.Trim();
+            custom.Add(new CustomAiLimitSetting
+            {
+                Key = key,
+                DisplayName = displayName,
+                DailyTurns = Math.Clamp(entry.DailyTurns, 1, 5_000),
+                WeeklyTurns = Math.Clamp(entry.WeeklyTurns, 1, 20_000),
+            });
+        }
+        a.CustomAgents = custom;
+        return a;
     }
 
     private static void TryIo(Action action)
