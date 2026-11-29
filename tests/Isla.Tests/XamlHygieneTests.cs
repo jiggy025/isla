@@ -72,4 +72,13 @@ public class XamlHygieneTests
         Assert.Contains("AccentBrush", text);
         Assert.Contains("{DynamicResource IslaForeground}", text);
     }
+
+    [Fact]
+    public void IslandWindow_exposes_ExpandedHeader_drag_bar()
+    {
+        var islandPath = Path.Combine(SourceRoot(), "Island", "IslandWindow.xaml");
+        var text = File.ReadAllText(islandPath, Encoding.UTF8);
+
+        Assert.Contains("x:Name=\"ExpandedHeader\"", text);
+    }
 }

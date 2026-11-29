@@ -50,7 +50,7 @@
 
                 <!-- Expanded: header with title, page dots + quiet settings gear, then the selected widget. -->
                 <DockPanel x:Name="ExpandedContent" Margin="20,14,20,16" Visibility="Collapsed">
-                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+                    <DockPanel x:Name="ExpandedHeader" DockPanel.Dock="Top" Margin="0,0,0,10" Background="Transparent" Cursor="Hand">
                         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
                             <ItemsControl ItemsSource="{Binding Widgets}" VerticalAlignment="Center">
                                 <ItemsControl.ItemsPanel>
