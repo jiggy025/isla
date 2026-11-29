@@ -183,14 +183,20 @@ public static class IslandDragRules
 /// <summary>When to tuck the island away again after it was brought back or became idle.</summary>
 public static class HoverPolicy
 {
-    /// <summary>True when the idle auto-hide countdown should be armed (startup, collapse, restore, or slider change).</summary>
-    public static bool ShouldArmAutoHide(IslandState state, int seconds) =>
-        seconds > 0 && state == IslandState.Collapsed;
+    /// <summary>True when the idle auto-hide countdown should be armed (only while docked as Notch).</summary>
+    public static bool ShouldArmAutoHide(IslandState state, int seconds, IslandShape shape = IslandShape.Notch) =>
+        seconds > 0 && state == IslandState.Collapsed && shape == IslandShape.Notch;
 
     /// <param name="seconds">The "auto-hide after" setting; 0 = off.</param>
-    public static bool ShouldHideAgain(IslandState state, bool mouseOver, TimeSpan sinceRestore, int seconds) =>
+    public static bool ShouldHideAgain(
+        IslandState state,
+        bool mouseOver,
+        TimeSpan sinceRestore,
+        int seconds,
+        IslandShape shape = IslandShape.Notch) =>
         seconds > 0
-        && state == IslandState.Collapsed // not while you have it open or a peek is showing
+        && shape == IslandShape.Notch
+        && state == IslandState.Collapsed // not while you have it open, peeking, or floating
         && !mouseOver
         && sinceRestore >= TimeSpan.FromSeconds(seconds);
 }

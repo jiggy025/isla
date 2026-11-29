@@ -143,4 +143,14 @@ public class IslandGesturesTests
     [InlineData(true, 0x02)]
     public void PrimaryMouseButtonVirtualKey_respects_windows_button_swap(bool swapped, int expectedVk) =>
         Assert.Equal(expectedVk, IslandDragRules.PrimaryMouseButtonVirtualKey(swapped));
+
+    [Fact]
+    public void Auto_hide_is_skipped_while_floating()
+    {
+        Assert.False(HoverPolicy.ShouldArmAutoHide(IslandState.Collapsed, seconds: 3, shape: IslandShape.Floating));
+        Assert.False(HoverPolicy.ShouldHideAgain(IslandState.Collapsed, mouseOver: false, TimeSpan.FromSeconds(10), seconds: 3, shape: IslandShape.Floating));
+
+        Assert.True(HoverPolicy.ShouldArmAutoHide(IslandState.Collapsed, seconds: 3, shape: IslandShape.Notch));
+        Assert.True(HoverPolicy.ShouldHideAgain(IslandState.Collapsed, mouseOver: false, TimeSpan.FromSeconds(3), seconds: 3, shape: IslandShape.Notch));
+    }
 }
