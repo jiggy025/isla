@@ -90,18 +90,21 @@ public sealed class SettingsViewModel : ObservableObject
     private readonly IStartupRegistration startup;
     private readonly Action<AppSettings> apply;
     private readonly IAiStatusLineController? statusLineController;
+    private readonly Action<string>? onStatusLineConnected;
 
     public SettingsViewModel(
         AppSettings settings,
         IStartupRegistration startup,
         IReadOnlyList<MonitorInfo> monitors,
         Action<AppSettings> apply,
-        IAiStatusLineController? statusLineController = null)
+        IAiStatusLineController? statusLineController = null,
+        Action<string>? onStatusLineConnected = null)
     {
         this.settings = settings;
         this.startup = startup;
         this.apply = apply;
         this.statusLineController = statusLineController;
+        this.onStatusLineConnected = onStatusLineConnected;
 
         backgroundHex = settings.BackgroundColor;
         textHex = settings.TextColor ?? "";
@@ -425,6 +428,10 @@ public sealed class SettingsViewModel : ObservableObject
             StatusLineError = null;
             OnPropertyChanged(propertyName);
             apply(settings);
+            if (connect)
+            {
+                onStatusLineConnected?.Invoke(providerId);
+            }
         }
         else
         {

@@ -304,6 +304,9 @@ public class SettingsViewModelTests
         public HashSet<string> Connected { get; } = new(StringComparer.OrdinalIgnoreCase);
         public string? FailNextWith { get; set; }
 
+        public string? ResolveCliExecutablePath(string providerId) =>
+            InstalledClis.Contains(providerId) ? $@"C:\fake\{providerId}.exe" : null;
+
         public bool IsCliInstalled(string providerId) => InstalledClis.Contains(providerId);
 
         public bool IsConnected(string providerId) => Connected.Contains(providerId);

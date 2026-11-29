@@ -126,6 +126,32 @@ public class AiLimitsWidgetViewModelTests
         Assert.Contains(nameof(AiProviderRowViewModel.StatusHint), changed);
     }
 
+    private sealed class FakeProber : IAiLimitsCliProber
+    {
+        public List<(string ProviderId, bool Force)> Calls { get; } = [];
+        public bool? IsAuthLoggedIn(string providerId) => null;
+
+        public Task<bool> ProbeAsync(string providerId, bool force = false, CancellationToken ct = default)
+        {
+            Calls.Add((providerId, force));
+            return Task.FromResult(true);
+        }
+    }
+
+    [Fact]
+    public async Task RefreshCommand_probes_connected_providers_with_force_and_refreshes()
+    {
+        var clock = new FakeClock(new DateTimeOffset(2026, 11, 29, 10, 0, 0, TimeSpan.Zero));
+        var provider = new FakeProvider("antigravity", [Snap("antigravity", "Antigravity", fiveHourUsedPct: 40, weeklyUsedPct: 60)]);
+        var prober = new FakeProber();
+        var vm = new AiLimitsWidgetViewModel([provider], clock, prober);
+
+        await vm.RefreshCommand.ExecuteAsync(null);
+
+        Assert.Contains(("antigravity", true), prober.Calls);
+        Assert.Single(vm.Providers);
+    }
+
     [Fact]
     public void Disabled_peeking_suppresses_threshold_peeks()
     {

@@ -12,6 +12,7 @@ namespace Isla.Widgets.AiLimits;
 /// </summary>
 public interface IAiStatusLineController
 {
+    string? ResolveCliExecutablePath(string providerId);
     bool IsCliInstalled(string providerId);
     bool IsConnected(string providerId);
     bool Connect(string providerId, out string? error);
@@ -44,12 +45,14 @@ public sealed class FileAiStatusLineController : IAiStatusLineController
         this.explicitSearchDirectories = searchDirectories;
     }
 
-    public bool IsCliInstalled(string providerId)
+    public bool IsCliInstalled(string providerId) => ResolveCliExecutablePath(providerId) is not null;
+
+    public string? ResolveCliExecutablePath(string providerId)
     {
         var names = ExecutableNamesFor(providerId);
         if (names is null)
         {
-            return false;
+            return null;
         }
 
         foreach (var dir in GetSearchDirectories(providerId))
@@ -63,9 +66,10 @@ public sealed class FileAiStatusLineController : IAiStatusLineController
             {
                 try
                 {
-                    if (File.Exists(Path.Combine(dir, exeName)))
+                    var candidate = Path.Combine(dir, exeName);
+                    if (File.Exists(candidate))
                     {
-                        return true;
+                        return candidate;
                     }
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
@@ -74,7 +78,7 @@ public sealed class FileAiStatusLineController : IAiStatusLineController
             }
         }
 
-        return false;
+        return null;
     }
 
     /// <summary>

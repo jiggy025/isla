@@ -145,13 +145,15 @@ public partial class App : Application
         var statusLineController = new FileAiStatusLineController();
         statusLineController.EnsureDefaultConnections(settings.AiLimits);
         aiStatusLineController = statusLineController;
+        var cliProber = new ProcessAiLimitsCliProber(statusLineController);
         aiLimits = new AiLimitsWidgetViewModel(
             [
-                new StatusLineCacheUsageProvider("antigravity", "Antigravity", () => settings.AiLimits, aiStatusLineController),
-                new StatusLineCacheUsageProvider("claude", "Claude", () => settings.AiLimits, aiStatusLineController),
+                new StatusLineCacheUsageProvider("antigravity", "Antigravity", () => settings.AiLimits, aiStatusLineController, isAuthLoggedIn: cliProber.IsAuthLoggedIn),
+                new StatusLineCacheUsageProvider("claude", "Claude", () => settings.AiLimits, aiStatusLineController, isAuthLoggedIn: cliProber.IsAuthLoggedIn),
                 new CodexUsageProvider(getSettings: () => settings.AiLimits),
             ],
-            systemClock);
+            systemClock,
+            cliProber);
         claudePipe.EventReceived += (_, evt) =>
         {
             if (string.Equals(evt.EventName, HookFraming.RateLimitsUpdatedEventName, StringComparison.Ordinal))
@@ -218,7 +220,7 @@ public partial class App : Application
         ApplySettings(settings, save: false);
         window.Show();
         SyncMediaVisualizer();
-        _ = aiLimits.RefreshAsync();
+        _ = aiLimits.ProbeAndRefreshAsync(force: true);
 
         StartClockTimer();
         StartFullScreenWatcher();
@@ -252,7 +254,8 @@ public partial class App : Application
             new RegistryStartupRegistration(),
             MonitorService.GetMonitors(),
             ApplySettings,
-            aiStatusLineController);
+            aiStatusLineController,
+            providerId => _ = aiLimits?.ProbeProviderAndRefreshAsync(providerId, force: true));
         settingsViewModel = vm;
         settingsWindow = new SettingsWindow(vm, () => OpenSettingsFile(settingsService.FilePath), () => Shutdown());
         settingsWindow.Closed += (_, _) =>
@@ -373,14 +376,14 @@ public partial class App : Application
             && island.State == IslandState.Expanded
             && ReferenceEquals(island.SelectedWidget, aiLimits))
         {
-            _ = aiLimits.RefreshAsync();
+            _ = aiLimits.ProbeAndRefreshAsync(force: false);
         }
     }
 
     private void StartAiLimitsRefreshTimer(AiLimitsWidgetViewModel limitsWidget)
     {
         aiLimitsTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(60) };
-        aiLimitsTimer.Tick += (_, _) => _ = limitsWidget.RefreshAsync();
+        aiLimitsTimer.Tick += (_, _) => _ = limitsWidget.ProbeAndRefreshAsync(force: false);
         aiLimitsTimer.Start();
     }
 

@@ -25,6 +25,9 @@ public sealed class AiUsageProvidersTests : IDisposable
         public HashSet<string> InstalledClis { get; } = new(StringComparer.OrdinalIgnoreCase);
         public HashSet<string> Connected { get; } = new(StringComparer.OrdinalIgnoreCase);
 
+        public string? ResolveCliExecutablePath(string providerId) =>
+            InstalledClis.Contains(providerId) ? $@"C:\fake\{providerId}.exe" : null;
+
         public bool IsCliInstalled(string providerId) => InstalledClis.Contains(providerId);
 
         public bool IsConnected(string providerId) => Connected.Contains(providerId);
@@ -233,5 +236,60 @@ public sealed class AiUsageProvidersTests : IDisposable
         Assert.True(controller.Disconnect("antigravity", out var discAgyErr));
         Assert.Null(discAgyErr);
         Assert.False(controller.IsConnected("antigravity"));
+    }
+
+    [Fact]
+    public async Task ProcessAiLimitsCliProber_runs_agy_models_with_cooldown_and_checks_claude_auth()
+    {
+        var controller = new FakeStatusLineController();
+        controller.InstalledClis.Add("antigravity");
+        controller.InstalledClis.Add("claude");
+        controller.Connected.Add("antigravity");
+        controller.Connected.Add("claude");
+
+        var calls = new List<(string Exe, string Args)>();
+        var now = new DateTimeOffset(2026, 11, 29, 10, 0, 0, TimeSpan.Zero);
+
+        var prober = new ProcessAiLimitsCliProber(
+            controller,
+            runProcess: (exe, args, _, _) =>
+            {
+                calls.Add((exe, args));
+                var stdout = args.Contains("auth status") ? "{\"loggedIn\":false}" : "gemini-4-neon-high";
+                return Task.FromResult((0, stdout));
+            },
+            utcNow: () => now);
+
+        // Antigravity probe invokes "models" silently.
+        Assert.True(await prober.ProbeAsync("antigravity", force: false));
+        Assert.Single(calls);
+        Assert.Equal("models", calls[0].Args);
+
+        // Second non-forced probe within cooldown is skipped.
+        now = now.AddSeconds(30);
+        Assert.False(await prober.ProbeAsync("antigravity", force: false));
+        Assert.Single(calls);
+
+        // Forced probe bypasses cooldown.
+        Assert.True(await prober.ProbeAsync("antigravity", force: true));
+        Assert.Equal(2, calls.Count);
+
+        // Claude probe checks "auth status" and records logged-out state for StatusLineCacheUsageProvider hint.
+        Assert.True(await prober.ProbeAsync("claude", force: true));
+        Assert.Equal("auth status", calls[2].Args);
+        Assert.False(prober.IsAuthLoggedIn("claude"));
+
+        var cachePath = Path.Combine(tempDir, "empty-cache.json");
+        var settings = new AiLimitsSettings();
+        var claudeProvider = new StatusLineCacheUsageProvider(
+            "claude",
+            "Claude",
+            () => settings,
+            controller,
+            cachePath,
+            isAuthLoggedIn: prober.IsAuthLoggedIn);
+
+        var snap = Assert.Single(claudeProvider.ReadSnapshots(now));
+        Assert.Equal("Sign in: claude auth login", snap.StatusHint);
     }
 }

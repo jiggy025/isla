@@ -14,19 +14,22 @@ public sealed class StatusLineCacheUsageProvider : IAiUsageProvider
     private readonly Func<AiLimitsSettings> getSettings;
     private readonly IAiStatusLineController? statusLineController;
     private readonly string cachePath;
+    private readonly Func<string, bool?>? isAuthLoggedIn;
 
     public StatusLineCacheUsageProvider(
         string providerId,
         string displayName,
         Func<AiLimitsSettings> getSettings,
         IAiStatusLineController? statusLineController = null,
-        string? cachePath = null)
+        string? cachePath = null,
+        Func<string, bool?>? isAuthLoggedIn = null)
     {
         this.providerId = providerId;
         this.displayName = displayName;
         this.getSettings = getSettings;
         this.statusLineController = statusLineController;
         this.cachePath = cachePath ?? AiLimitsCacheStore.DefaultCachePath;
+        this.isAuthLoggedIn = isAuthLoggedIn;
     }
 
     public string ProviderId => providerId;
@@ -47,7 +50,10 @@ public sealed class StatusLineCacheUsageProvider : IAiUsageProvider
             }
             else if (statusLineController?.IsConnected(providerId) == true)
             {
-                hint = "Waiting for CLI session";
+                hint = string.Equals(providerId, HookFraming.DefaultAgent, StringComparison.OrdinalIgnoreCase)
+                       && isAuthLoggedIn?.Invoke(providerId) == false
+                    ? "Sign in: claude auth login"
+                    : "Waiting for CLI session";
             }
             else
             {

@@ -136,18 +136,21 @@ public sealed class AiLimitsWidgetViewModel : ObservableObject, IWidget, IPeekSo
 {
     private readonly IReadOnlyList<IAiUsageProvider> providers;
     private readonly IClock clock;
+    private readonly IAiLimitsCliProber? cliProber;
     private readonly HashSet<string> seenAlerts = new(StringComparer.Ordinal);
     private bool initialized;
     private int refreshInFlight;
 
     public AiLimitsWidgetViewModel(
         IReadOnlyList<IAiUsageProvider> providers,
-        IClock clock)
+        IClock clock,
+        IAiLimitsCliProber? cliProber = null)
     {
         this.providers = providers;
         this.clock = clock;
+        this.cliProber = cliProber;
 
-        RefreshCommand = new AsyncRelayCommand(RefreshAsync);
+        RefreshCommand = new AsyncRelayCommand(() => ProbeAndRefreshAsync(force: true));
     }
 
     public string Id => WidgetIds.AiLimits;
@@ -195,6 +198,39 @@ public sealed class AiLimitsWidgetViewModel : ObservableObject, IWidget, IPeekSo
         {
             Volatile.Write(ref refreshInFlight, 0);
         }
+    }
+
+    /// <summary>
+    /// Refreshes local caches immediately, then silently probes connected CLIs (such as
+    /// <c>agy.exe models</c>) off the UI thread and refreshes again if any probe ran.
+    /// </summary>
+    public async Task ProbeAndRefreshAsync(bool force = false, CancellationToken ct = default)
+    {
+        await RefreshAsync();
+        if (cliProber is null)
+        {
+            return;
+        }
+
+        var probeTasks = providers.Select(p => cliProber.ProbeAsync(p.ProviderId, force, ct)).ToArray();
+        var results = await Task.WhenAll(probeTasks);
+        if (results.Any(ran => ran))
+        {
+            await RefreshAsync();
+        }
+    }
+
+    /// <summary>Silently probes a single provider (e.g. immediately after enabling its toggle in Settings).</summary>
+    public async Task ProbeProviderAndRefreshAsync(string providerId, bool force = true, CancellationToken ct = default)
+    {
+        if (cliProber is null)
+        {
+            await RefreshAsync();
+            return;
+        }
+
+        await cliProber.ProbeAsync(providerId, force, ct);
+        await RefreshAsync();
     }
 
     private List<AiProviderSnapshot> CollectSnapshots(DateTimeOffset now)
