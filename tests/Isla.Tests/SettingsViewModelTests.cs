@@ -2,6 +2,7 @@ using System.Windows;
 using Isla.Interop;
 using Isla.Island;
 using Isla.Settings;
+using Isla.Updates;
 using Isla.Widgets.AiLimits;
 
 namespace Isla.Tests;
@@ -402,5 +403,30 @@ public class SettingsViewModelTests
         vm.ShowWelcomeCommand.Execute(null);
 
         Assert.Equal(1, opened);
+    }
+
+    [Fact]
+    public async Task Update_commands_reflect_AppUpdateService_state()
+    {
+        var restarted = false;
+        var updateService = new AppUpdateService(
+            currentVersion: "1.0.0",
+            hasPackageIdentity: false,
+            isVelopackInstalled: true,
+            checkForUpdateAsync: () => Task.FromResult<string?>("1.2.0"),
+            downloadUpdateAsync: () => Task.CompletedTask,
+            applyAndRestart: () => restarted = true);
+
+        var vm = new SettingsViewModel(settings, startup, [Display2, Display1], _ => applies++, updateService: updateService);
+        Assert.Equal("v1.0.0", vm.AppVersionText);
+        Assert.True(vm.CanCheckForUpdates);
+        Assert.False(vm.IsUpdateReady);
+
+        await vm.CheckUpdatesCommand.ExecuteAsync(null);
+        Assert.True(vm.IsUpdateReady);
+        Assert.Contains("1.2.0", vm.UpdateStatusText);
+
+        vm.RestartToUpdateCommand.Execute(null);
+        Assert.True(restarted);
     }
 }

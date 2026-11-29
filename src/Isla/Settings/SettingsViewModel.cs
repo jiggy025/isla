@@ -1,8 +1,10 @@
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Isla.Interop;
 using Isla.Island;
+using Isla.Updates;
 using Isla.Widgets.AiLimits;
 
 namespace Isla.Settings;
@@ -92,6 +94,7 @@ public sealed class SettingsViewModel : ObservableObject
     private readonly IAiStatusLineController? statusLineController;
     private readonly Action<string>? onStatusLineConnected;
     private readonly Action? onShowWelcome;
+    private readonly IAppUpdateService? updateService;
 
     public SettingsViewModel(
         AppSettings settings,
@@ -100,7 +103,8 @@ public sealed class SettingsViewModel : ObservableObject
         Action<AppSettings> apply,
         IAiStatusLineController? statusLineController = null,
         Action<string>? onStatusLineConnected = null,
-        Action? onShowWelcome = null)
+        Action? onShowWelcome = null,
+        IAppUpdateService? updateService = null)
     {
         this.settings = settings;
         this.startup = startup;
@@ -108,6 +112,11 @@ public sealed class SettingsViewModel : ObservableObject
         this.statusLineController = statusLineController;
         this.onStatusLineConnected = onStatusLineConnected;
         this.onShowWelcome = onShowWelcome;
+        this.updateService = updateService;
+        if (this.updateService is not null)
+        {
+            this.updateService.PropertyChanged += OnUpdateServicePropertyChanged;
+        }
 
         backgroundHex = settings.BackgroundColor;
         textHex = settings.TextColor ?? "";
@@ -130,6 +139,30 @@ public sealed class SettingsViewModel : ObservableObject
         AddClockCommand = new RelayCommand(AddClock);
         RemoveClockCommand = new RelayCommand<string>(RemoveClock);
         ShowWelcomeCommand = new RelayCommand(() => this.onShowWelcome?.Invoke());
+        CheckUpdatesCommand = new AsyncRelayCommand(async () =>
+        {
+            if (this.updateService is not null)
+            {
+                await this.updateService.CheckAndDownloadAsync();
+            }
+        });
+        RestartToUpdateCommand = new RelayCommand(() => this.updateService?.ApplyAndRestart());
+    }
+
+    public void Detach()
+    {
+        if (updateService is not null)
+        {
+            updateService.PropertyChanged -= OnUpdateServicePropertyChanged;
+        }
+    }
+
+    private void OnUpdateServicePropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        OnPropertyChanged(nameof(UpdateStatusText));
+        OnPropertyChanged(nameof(CanCheckForUpdates));
+        OnPropertyChanged(nameof(IsUpdateReady));
+        OnPropertyChanged(nameof(ShowCheckUpdatesButton));
     }
 
     // ---------- Navigation ----------
@@ -380,6 +413,14 @@ public sealed class SettingsViewModel : ObservableObject
     }
 
     public IRelayCommand ShowWelcomeCommand { get; }
+    public IAsyncRelayCommand CheckUpdatesCommand { get; }
+    public IRelayCommand RestartToUpdateCommand { get; }
+
+    public string AppVersionText => $"v{updateService?.CurrentVersion ?? "1.0.0"}";
+    public string UpdateStatusText => updateService?.StatusText ?? "Portable / dev build";
+    public bool CanCheckForUpdates => updateService is { IsUpdateSupported: true } && updateService.State is not (UpdateState.Checking or UpdateState.Downloading or UpdateState.UpdateReady);
+    public bool IsUpdateReady => updateService?.State == UpdateState.UpdateReady;
+    public bool ShowCheckUpdatesButton => updateService is { IsUpdateSupported: true } && !IsUpdateReady;
 
     private string? statusLineError;
     public string? StatusLineError { get => statusLineError; private set => SetProperty(ref statusLineError, value); }

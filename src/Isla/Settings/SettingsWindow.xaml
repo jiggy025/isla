@@ -491,6 +491,28 @@
                                                    Style="{StaticResource Hint}" />
                                     </StackPanel>
                                 </DockPanel>
+
+                                <Border Style="{StaticResource CardDivider}" />
+
+                                <DockPanel>
+                                    <Button DockPanel.Dock="Right" Style="{StaticResource DarkButton}"
+                                            Content="Restart to update" Command="{Binding RestartToUpdateCommand}"
+                                            Visibility="{Binding IsUpdateReady, Converter={StaticResource BoolToVis}}"
+                                            VerticalAlignment="Center" />
+                                    <Button DockPanel.Dock="Right" Style="{StaticResource DarkButton}"
+                                            Content="Check" Command="{Binding CheckUpdatesCommand}"
+                                            IsEnabled="{Binding CanCheckForUpdates}"
+                                            Visibility="{Binding ShowCheckUpdatesButton, Converter={StaticResource BoolToVis}}"
+                                            VerticalAlignment="Center" />
+                                    <StackPanel Margin="0,0,14,0">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="Updates" Style="{StaticResource RowTitle}" />
+                                            <TextBlock Text="{Binding AppVersionText}" FontSize="11" Foreground="#66FFFFFF"
+                                                       Margin="8,0,0,0" VerticalAlignment="Center" />
+                                        </StackPanel>
+                                        <TextBlock Text="{Binding UpdateStatusText}" Style="{StaticResource Hint}" />
+                                    </StackPanel>
+                                </DockPanel>
                             </StackPanel>
                         </Border>
 

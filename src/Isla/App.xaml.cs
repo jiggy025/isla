@@ -7,6 +7,7 @@ using Isla.Interop;
 using Isla.Island;
 using Isla.Onboarding;
 using Isla.Settings;
+using Isla.Updates;
 using Isla.Widgets.AiLimits;
 using Isla.Widgets.Claude;
 using Isla.Widgets.ClockBattery;
@@ -61,6 +62,7 @@ public partial class App : Application
     private ProcessAiLimitsCliProber? aiCliProber;
     private AiLimitsWidgetViewModel? aiLimits;
     private ShellProcessLauncher? appShellLauncher;
+    private AppUpdateService? appUpdateService;
     private DispatcherTimer? aiLimitsTimer;
     private Win32RecentAppsTracker? recentApps;
     private GeneralSpaceViewModel? general;
@@ -245,6 +247,12 @@ public partial class App : Application
             ShowOnboarding();
         }
 
+        appUpdateService = AppUpdateService.CreateDefault();
+        if (appUpdateService.IsUpdateSupported)
+        {
+            _ = CheckUpdatesAfterStartupAsync(appUpdateService);
+        }
+
         StartClockTimer();
         StartFullScreenWatcher();
         SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
@@ -279,11 +287,13 @@ public partial class App : Application
             ApplySettings,
             aiStatusLineController,
             providerId => _ = aiLimits?.ProbeProviderAndRefreshAsync(providerId, force: true),
-            ShowOnboarding);
+            ShowOnboarding,
+            appUpdateService);
         settingsViewModel = vm;
         settingsWindow = new SettingsWindow(vm, () => OpenSettingsFile(settingsService.FilePath), () => Shutdown());
         settingsWindow.Closed += (_, _) =>
         {
+            vm.Detach();
             settingsWindow = null;
             settingsViewModel = null;
         };
@@ -492,6 +502,18 @@ public partial class App : Application
             && ReferenceEquals(island.SelectedWidget, aiLimits))
         {
             _ = aiLimits.ProbeAndRefreshAsync(force: false);
+        }
+    }
+
+    private static async Task CheckUpdatesAfterStartupAsync(AppUpdateService service)
+    {
+        try
+        {
+            await Task.Delay(TimeSpan.FromSeconds(10));
+            await service.CheckAndDownloadAsync();
+        }
+        catch
+        {
         }
     }
 
