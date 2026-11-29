@@ -1,11 +1,12 @@
 using System.Text.Json;
+using Isla.Settings;
 
 namespace Isla.Widgets.AiLimits;
 
 /// <summary>
 /// Reads Codex local session logs (<c>~/.codex/sessions/**/*.jsonl</c>) for server-reported
-/// 5-hour (<c>primary</c>) and 7-day (<c>secondary</c>) rate-limit percentages and reset timestamps.
-/// Automatically reports 0% for windows whose <c>resets_at</c> has already passed.
+/// 5-hour (<c>primary</c>) and weekly (<c>secondary</c>) rate-limit percentages and reset timestamps.
+/// Automatically reports 0% used ("Ready") for windows whose <c>resets_at</c> has already passed.
 /// </summary>
 public sealed class CodexUsageProvider : IAiUsageProvider
 {
@@ -14,21 +15,24 @@ public sealed class CodexUsageProvider : IAiUsageProvider
     private sealed record CachedFile(DateTime LastWriteUtc, long Length, CodexRateLimitSample? Latest);
 
     private readonly string sessionsRoot;
+    private readonly Func<AiLimitsSettings> getSettings;
     private readonly object cacheLock = new();
     private readonly Dictionary<string, CachedFile> fileCache = new(StringComparer.OrdinalIgnoreCase);
 
-    public CodexUsageProvider(string? sessionsRoot = null)
+    public CodexUsageProvider(string? sessionsRoot = null, Func<AiLimitsSettings>? getSettings = null)
     {
         this.sessionsRoot = sessionsRoot ?? Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
             ".codex",
             "sessions");
+        this.getSettings = getSettings ?? (() => new AiLimitsSettings());
     }
 
     public string ProviderId => "codex";
 
     public IReadOnlyList<AiProviderSnapshot> ReadSnapshots(DateTimeOffset now)
     {
+        var showRemaining = (getSettings() ?? new AiLimitsSettings()).ShowRemainingPercent;
         var hasDir = Directory.Exists(sessionsRoot);
         CodexRateLimitSample? newest = null;
 
@@ -40,50 +44,63 @@ public sealed class CodexUsageProvider : IAiUsageProvider
                 if (sample is not null && (newest is null || sample.RecordedAt > newest.RecordedAt))
                 {
                     newest = sample;
-                    // Files are sorted newest-first; once we have a fresh sample from the newest file, keep checking only files newer than RecordedAt.
+                    // Files are sorted newest-first; once we have a fresh sample from the newest file, stop scanning older files.
                     break;
                 }
             }
         }
 
-        var primary = BuildWindow(newest?.Primary, defaultLabel: "5h", now);
-        var secondary = BuildWindow(newest?.Secondary, defaultLabel: "7d", now);
-        var planSuffix = !string.IsNullOrWhiteSpace(newest?.PlanType) ? $" · {newest!.PlanType}" : "";
+        var fiveHour = BuildWindow(newest?.Primary, defaultLabel: "5h limit", keyPrefix: "5h", now, showRemaining);
+        var weekly = BuildWindow(newest?.Secondary, defaultLabel: "Weekly limit", keyPrefix: "7d", now, showRemaining);
 
         return
         [
             new AiProviderSnapshot(
                 ProviderId: ProviderId,
                 DisplayName: "Codex",
-                SourceLabel: $"5h / 7d{planSuffix}",
-                Primary: primary,
-                Secondary: secondary,
-                HasData: newest is not null),
+                BadgeText: AiUsageFormatting.CapitalizeLabel(newest?.PlanType),
+                FiveHour: fiveHour,
+                Weekly: weekly,
+                HasData: newest is not null,
+                StatusHint: newest is null ? "No local Codex logs yet" : null),
         ];
     }
 
-    private static UsageWindow BuildWindow(RateWindowData? data, string defaultLabel, DateTimeOffset now)
+    private static UsageWindow BuildWindow(
+        RateWindowData? data,
+        string defaultLabel,
+        string keyPrefix,
+        DateTimeOffset now,
+        bool showRemaining)
     {
         if (data is null)
         {
-            return new UsageWindow(defaultLabel, 0, "0%", "no data", $"{defaultLabel}:none");
+            return new UsageWindow(defaultLabel, 0.0, "\u2014", "", $"{keyPrefix}:none", showRemaining, HasData: false);
         }
 
         var label = data.WindowMinutes switch
         {
-            >= 1440 => $"{Math.Max(1, data.WindowMinutes / 1440)}d",
-            >= 60 => $"{Math.Max(1, data.WindowMinutes / 60)}h",
-            > 0 => $"{data.WindowMinutes}m",
+            >= 10080 => "Weekly limit",
+            >= 1440 => $"{Math.Max(1, data.WindowMinutes / 1440)}d limit",
+            >= 60 => $"{Math.Max(1, data.WindowMinutes / 60)}h limit",
+            > 0 => $"{data.WindowMinutes}m limit",
             _ => defaultLabel,
         };
 
-        var resetAt = DateTimeOffset.FromUnixTimeSeconds(data.ResetsAtUnix);
-        var expired = now >= resetAt;
-        var pct = expired ? 0.0 : Math.Max(0.0, data.UsedPercent);
-        var resetText = expired ? "ready" : AiUsageFormatting.FormatCountdown(resetAt - now);
-        var key = expired ? $"{label}:expired:{data.ResetsAtUnix}" : $"{label}:{data.ResetsAtUnix}";
+        DateTimeOffset? resetAt = data.ResetsAtUnix > 0
+            ? DateTimeOffset.FromUnixTimeSeconds(data.ResetsAtUnix)
+            : null;
+        var expired = resetAt.HasValue && now >= resetAt.Value;
+        var pct = expired ? 0.0 : Math.Clamp(data.UsedPercent, 0.0, 100.0);
+        var valueText = AiUsageFormatting.FormatPercent(pct, showRemaining);
+        var resetText = expired
+            ? "Ready"
+            : AiUsageFormatting.FormatResetText(resetAt, now, pct);
+        var key = resetAt.HasValue
+            ? $"{keyPrefix}:{(expired ? "expired:" : "")}{data.ResetsAtUnix}"
+            : $"{keyPrefix}:open";
 
-        return new UsageWindow(label, pct, $"{pct:0.#}%", resetText, key);
+        return new UsageWindow(label, pct, valueText, resetText, key, showRemaining, HasData: true);
     }
 
     private CodexRateLimitSample? ReadLatestSampleCached(FileInfo file)

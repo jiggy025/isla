@@ -1,6 +1,7 @@
+using System.Text.Json.Nodes;
+using Isla.Hook;
 using Isla.Settings;
 using Isla.Widgets.AiLimits;
-using Isla.Widgets.Claude;
 
 namespace Isla.Tests;
 
@@ -19,40 +20,96 @@ public sealed class AiUsageProvidersTests : IDisposable
         }
     }
 
-    [Fact]
-    public void ClaudeCodeUsageProvider_deduplicates_message_ids_and_splits_day_vs_week()
+    private sealed class FakeStatusLineController : IAiStatusLineController
     {
-        var projectsDir = Path.Combine(tempDir, "claude-projects", "proj-a");
-        Directory.CreateDirectory(projectsDir);
+        public HashSet<string> Connected { get; } = new(StringComparer.OrdinalIgnoreCase);
 
-        var now = new DateTimeOffset(2026, 11, 29, 12, 0, 0, TimeSpan.Zero);
-        var todayTs = now.AddHours(-2).ToString("O");
-        var earlierThisWeekTs = now.AddDays(-2).ToString("O");
-        var lastWeekTs = now.AddDays(-10).ToString("O");
+        public bool IsConnected(string providerId) => Connected.Contains(providerId);
 
-        var lines = new[]
+        public bool Connect(string providerId, out string? error)
         {
-            "{\"type\":\"assistant\",\"timestamp\":\"" + todayTs + "\",\"message\":{\"id\":\"msg_1\",\"model\":\"claude-opus-5-5\",\"usage\":{\"input_tokens\":100,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":1000,\"output_tokens\":50}}}",
-            "{\"type\":\"assistant\",\"timestamp\":\"" + todayTs + "\",\"message\":{\"id\":\"msg_1\",\"model\":\"claude-opus-5-5\",\"usage\":{\"input_tokens\":200,\"cache_creation_input_tokens\":500,\"cache_read_input_tokens\":1000,\"output_tokens\":300}}}",
-            "{\"type\":\"assistant\",\"timestamp\":\"" + earlierThisWeekTs + "\",\"message\":{\"id\":\"msg_2\",\"model\":\"claude-opus-5-5\",\"usage\":{\"input_tokens\":1000,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":1500,\"output_tokens\":500}}}",
-            "{\"type\":\"assistant\",\"timestamp\":\"" + lastWeekTs + "\",\"message\":{\"id\":\"msg_old\",\"model\":\"claude-opus-5-5\",\"usage\":{\"input_tokens\":99999,\"output_tokens\":99999}}}",
-            "{\"type\":\"user\",\"timestamp\":\"2026-11-29T10:00:00Z\"}",
-            "not valid json",
-        };
-        File.WriteAllLines(Path.Combine(projectsDir, "session.jsonl"), lines);
+            error = null;
+            Connected.Add(providerId);
+            return true;
+        }
 
-        var settings = new AiLimitsSettings { ClaudeDailyTokens = 10_000, ClaudeWeeklyTokens = 10_000 };
-        var provider = new ClaudeCodeUsageProvider(() => settings, Path.Combine(tempDir, "claude-projects"));
-
-        var snap = Assert.Single(provider.ReadSnapshots(now));
-        Assert.Equal("claude", snap.ProviderId);
-        Assert.True(snap.HasData);
-        Assert.Equal(20.0, snap.Primary.Percent, 1);
-        Assert.Equal(50.0, snap.Secondary.Percent, 1);
+        public bool Disconnect(string providerId, out string? error)
+        {
+            error = null;
+            Connected.Remove(providerId);
+            return true;
+        }
     }
 
     [Fact]
-    public void CodexUsageProvider_reads_rate_limits_and_zeroes_expired_windows()
+    public void StatusLineCacheUsageProvider_reports_connect_hint_then_waiting_hint_before_first_snapshot()
+    {
+        var cachePath = Path.Combine(tempDir, "ai-limits-cache.json");
+        var controller = new FakeStatusLineController();
+        var settings = new AiLimitsSettings { ShowRemainingPercent = true };
+        var provider = new StatusLineCacheUsageProvider("antigravity", "Antigravity", () => settings, controller, cachePath);
+        var now = new DateTimeOffset(2026, 11, 29, 10, 0, 0, TimeSpan.Zero);
+
+        var notConnected = Assert.Single(provider.ReadSnapshots(now));
+        Assert.False(notConnected.HasData);
+        Assert.Equal("Connect in Settings", notConnected.StatusHint);
+        Assert.False(notConnected.FiveHour.HasData);
+        Assert.Equal("\u2014", notConnected.FiveHour.ValueText);
+
+        controller.Connected.Add("antigravity");
+        var waiting = Assert.Single(provider.ReadSnapshots(now));
+        Assert.False(waiting.HasData);
+        Assert.Equal("Waiting for CLI session", waiting.StatusHint);
+    }
+
+    [Fact]
+    public void StatusLineCacheUsageProvider_formats_remaining_vs_used_and_auto_resets_expired_windows()
+    {
+        var cachePath = Path.Combine(tempDir, "ai-limits-cache.json");
+        var now = new DateTimeOffset(2026, 11, 29, 10, 0, 0, TimeSpan.Zero);
+        AiLimitsCacheStore.Upsert(
+            cachePath,
+            new StatusLineLimitSnapshot(
+                "antigravity",
+                "Gemini Models",
+                new StatusLineLimitWindow(36.0, now.AddHours(3).AddMinutes(18)),
+                new StatusLineLimitWindow(62.0, now.AddDays(4).AddHours(22)),
+                now));
+
+        var settings = new AiLimitsSettings { ShowRemainingPercent = true };
+        var provider = new StatusLineCacheUsageProvider("antigravity", "Antigravity", () => settings, cachePath: cachePath);
+
+        var remainingSnap = Assert.Single(provider.ReadSnapshots(now));
+        Assert.True(remainingSnap.HasData);
+        Assert.Null(remainingSnap.StatusHint);
+        Assert.Equal("Gemini Models", remainingSnap.BadgeText);
+        Assert.Equal("5h limit", remainingSnap.FiveHour.Label);
+        Assert.Equal("64% left", remainingSnap.FiveHour.ValueText);
+        Assert.Equal("Resets in 3h 18m", remainingSnap.FiveHour.ResetText);
+        Assert.Equal(0.64, remainingSnap.FiveHour.FillFraction, 2);
+        Assert.Equal("Weekly limit", remainingSnap.Weekly.Label);
+        Assert.Equal("38% left", remainingSnap.Weekly.ValueText);
+        Assert.Equal("Resets in 4d 22h", remainingSnap.Weekly.ResetText);
+        Assert.Equal(0.38, remainingSnap.Weekly.FillFraction, 2);
+
+        // Toggle to "% used" mode.
+        settings.ShowRemainingPercent = false;
+        var usedSnap = Assert.Single(provider.ReadSnapshots(now));
+        Assert.Equal("36%", usedSnap.FiveHour.ValueText);
+        Assert.Equal(0.36, usedSnap.FiveHour.FillFraction, 2);
+        Assert.Equal("62%", usedSnap.Weekly.ValueText);
+
+        // Advance past the 5h reset timestamp -> 5h auto-resets to 0% used / Ready while Weekly stays intact.
+        var afterFiveHourReset = now.AddHours(4);
+        var expiredSnap = Assert.Single(provider.ReadSnapshots(afterFiveHourReset));
+        Assert.Equal(0.0, expiredSnap.FiveHour.UsedPercent, 2);
+        Assert.Equal("0%", expiredSnap.FiveHour.ValueText);
+        Assert.Equal("Ready", expiredSnap.FiveHour.ResetText);
+        Assert.Equal(62.0, expiredSnap.Weekly.UsedPercent, 2);
+    }
+
+    [Fact]
+    public void CodexUsageProvider_reads_rate_limits_respects_show_remaining_and_zeroes_expired_windows()
     {
         var sessionsDir = Path.Combine(tempDir, "codex-sessions", "2026", "11", "29");
         Directory.CreateDirectory(sessionsDir);
@@ -64,50 +121,63 @@ public sealed class AiUsageProvidersTests : IDisposable
         var line = "{\"timestamp\":\"" + now.ToString("O") + "\",\"type\":\"event_msg\",\"payload\":{\"type\":\"token_count\",\"info\":null,\"rate_limits\":{\"limit_id\":\"codex\",\"primary\":{\"used_percent\":35.5,\"window_minutes\":300,\"resets_at\":" + primaryResetFuture + "},\"secondary\":{\"used_percent\":62.0,\"window_minutes\":10080,\"resets_at\":" + secondaryResetFuture + "},\"plan_type\":\"plus\"}}}";
         File.WriteAllText(Path.Combine(sessionsDir, "rollout-1.jsonl"), line + "\n");
 
-        var provider = new CodexUsageProvider(Path.Combine(tempDir, "codex-sessions"));
+        var settings = new AiLimitsSettings { ShowRemainingPercent = true };
+        var provider = new CodexUsageProvider(Path.Combine(tempDir, "codex-sessions"), () => settings);
 
         var live = Assert.Single(provider.ReadSnapshots(now));
         Assert.Equal("codex", live.ProviderId);
         Assert.True(live.HasData);
-        Assert.Equal(35.5, live.Primary.Percent, 1);
-        Assert.Equal(62.0, live.Secondary.Percent, 1);
-        Assert.Contains("2h", live.Primary.ResetText);
+        Assert.Equal("Plus", live.BadgeText);
+        Assert.Equal("5h limit", live.FiveHour.Label);
+        Assert.Equal(35.5, live.FiveHour.UsedPercent, 1);
+        Assert.Equal("64% left", live.FiveHour.ValueText);
+        Assert.Equal("Resets in 2h 15m", live.FiveHour.ResetText);
+        Assert.Equal("Weekly limit", live.Weekly.Label);
+        Assert.Equal(62.0, live.Weekly.UsedPercent, 1);
+        Assert.Equal("38% left", live.Weekly.ValueText);
 
+        settings.ShowRemainingPercent = false;
         var afterPrimaryReset = now.AddHours(3);
         var updated = Assert.Single(provider.ReadSnapshots(afterPrimaryReset));
-        Assert.Equal(0.0, updated.Primary.Percent, 1);
-        Assert.Equal(62.0, updated.Secondary.Percent, 1);
+        Assert.Equal(0.0, updated.FiveHour.UsedPercent, 1);
+        Assert.Equal("0%", updated.FiveHour.ValueText);
+        Assert.Equal("Ready", updated.FiveHour.ResetText);
+        Assert.Equal(62.0, updated.Weekly.UsedPercent, 1);
+        Assert.Equal("62%", updated.Weekly.ValueText);
     }
 
     [Fact]
-    public void HookActivityUsageProvider_persists_turns_supports_manual_and_custom_agents()
+    public void FileAiStatusLineController_connects_backs_up_and_disconnects_claude_and_antigravity()
     {
-        var storePath = Path.Combine(tempDir, "ai-usage.json");
-        var settings = new AiLimitsSettings
-        {
-            AntigravityDailyTurns = 10,
-            AntigravityWeeklyTurns = 50,
-            CustomAgents = [new CustomAiLimitSetting { Key = "cursor", DisplayName = "Cursor", DailyTurns = 20, WeeklyTurns = 100 }],
-        };
+        var claudeSettings = Path.Combine(tempDir, ".claude", "settings.json");
+        var agySettings = Path.Combine(tempDir, ".gemini", "antigravity-cli", "settings.json");
+        var fakeHook = Path.Combine(tempDir, "Isla.Hook.exe");
+        File.WriteAllText(fakeHook, "stub");
+        Directory.CreateDirectory(Path.GetDirectoryName(claudeSettings)!);
+        File.WriteAllText(claudeSettings, "{\"theme\":\"dark\"}");
 
-        var now = new DateTimeOffset(2026, 11, 29, 12, 0, 0, TimeSpan.Zero);
-        var provider = new HookActivityUsageProvider(storePath, () => settings);
+        var controller = new FileAiStatusLineController(claudeSettings, agySettings, () => fakeHook);
 
-        provider.RecordHookEvent(new ClaudeHookEvent("s1", "", "UserPromptSubmit", null, null, null, now.AddMinutes(-30), Agent: "antigravity"));
-        provider.RecordHookEvent(new ClaudeHookEvent("s1", "", "PreToolUse", null, "read_file", null, now.AddMinutes(-29), Agent: "antigravity"));
-        provider.IncrementManual("antigravity", now.AddMinutes(-5));
-        provider.RecordHookEvent(new ClaudeHookEvent("c1", "", "UserPromptSubmit", null, null, null, now.AddMinutes(-10), Agent: "cursor"));
+        Assert.False(controller.IsConnected("claude"));
+        Assert.False(controller.IsConnected("antigravity"));
 
-        var reloaded = new HookActivityUsageProvider(storePath, () => settings);
-        var snapshots = reloaded.ReadSnapshots(now);
+        Assert.True(controller.Connect("claude", out var claudeErr));
+        Assert.Null(claudeErr);
+        Assert.True(controller.IsConnected("claude"));
+        Assert.True(File.Exists(claudeSettings + ".bak"));
+        Assert.Equal("dark", JsonNode.Parse(File.ReadAllText(claudeSettings))!["theme"]!.GetValue<string>());
 
-        Assert.Equal(2, snapshots.Count);
-        var ag = snapshots.Single(s => s.ProviderId == "antigravity");
-        Assert.True(ag.SupportsManualIncrement);
-        Assert.Equal(20.0, ag.Primary.Percent, 1);
-        Assert.Equal(4.0, ag.Secondary.Percent, 1);
+        Assert.True(controller.Connect("antigravity", out var agyErr));
+        Assert.Null(agyErr);
+        Assert.True(controller.IsConnected("antigravity"));
+        Assert.True(File.Exists(agySettings));
 
-        var cursor = snapshots.Single(s => s.ProviderId == "cursor");
-        Assert.Equal(5.0, cursor.Primary.Percent, 1);
+        Assert.True(controller.Disconnect("claude", out var discErr));
+        Assert.Null(discErr);
+        Assert.False(controller.IsConnected("claude"));
+
+        Assert.True(controller.Disconnect("antigravity", out var discAgyErr));
+        Assert.Null(discAgyErr);
+        Assert.False(controller.IsConnected("antigravity"));
     }
 }

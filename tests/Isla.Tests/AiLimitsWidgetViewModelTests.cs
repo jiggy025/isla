@@ -19,20 +19,29 @@ public class AiLimitsWidgetViewModelTests
         public IReadOnlyList<AiProviderSnapshot> ReadSnapshots(DateTimeOffset now) => Snapshots;
     }
 
-    private static AiProviderSnapshot Snap(string id, string name, double dailyPct, double weeklyPct, string dayKey = "2026-11-29", string weekKey = "2026-W48") =>
+    private static AiProviderSnapshot Snap(
+        string id,
+        string name,
+        double fiveHourUsedPct,
+        double weeklyUsedPct,
+        string fiveHourKey = "5h:1",
+        string weekKey = "7d:1",
+        bool hasData = true,
+        string? statusHint = null) =>
         new(
             ProviderId: id,
             DisplayName: name,
-            SourceLabel: "tokens",
-            Primary: new UsageWindow("Today", dailyPct, $"{dailyPct:0}%", "resets 12h", dayKey),
-            Secondary: new UsageWindow("Week", weeklyPct, $"{weeklyPct:0}%", "resets Mon", weekKey),
-            HasData: true);
+            BadgeText: hasData ? "Pro" : "",
+            FiveHour: new UsageWindow("5h limit", fiveHourUsedPct, $"{fiveHourUsedPct:0}%", "Resets in 3h 18m", fiveHourKey, ShowRemaining: false, HasData: hasData),
+            Weekly: new UsageWindow("Weekly limit", weeklyUsedPct, $"{weeklyUsedPct:0}%", "Resets in 4d 22h", weekKey, ShowRemaining: false, HasData: hasData),
+            HasData: hasData,
+            StatusHint: statusHint);
 
     [Fact]
     public void Startup_refresh_populates_providers_without_peeking_already_high_usage()
     {
         var clock = new FakeClock(new DateTimeOffset(2026, 11, 29, 10, 0, 0, TimeSpan.Zero));
-        var provider = new FakeProvider("claude", [Snap("claude", "Claude Code", dailyPct: 85, weeklyPct: 40)]);
+        var provider = new FakeProvider("claude", [Snap("claude", "Claude", fiveHourUsedPct: 85, weeklyUsedPct: 40)]);
         var vm = new AiLimitsWidgetViewModel([provider], clock);
 
         var peeks = 0;
@@ -44,7 +53,8 @@ public class AiLimitsWidgetViewModelTests
         Assert.Equal(WidgetPriority.Never, vm.Priority);
         Assert.False(vm.IsActive);
         Assert.Single(vm.Providers);
-        Assert.Equal(UsageAlertLevel.Warning, vm.Providers[0].PrimaryAlertLevel);
+        Assert.Equal(UsageAlertLevel.Warning, vm.Providers[0].FiveHourAlertLevel);
+        Assert.Equal("Pro", vm.Providers[0].BadgeText);
         Assert.Equal(0, peeks); // quiet on initial load
     }
 
@@ -52,7 +62,7 @@ public class AiLimitsWidgetViewModelTests
     public void Crossing_80_and_100_peeks_once_per_window_and_resets_on_new_window_key()
     {
         var clock = new FakeClock(new DateTimeOffset(2026, 11, 29, 10, 0, 0, TimeSpan.Zero));
-        var provider = new FakeProvider("codex", [Snap("codex", "Codex", dailyPct: 50, weeklyPct: 30, dayKey: "w1")]);
+        var provider = new FakeProvider("codex", [Snap("codex", "Codex", fiveHourUsedPct: 50, weeklyUsedPct: 30, fiveHourKey: "w1")]);
         var vm = new AiLimitsWidgetViewModel([provider], clock);
 
         var peeks = new List<AiLimitPeekInfo>();
@@ -62,18 +72,18 @@ public class AiLimitsWidgetViewModelTests
         Assert.Empty(peeks);
 
         // Cross 80% -> peek once.
-        provider.Snapshots = [Snap("codex", "Codex", dailyPct: 82, weeklyPct: 30, dayKey: "w1")];
+        provider.Snapshots = [Snap("codex", "Codex", fiveHourUsedPct: 82, weeklyUsedPct: 30, fiveHourKey: "w1")];
         vm.Refresh();
         Assert.Single(peeks);
         Assert.Equal(UsageAlertLevel.Warning, peeks[0].AlertLevel);
 
         // Still in 80..99% same window -> no duplicate peek.
-        provider.Snapshots = [Snap("codex", "Codex", dailyPct: 91, weeklyPct: 30, dayKey: "w1")];
+        provider.Snapshots = [Snap("codex", "Codex", fiveHourUsedPct: 91, weeklyUsedPct: 30, fiveHourKey: "w1")];
         vm.Refresh();
         Assert.Single(peeks);
 
         // Cross 100% -> peek once for Reached.
-        provider.Snapshots = [Snap("codex", "Codex", dailyPct: 100, weeklyPct: 30, dayKey: "w1")];
+        provider.Snapshots = [Snap("codex", "Codex", fiveHourUsedPct: 100, weeklyUsedPct: 30, fiveHourKey: "w1")];
         vm.Refresh();
         Assert.Equal(2, peeks.Count);
         Assert.Equal(UsageAlertLevel.Reached, peeks[1].AlertLevel);
@@ -83,23 +93,51 @@ public class AiLimitsWidgetViewModelTests
         Assert.Equal(2, peeks.Count);
 
         // New reset window hits 80% -> peeks cleanly for the new window.
-        provider.Snapshots = [Snap("codex", "Codex", dailyPct: 80, weeklyPct: 30, dayKey: "w2")];
+        provider.Snapshots = [Snap("codex", "Codex", fiveHourUsedPct: 80, weeklyUsedPct: 30, fiveHourKey: "w2")];
         vm.Refresh();
         Assert.Equal(3, peeks.Count);
+    }
+
+    [Fact]
+    public void In_place_refresh_updates_badge_and_status_hint_and_never_peeks_empty_windows()
+    {
+        var clock = new FakeClock(new DateTimeOffset(2026, 11, 29, 10, 0, 0, TimeSpan.Zero));
+        var provider = new FakeProvider(
+            "antigravity",
+            [Snap("antigravity", "Antigravity", fiveHourUsedPct: 0, weeklyUsedPct: 0, hasData: false, statusHint: "Connect in Settings")]);
+        var vm = new AiLimitsWidgetViewModel([provider], clock);
+
+        vm.Refresh();
+        var row = Assert.Single(vm.Providers);
+        Assert.False(row.HasData);
+        Assert.Equal("Connect in Settings", row.StatusHint);
+
+        var changed = new List<string?>();
+        row.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+        provider.Snapshots = [Snap("antigravity", "Antigravity", fiveHourUsedPct: 36, weeklyUsedPct: 62, hasData: true, statusHint: null)];
+        vm.Refresh();
+
+        Assert.Same(row, vm.Providers[0]);
+        Assert.True(row.HasData);
+        Assert.Null(row.StatusHint);
+        Assert.Equal("Pro", row.BadgeText);
+        Assert.Contains(nameof(AiProviderRowViewModel.BadgeText), changed);
+        Assert.Contains(nameof(AiProviderRowViewModel.StatusHint), changed);
     }
 
     [Fact]
     public void Disabled_peeking_suppresses_threshold_peeks()
     {
         var clock = new FakeClock(new DateTimeOffset(2026, 11, 29, 10, 0, 0, TimeSpan.Zero));
-        var provider = new FakeProvider("claude", [Snap("claude", "Claude Code", dailyPct: 40, weeklyPct: 20)]);
+        var provider = new FakeProvider("claude", [Snap("claude", "Claude", fiveHourUsedPct: 40, weeklyUsedPct: 20)]);
         var vm = new AiLimitsWidgetViewModel([provider], clock) { IsPeekingEnabled = false };
 
         var peeks = 0;
         vm.PeekRequested += (_, _) => peeks++;
 
         vm.Refresh();
-        provider.Snapshots = [Snap("claude", "Claude Code", dailyPct: 100, weeklyPct: 20)];
+        provider.Snapshots = [Snap("claude", "Claude", fiveHourUsedPct: 100, weeklyUsedPct: 20)];
         vm.Refresh();
 
         Assert.Equal(0, peeks);

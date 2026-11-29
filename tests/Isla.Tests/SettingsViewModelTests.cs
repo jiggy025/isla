@@ -2,6 +2,7 @@ using System.Windows;
 using Isla.Interop;
 using Isla.Island;
 using Isla.Settings;
+using Isla.Widgets.AiLimits;
 
 namespace Isla.Tests;
 
@@ -297,23 +298,57 @@ public class SettingsViewModelTests
         Assert.Equal(0, applies);
     }
 
-    [Fact]
-    public void Ai_limits_settings_are_exposed_clamped_and_applied()
+    private sealed class FakeStatusLine : IAiStatusLineController
     {
-        var vm = Make();
+        public HashSet<string> Connected { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public string? FailNextWith { get; set; }
+
+        public bool IsConnected(string providerId) => Connected.Contains(providerId);
+
+        public bool Connect(string providerId, out string? error)
+        {
+            if (FailNextWith is not null)
+            {
+                error = FailNextWith;
+                FailNextWith = null;
+                return false;
+            }
+            error = null;
+            Connected.Add(providerId);
+            return true;
+        }
+
+        public bool Disconnect(string providerId, out string? error)
+        {
+            error = null;
+            Connected.Remove(providerId);
+            return true;
+        }
+    }
+
+    [Fact]
+    public void Ai_limits_settings_and_statusline_toggles_are_exposed_and_applied()
+    {
+        var statusLine = new FakeStatusLine();
+        var vm = new SettingsViewModel(settings, startup, [Display2, Display1], _ => applies++, statusLine);
         Assert.Contains(vm.Widgets, w => w.Id == WidgetIds.AiLimits && w.DisplayName == "AI Limits");
 
         vm.AiLimitPeeksEnabled = false;
-        vm.ClaudeDailyMillionTokens = 10;
-        vm.ClaudeWeeklyMillionTokens = 60;
-        vm.AntigravityDailyTurns = 80;
-        vm.AntigravityWeeklyTurns = 400;
-
+        vm.AiShowRemainingPercent = false;
         Assert.False(settings.AiLimits.LimitPeeksEnabled);
-        Assert.Equal(10_000_000, settings.AiLimits.ClaudeDailyTokens);
-        Assert.Equal(60_000_000, settings.AiLimits.ClaudeWeeklyTokens);
-        Assert.Equal(80, settings.AiLimits.AntigravityDailyTurns);
-        Assert.Equal(400, settings.AiLimits.AntigravityWeeklyTurns);
-        Assert.Equal(5, applies);
+        Assert.False(settings.AiLimits.ShowRemainingPercent);
+
+        vm.ClaudeStatusLineConnected = true;
+        vm.AntigravityStatusLineConnected = true;
+        Assert.True(vm.ClaudeStatusLineConnected);
+        Assert.True(vm.AntigravityStatusLineConnected);
+        Assert.Null(vm.StatusLineError);
+        Assert.Equal(4, applies);
+
+        statusLine.FailNextWith = "Could not find Isla.Hook.exe";
+        vm.ClaudeStatusLineConnected = false;
+        vm.ClaudeStatusLineConnected = true;
+        Assert.False(vm.ClaudeStatusLineConnected);
+        Assert.Equal("Could not find Isla.Hook.exe", vm.StatusLineError);
     }
 }

@@ -298,7 +298,7 @@ public sealed class SettingsServiceTests : IDisposable
     }
 
     [Fact]
-    public void Load_round_trips_and_clamps_ai_limits_settings()
+    public void Load_round_trips_ai_limits_settings_and_ignores_legacy_keys()
     {
         var svc = new SettingsService(tempDir);
         svc.Save(new AppSettings
@@ -306,27 +306,17 @@ public sealed class SettingsServiceTests : IDisposable
             AiLimits = new AiLimitsSettings
             {
                 LimitPeeksEnabled = false,
-                ClaudeDailyTokens = 8_000_000,
-                ClaudeWeeklyTokens = 40_000_000,
-                AntigravityDailyTurns = 75,
-                AntigravityWeeklyTurns = 350,
-                CustomAgents = [new CustomAiLimitSetting { Key = "cursor", DisplayName = "Cursor", DailyTurns = 40, WeeklyTurns = 200 }],
+                ShowRemainingPercent = false,
             },
         });
 
         var loaded = svc.Load().AiLimits;
         Assert.False(loaded.LimitPeeksEnabled);
-        Assert.Equal(8_000_000, loaded.ClaudeDailyTokens);
-        Assert.Equal(40_000_000, loaded.ClaudeWeeklyTokens);
-        Assert.Equal(75, loaded.AntigravityDailyTurns);
-        Assert.Equal(350, loaded.AntigravityWeeklyTurns);
-        var custom = Assert.Single(loaded.CustomAgents);
-        Assert.Equal("cursor", custom.Key);
+        Assert.False(loaded.ShowRemainingPercent);
 
-        File.WriteAllText(SettingsFile, "{ \"AiLimits\": { \"ClaudeDailyTokens\": -5, \"AntigravityDailyTurns\": 0, \"CustomAgents\": [null, { \"Key\": \" \" }] } }");
-        var clamped = svc.Load().AiLimits;
-        Assert.True(clamped.ClaudeDailyTokens >= 100_000);
-        Assert.True(clamped.AntigravityDailyTurns >= 1);
-        Assert.Empty(clamped.CustomAgents);
+        File.WriteAllText(SettingsFile, "{ \"AiLimits\": { \"ClaudeDailyTokens\": 5000000, \"AntigravityDailyTurns\": 50 } }");
+        var upgraded = svc.Load().AiLimits;
+        Assert.True(upgraded.LimitPeeksEnabled);
+        Assert.True(upgraded.ShowRemainingPercent);
     }
 }

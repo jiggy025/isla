@@ -99,22 +99,9 @@ public sealed class TimerSettings
     public int RoundsBeforeLongBreak { get; set; } = 4;
 }
 
-/// <summary>Configured daily/weekly budgets and alert behavior for the AI Limits widget.</summary>
+/// <summary>Display and alert preferences for the real AI Limits widget.</summary>
 public sealed class AiLimitsSettings
 {
     public bool LimitPeeksEnabled { get; set; } = true;
-    public long ClaudeDailyTokens { get; set; } = 5_000_000;
-    public long ClaudeWeeklyTokens { get; set; } = 25_000_000;
-    public int AntigravityDailyTurns { get; set; } = 50;
-    public int AntigravityWeeklyTurns { get; set; } = 250;
-    public List<CustomAiLimitSetting> CustomAgents { get; set; } = [];
-}
-
-/// <summary>One custom turn-based AI limit tracker configured by the user.</summary>
-public sealed class CustomAiLimitSetting
-{
-    public string Key { get; set; } = "";
-    public string DisplayName { get; set; } = "";
-    public int DailyTurns { get; set; } = 50;
-    public int WeeklyTurns { get; set; } = 250;
+    public bool ShowRemainingPercent { get; set; } = true;
 }

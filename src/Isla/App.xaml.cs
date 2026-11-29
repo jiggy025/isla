@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
+using Isla.Hook;
 using Isla.Interop;
 using Isla.Island;
 using Isla.Settings;
@@ -54,7 +55,7 @@ public partial class App : Application
     private ClaudePipeServer? claudePipe;
     private ClaudeCodeWidgetViewModel? claude;
     private DispatcherTimer? claudePruneTimer;
-    private HookActivityUsageProvider? aiHookUsage;
+    private IAiStatusLineController? aiStatusLineController;
     private AiLimitsWidgetViewModel? aiLimits;
     private DispatcherTimer? aiLimitsTimer;
     private Win32RecentAppsTracker? recentApps;
@@ -141,19 +142,20 @@ public partial class App : Application
         claudePipe = new ClaudePipeServer(ClaudePipeServer.DefaultPipeName, errorLog);
         claude = new ClaudeCodeWidgetViewModel(claudePipe, systemClock, soundPlayer, () => settings.AlertSound);
 
-        aiHookUsage = new HookActivityUsageProvider(Path.Combine(folder, "ai-usage.json"), () => settings.AiLimits);
+        aiStatusLineController = new FileAiStatusLineController();
         aiLimits = new AiLimitsWidgetViewModel(
             [
-                new ClaudeCodeUsageProvider(() => settings.AiLimits),
-                new CodexUsageProvider(),
-                aiHookUsage,
+                new StatusLineCacheUsageProvider("antigravity", "Antigravity", () => settings.AiLimits, aiStatusLineController),
+                new StatusLineCacheUsageProvider("claude", "Claude", () => settings.AiLimits, aiStatusLineController),
+                new CodexUsageProvider(getSettings: () => settings.AiLimits),
             ],
-            systemClock,
-            agentKey => aiHookUsage.IncrementManual(agentKey, systemClock.Now));
+            systemClock);
         claudePipe.EventReceived += (_, evt) =>
         {
-            aiHookUsage.RecordHookEvent(evt);
-            aiLimits.Refresh();
+            if (string.Equals(evt.EventName, HookFraming.RateLimitsUpdatedEventName, StringComparison.Ordinal))
+            {
+                aiLimits.Refresh();
+            }
         };
 
         claudePipe.Start(); // subscribe ClaudeCodeWidgetViewModel and AI usage tracker first so no early event is missed
@@ -243,7 +245,12 @@ public partial class App : Application
             return;
         }
 
-        var vm = new SettingsViewModel(settings, new RegistryStartupRegistration(), MonitorService.GetMonitors(), ApplySettings);
+        var vm = new SettingsViewModel(
+            settings,
+            new RegistryStartupRegistration(),
+            MonitorService.GetMonitors(),
+            ApplySettings,
+            aiStatusLineController);
         settingsViewModel = vm;
         settingsWindow = new SettingsWindow(vm, () => OpenSettingsFile(settingsService.FilePath), () => Shutdown());
         settingsWindow.Closed += (_, _) =>

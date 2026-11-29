@@ -9,35 +9,43 @@ public enum UsageAlertLevel
     Reached,
 }
 
-/// <summary>One daily/5-hour or weekly/7-day usage window for a single AI provider.</summary>
+/// <summary>One 5-hour or weekly subscription rate-limit window for a single AI provider.</summary>
 public sealed record UsageWindow(
     string Label,
-    double Percent,
-    string SummaryText,
+    double UsedPercent,
+    string ValueText,
     string ResetText,
-    string WindowKey)
+    string WindowKey,
+    bool ShowRemaining = true,
+    bool HasData = true)
 {
-    public UsageAlertLevel AlertLevel => Percent switch
-    {
-        >= 100.0 => UsageAlertLevel.Reached,
-        >= 80.0 => UsageAlertLevel.Warning,
-        _ => UsageAlertLevel.Normal,
-    };
+    public double RemainingPercent => Math.Clamp(100.0 - UsedPercent, 0.0, 100.0);
 
-    public double FillFraction => Math.Clamp(Percent / 100.0, 0.0, 1.0);
+    public UsageAlertLevel AlertLevel => !HasData
+        ? UsageAlertLevel.Normal
+        : UsedPercent switch
+        {
+            >= 100.0 => UsageAlertLevel.Reached,
+            >= 80.0 => UsageAlertLevel.Warning,
+            _ => UsageAlertLevel.Normal,
+        };
+
+    public double FillFraction => !HasData
+        ? 0.0
+        : Math.Clamp((ShowRemaining ? RemainingPercent : UsedPercent) / 100.0, 0.0, 1.0);
 }
 
-/// <summary>Current usage snapshot for one AI provider shown in the AI Limits widget.</summary>
+/// <summary>Current subscription limit snapshot for one AI provider shown in the AI Limits widget.</summary>
 public sealed record AiProviderSnapshot(
     string ProviderId,
     string DisplayName,
-    string SourceLabel,
-    UsageWindow Primary,
-    UsageWindow Secondary,
+    string BadgeText,
+    UsageWindow FiveHour,
+    UsageWindow Weekly,
     bool HasData,
-    bool SupportsManualIncrement = false);
+    string? StatusHint = null);
 
-/// <summary>Pluggable source of daily/weekly usage snapshots for one or more AI tools.</summary>
+/// <summary>Pluggable source of real subscription limit snapshots for one or more AI tools.</summary>
 public interface IAiUsageProvider
 {
     string ProviderId { get; }
@@ -45,56 +53,70 @@ public interface IAiUsageProvider
     IReadOnlyList<AiProviderSnapshot> ReadSnapshots(DateTimeOffset now);
 }
 
-/// <summary>Shared date-window and human-readable formatting helpers for AI usage meters.</summary>
+/// <summary>Shared formatting helpers for subscription rate-limit windows.</summary>
 public static class AiUsageFormatting
 {
-    public static DateTimeOffset DayStart(DateTimeOffset now) =>
-        new(now.Year, now.Month, now.Day, 0, 0, 0, now.Offset);
-
-    public static DateTimeOffset WeekStart(DateTimeOffset now)
+    public static string FormatPercent(double usedPercent, bool showRemaining)
     {
-        var daysSinceMonday = ((int)now.DayOfWeek + 6) % 7;
-        return DayStart(now).AddDays(-daysSinceMonday);
+        var clampedUsed = Math.Clamp(usedPercent, 0.0, 100.0);
+        if (showRemaining)
+        {
+            var remaining = Math.Round(100.0 - clampedUsed);
+            return $"{remaining:0}% left";
+        }
+
+        return $"{Math.Round(clampedUsed):0}%";
     }
 
-    public static string DayKey(DateTimeOffset now) =>
-        DayStart(now).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-
-    public static string WeekKey(DateTimeOffset now)
+    public static string FormatResetText(DateTimeOffset? resetsAt, DateTimeOffset now, double usedPercent)
     {
-        var start = WeekStart(now);
-        return $"W-{start:yyyy-MM-dd}";
-    }
+        if (resetsAt is null)
+        {
+            return usedPercent <= 0.0 ? "Starts with your first message" : "";
+        }
 
-    public static string FormatTokens(long tokens)
-    {
-        if (tokens >= 1_000_000)
+        if (now >= resetsAt.Value)
         {
-            var m = tokens / 1_000_000.0;
-            return m >= 10 ? $"{m:0.#}M" : $"{m:0.##}M";
+            return "Ready";
         }
-        if (tokens >= 1_000)
-        {
-            var k = tokens / 1_000.0;
-            return k >= 100 ? $"{k:0}k" : $"{k:0.#}k";
-        }
-        return tokens.ToString(CultureInfo.InvariantCulture);
+
+        return FormatCountdown(resetsAt.Value - now);
     }
 
     public static string FormatCountdown(TimeSpan remaining)
     {
         if (remaining <= TimeSpan.Zero)
         {
-            return "ready";
+            return "Ready";
         }
+
         if (remaining.TotalDays >= 1)
         {
-            return $"resets {(int)remaining.TotalDays}d {remaining.Hours}h";
+            var days = (int)remaining.TotalDays;
+            return remaining.Hours > 0
+                ? $"Resets in {days}d {remaining.Hours}h"
+                : $"Resets in {days}d";
         }
+
         if (remaining.TotalHours >= 1)
         {
-            return $"resets {(int)remaining.TotalHours}h {remaining.Minutes}m";
+            var hours = (int)remaining.TotalHours;
+            return remaining.Minutes > 0
+                ? $"Resets in {hours}h {remaining.Minutes}m"
+                : $"Resets in {hours}h";
         }
-        return $"resets {Math.Max(1, remaining.Minutes)}m";
+
+        return $"Resets in {Math.Max(1, remaining.Minutes)}m";
+    }
+
+    public static string CapitalizeLabel(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return "";
+        }
+
+        var trimmed = raw.Trim();
+        return char.ToUpper(trimmed[0], CultureInfo.InvariantCulture) + trimmed[1..];
     }
 }

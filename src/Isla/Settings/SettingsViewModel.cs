@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Isla.Interop;
 using Isla.Island;
+using Isla.Widgets.AiLimits;
 
 namespace Isla.Settings;
 
@@ -88,12 +89,19 @@ public sealed class SettingsViewModel : ObservableObject
     private readonly AppSettings settings;
     private readonly IStartupRegistration startup;
     private readonly Action<AppSettings> apply;
+    private readonly IAiStatusLineController? statusLineController;
 
-    public SettingsViewModel(AppSettings settings, IStartupRegistration startup, IReadOnlyList<MonitorInfo> monitors, Action<AppSettings> apply)
+    public SettingsViewModel(
+        AppSettings settings,
+        IStartupRegistration startup,
+        IReadOnlyList<MonitorInfo> monitors,
+        Action<AppSettings> apply,
+        IAiStatusLineController? statusLineController = null)
     {
         this.settings = settings;
         this.startup = startup;
         this.apply = apply;
+        this.statusLineController = statusLineController;
 
         backgroundHex = settings.BackgroundColor;
         textHex = settings.TextColor ?? "";
@@ -352,28 +360,56 @@ public sealed class SettingsViewModel : ObservableObject
         set => Change(settings.AiLimits.LimitPeeksEnabled != value, () => settings.AiLimits.LimitPeeksEnabled = value);
     }
 
-    public int ClaudeDailyMillionTokens
+    public bool AiShowRemainingPercent
     {
-        get => (int)Math.Clamp(Math.Round(settings.AiLimits.ClaudeDailyTokens / 1_000_000.0), 1, 500);
-        set => SetMinutes(value, 500, v => settings.AiLimits.ClaudeDailyTokens = v * 1_000_000L, ClaudeDailyMillionTokens);
+        get => settings.AiLimits.ShowRemainingPercent;
+        set => Change(settings.AiLimits.ShowRemainingPercent != value, () => settings.AiLimits.ShowRemainingPercent = value);
     }
 
-    public int ClaudeWeeklyMillionTokens
+    private string? statusLineError;
+    public string? StatusLineError { get => statusLineError; private set => SetProperty(ref statusLineError, value); }
+
+    public bool ClaudeStatusLineConnected
     {
-        get => (int)Math.Clamp(Math.Round(settings.AiLimits.ClaudeWeeklyTokens / 1_000_000.0), 1, 2000);
-        set => SetMinutes(value, 2000, v => settings.AiLimits.ClaudeWeeklyTokens = v * 1_000_000L, ClaudeWeeklyMillionTokens);
+        get => statusLineController?.IsConnected("claude") ?? false;
+        set => SetStatusLineConnected("claude", value, nameof(ClaudeStatusLineConnected));
     }
 
-    public int AntigravityDailyTurns
+    public bool AntigravityStatusLineConnected
     {
-        get => settings.AiLimits.AntigravityDailyTurns;
-        set => SetMinutes(value, 5000, v => settings.AiLimits.AntigravityDailyTurns = v, settings.AiLimits.AntigravityDailyTurns);
+        get => statusLineController?.IsConnected("antigravity") ?? false;
+        set => SetStatusLineConnected("antigravity", value, nameof(AntigravityStatusLineConnected));
     }
 
-    public int AntigravityWeeklyTurns
+    private void SetStatusLineConnected(string providerId, bool connect, string propertyName)
     {
-        get => settings.AiLimits.AntigravityWeeklyTurns;
-        set => SetMinutes(value, 20000, v => settings.AiLimits.AntigravityWeeklyTurns = v, settings.AiLimits.AntigravityWeeklyTurns);
+        if (statusLineController is null)
+        {
+            OnPropertyChanged(propertyName);
+            return;
+        }
+
+        var current = statusLineController.IsConnected(providerId);
+        if (current == connect)
+        {
+            return;
+        }
+
+        var ok = connect
+            ? statusLineController.Connect(providerId, out var error)
+            : statusLineController.Disconnect(providerId, out error);
+
+        if (ok)
+        {
+            StatusLineError = null;
+            OnPropertyChanged(propertyName);
+            apply(settings);
+        }
+        else
+        {
+            StatusLineError = error ?? "Failed to update statusLine configuration.";
+            OnPropertyChanged(propertyName);
+        }
     }
 
     // ---------- World clocks ----------

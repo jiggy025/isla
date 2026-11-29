@@ -6,7 +6,7 @@ using Isla.Widgets.ClockBattery;
 
 namespace Isla.Widgets.AiLimits;
 
-/// <summary>Compact alert info displayed in the 340x64 peek card when an AI hits 80% or 100%.</summary>
+/// <summary>Compact alert info displayed in the 340x64 peek card when an AI hits 80% or 100% used.</summary>
 public sealed record AiLimitPeekInfo(
     string ProviderName,
     string Headline,
@@ -23,93 +23,131 @@ public sealed class AiProviderRowViewModel : ObservableObject
     public AiProviderRowViewModel(AiProviderSnapshot snapshot) => Update(snapshot);
 
     public string ProviderId { get; private set; } = "";
-    public string DisplayName { get; private set; } = "";
-    public string SourceLabel { get; private set; } = "";
-    public bool SupportsManualIncrement { get; private set; }
 
-    private string primaryLabel = "";
-    public string PrimaryLabel { get => primaryLabel; private set => SetProperty(ref primaryLabel, value); }
+    private string displayName = "";
+    public string DisplayName { get => displayName; private set => SetProperty(ref displayName, value); }
 
-    private double primaryPercent;
-    public double PrimaryPercent { get => primaryPercent; private set => SetProperty(ref primaryPercent, value); }
+    private string badgeText = "";
+    public string BadgeText
+    {
+        get => badgeText;
+        private set
+        {
+            if (SetProperty(ref badgeText, value))
+            {
+                OnPropertyChanged(nameof(HasBadge));
+            }
+        }
+    }
 
-    private double primaryFillFraction;
-    public double PrimaryFillFraction { get => primaryFillFraction; private set => SetProperty(ref primaryFillFraction, value); }
+    public bool HasBadge => !string.IsNullOrWhiteSpace(BadgeText);
 
-    private string primarySummary = "";
-    public string PrimarySummary { get => primarySummary; private set => SetProperty(ref primarySummary, value); }
+    private bool hasData;
+    public bool HasData { get => hasData; private set => SetProperty(ref hasData, value); }
 
-    private string primaryReset = "";
-    public string PrimaryReset { get => primaryReset; private set => SetProperty(ref primaryReset, value); }
+    private string? statusHint;
+    public string? StatusHint
+    {
+        get => statusHint;
+        private set
+        {
+            if (SetProperty(ref statusHint, value))
+            {
+                OnPropertyChanged(nameof(HasStatusHint));
+            }
+        }
+    }
 
-    private UsageAlertLevel primaryAlertLevel;
-    public UsageAlertLevel PrimaryAlertLevel { get => primaryAlertLevel; private set => SetProperty(ref primaryAlertLevel, value); }
+    public bool HasStatusHint => !string.IsNullOrWhiteSpace(StatusHint);
 
-    private string secondaryLabel = "";
-    public string SecondaryLabel { get => secondaryLabel; private set => SetProperty(ref secondaryLabel, value); }
+    private string fiveHourLabel = "5h limit";
+    public string FiveHourLabel { get => fiveHourLabel; private set => SetProperty(ref fiveHourLabel, value); }
 
-    private double secondaryPercent;
-    public double SecondaryPercent { get => secondaryPercent; private set => SetProperty(ref secondaryPercent, value); }
+    private double fiveHourUsedPercent;
+    public double FiveHourUsedPercent { get => fiveHourUsedPercent; private set => SetProperty(ref fiveHourUsedPercent, value); }
 
-    private double secondaryFillFraction;
-    public double SecondaryFillFraction { get => secondaryFillFraction; private set => SetProperty(ref secondaryFillFraction, value); }
+    private double fiveHourFillFraction;
+    public double FiveHourFillFraction { get => fiveHourFillFraction; private set => SetProperty(ref fiveHourFillFraction, value); }
 
-    private string secondarySummary = "";
-    public string SecondarySummary { get => secondarySummary; private set => SetProperty(ref secondarySummary, value); }
+    private string fiveHourValueText = "";
+    public string FiveHourValueText { get => fiveHourValueText; private set => SetProperty(ref fiveHourValueText, value); }
 
-    private string secondaryReset = "";
-    public string SecondaryReset { get => secondaryReset; private set => SetProperty(ref secondaryReset, value); }
+    private string fiveHourResetText = "";
+    public string FiveHourResetText { get => fiveHourResetText; private set => SetProperty(ref fiveHourResetText, value); }
 
-    private UsageAlertLevel secondaryAlertLevel;
-    public UsageAlertLevel SecondaryAlertLevel { get => secondaryAlertLevel; private set => SetProperty(ref secondaryAlertLevel, value); }
+    private UsageAlertLevel fiveHourAlertLevel;
+    public UsageAlertLevel FiveHourAlertLevel { get => fiveHourAlertLevel; private set => SetProperty(ref fiveHourAlertLevel, value); }
+
+    private bool hasFiveHourData;
+    public bool HasFiveHourData { get => hasFiveHourData; private set => SetProperty(ref hasFiveHourData, value); }
+
+    private string weeklyLabel = "Weekly limit";
+    public string WeeklyLabel { get => weeklyLabel; private set => SetProperty(ref weeklyLabel, value); }
+
+    private double weeklyUsedPercent;
+    public double WeeklyUsedPercent { get => weeklyUsedPercent; private set => SetProperty(ref weeklyUsedPercent, value); }
+
+    private double weeklyFillFraction;
+    public double WeeklyFillFraction { get => weeklyFillFraction; private set => SetProperty(ref weeklyFillFraction, value); }
+
+    private string weeklyValueText = "";
+    public string WeeklyValueText { get => weeklyValueText; private set => SetProperty(ref weeklyValueText, value); }
+
+    private string weeklyResetText = "";
+    public string WeeklyResetText { get => weeklyResetText; private set => SetProperty(ref weeklyResetText, value); }
+
+    private UsageAlertLevel weeklyAlertLevel;
+    public UsageAlertLevel WeeklyAlertLevel { get => weeklyAlertLevel; private set => SetProperty(ref weeklyAlertLevel, value); }
+
+    private bool hasWeeklyData;
+    public bool HasWeeklyData { get => hasWeeklyData; private set => SetProperty(ref hasWeeklyData, value); }
 
     public void Update(AiProviderSnapshot s)
     {
         ProviderId = s.ProviderId;
         DisplayName = s.DisplayName;
-        SourceLabel = s.SourceLabel;
-        SupportsManualIncrement = s.SupportsManualIncrement;
+        BadgeText = s.BadgeText;
+        HasData = s.HasData;
+        StatusHint = s.StatusHint;
 
-        PrimaryLabel = s.Primary.Label;
-        PrimaryPercent = s.Primary.Percent;
-        PrimaryFillFraction = s.Primary.FillFraction;
-        PrimarySummary = s.Primary.SummaryText;
-        PrimaryReset = s.Primary.ResetText;
-        PrimaryAlertLevel = s.Primary.AlertLevel;
+        FiveHourLabel = s.FiveHour.Label;
+        FiveHourUsedPercent = s.FiveHour.UsedPercent;
+        FiveHourFillFraction = s.FiveHour.FillFraction;
+        FiveHourValueText = s.FiveHour.ValueText;
+        FiveHourResetText = s.FiveHour.ResetText;
+        FiveHourAlertLevel = s.FiveHour.AlertLevel;
+        HasFiveHourData = s.FiveHour.HasData;
 
-        SecondaryLabel = s.Secondary.Label;
-        SecondaryPercent = s.Secondary.Percent;
-        SecondaryFillFraction = s.Secondary.FillFraction;
-        SecondarySummary = s.Secondary.SummaryText;
-        SecondaryReset = s.Secondary.ResetText;
-        SecondaryAlertLevel = s.Secondary.AlertLevel;
+        WeeklyLabel = s.Weekly.Label;
+        WeeklyUsedPercent = s.Weekly.UsedPercent;
+        WeeklyFillFraction = s.Weekly.FillFraction;
+        WeeklyValueText = s.Weekly.ValueText;
+        WeeklyResetText = s.Weekly.ResetText;
+        WeeklyAlertLevel = s.Weekly.AlertLevel;
+        HasWeeklyData = s.Weekly.HasData;
     }
 }
 
 /// <summary>
-/// Standalone AI Limits widget aggregating pluggable local AI usage providers
-/// (Claude Code, Codex, Antigravity &amp; custom agents) with once-per-window 80% / 100% peeks.
+/// Standalone AI Limits widget aggregating real 5-hour and weekly subscription limits
+/// from Antigravity CLI, Claude Code, and Codex with once-per-window 80% / 100% peeks.
 /// </summary>
 public sealed class AiLimitsWidgetViewModel : ObservableObject, IWidget, IPeekSource
 {
     private readonly IReadOnlyList<IAiUsageProvider> providers;
     private readonly IClock clock;
-    private readonly Action<string>? onManualIncrement;
     private readonly HashSet<string> seenAlerts = new(StringComparer.Ordinal);
     private bool initialized;
     private int refreshInFlight;
 
     public AiLimitsWidgetViewModel(
         IReadOnlyList<IAiUsageProvider> providers,
-        IClock clock,
-        Action<string>? onManualIncrement = null)
+        IClock clock)
     {
         this.providers = providers;
         this.clock = clock;
-        this.onManualIncrement = onManualIncrement;
 
         RefreshCommand = new AsyncRelayCommand(RefreshAsync);
-        IncrementAgentCommand = new RelayCommand<string>(IncrementAgent);
     }
 
     public string Id => WidgetIds.AiLimits;
@@ -124,7 +162,6 @@ public sealed class AiLimitsWidgetViewModel : ObservableObject, IWidget, IPeekSo
     public bool IsPeekingEnabled { get; set; } = true;
 
     public IAsyncRelayCommand RefreshCommand { get; }
-    public IRelayCommand<string> IncrementAgentCommand { get; }
 
     private AiLimitPeekInfo? latestPeek;
     public AiLimitPeekInfo? LatestPeek { get => latestPeek; private set => SetProperty(ref latestPeek, value); }
@@ -132,7 +169,7 @@ public sealed class AiLimitsWidgetViewModel : ObservableObject, IWidget, IPeekSo
     private string lastUpdatedText = "";
     public string LastUpdatedText { get => lastUpdatedText; private set => SetProperty(ref lastUpdatedText, value); }
 
-    /// <summary>Synchronously polls all providers and updates rows &amp; peeks (used in unit tests and fast hook updates).</summary>
+    /// <summary>Synchronously polls all providers and updates rows &amp; peeks (used in unit tests and fast pipe updates).</summary>
     public void Refresh()
     {
         var now = clock.Now;
@@ -158,17 +195,6 @@ public sealed class AiLimitsWidgetViewModel : ObservableObject, IWidget, IPeekSo
         {
             Volatile.Write(ref refreshInFlight, 0);
         }
-    }
-
-    private void IncrementAgent(string? providerId)
-    {
-        if (string.IsNullOrWhiteSpace(providerId) || onManualIncrement is null)
-        {
-            return;
-        }
-
-        onManualIncrement(providerId);
-        Refresh();
     }
 
     private List<AiProviderSnapshot> CollectSnapshots(DateTimeOffset now)
@@ -213,8 +239,12 @@ public sealed class AiLimitsWidgetViewModel : ObservableObject, IWidget, IPeekSo
         AiLimitPeekInfo? pendingPeek = null;
         foreach (var s in snapshots)
         {
-            CheckWindowAlert(s, s.Primary, ref pendingPeek);
-            CheckWindowAlert(s, s.Secondary, ref pendingPeek);
+            if (!s.HasData)
+            {
+                continue;
+            }
+            CheckWindowAlert(s, s.FiveHour, ref pendingPeek);
+            CheckWindowAlert(s, s.Weekly, ref pendingPeek);
         }
 
         if (!initialized)
@@ -232,6 +262,11 @@ public sealed class AiLimitsWidgetViewModel : ObservableObject, IWidget, IPeekSo
 
     private void CheckWindowAlert(AiProviderSnapshot provider, UsageWindow window, ref AiLimitPeekInfo? pendingPeek)
     {
+        if (!window.HasData)
+        {
+            return;
+        }
+
         var level = window.AlertLevel;
         if (level == UsageAlertLevel.Normal)
         {
@@ -251,12 +286,12 @@ public sealed class AiLimitsWidgetViewModel : ObservableObject, IWidget, IPeekSo
         }
 
         var headline = level == UsageAlertLevel.Reached
-            ? $"{provider.DisplayName} · {window.Label} limit reached"
-            : $"{provider.DisplayName} · {window.Label} at {Math.Round(window.Percent):0}%";
+            ? $"{provider.DisplayName} \u00B7 {window.Label} reached"
+            : $"{provider.DisplayName} \u00B7 {window.Label} at {Math.Round(window.UsedPercent):0}% used";
 
         var detail = string.IsNullOrWhiteSpace(window.ResetText)
-            ? window.SummaryText
-            : $"{window.SummaryText} · {window.ResetText}";
+            ? window.ValueText
+            : $"{window.ValueText} \u00B7 {window.ResetText}";
 
         // Prefer Reached over Warning if multiple windows trigger in the same tick.
         if (pendingPeek is null || level > pendingPeek.AlertLevel)
