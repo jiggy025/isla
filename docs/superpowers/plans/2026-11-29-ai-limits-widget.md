@@ -1,34 +1,19 @@
-# Multi-AI Daily & Weekly Limits Widget Implementation Plan
+# Real Multi-AI Subscription Limits Implementation Plan (v2)
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+**Goal:** Rebuild `AI Limits` around real 5-hour and Weekly subscription `%` + exact reset times from Claude Code `statusLine`, Antigravity CLI `statusLine`, and Codex local session logs, removing fake token/turn budgets.
 
-**Goal:** Build a standalone `AI Limits` widget tracking Claude Code (local JSONL tokens), Codex (local JSONL 5h/7d % & reset timers), and Antigravity/custom AI agents (persisted hook & manual turns) with once-per-window 80%/100% visual peeks and live Settings configuration.
+### Task 1: `StatusLineParser`, `StatusLineMerger`, `AiLimitsCacheStore` & `--statusline` CLI in `Isla.Hook` (TDD)
+- Create: `src/Isla.Hook/StatusLineLimits.cs` (`StatusLineLimitWindow`, `StatusLineLimitSnapshot`, `StatusLineParser`, `AiLimitsCacheStore`, `StatusLineMerger`)
+- Modify: `src/Isla.Hook/Program.cs` (handle `--statusline --agent claude|antigravity [--cache <path>] [--pipe <name>]`)
+- Test: `tests/Isla.Tests/StatusLineLimitsTests.cs`
 
-**Architecture:** Clean pluggable `IAiUsageProvider` interface with mtime-cached local log readers (`ClaudeCodeUsageProvider`, `CodexUsageProvider`) and persisted turn store (`HookActivityUsageProvider`), aggregated in `AiLimitsWidgetViewModel` (`IWidget`, `IPeekSource`) with dedicated `AiLimitsExpandedView` and `AiLimitsPeekView`, configurable via `AppSettings.AiLimits` and the Settings `Widgets` tab.
-
-**Tech Stack:** C# / .NET 10 WPF (`net10.0-windows10.0.19041.0`), `System.Text.Json`, `CommunityToolkit.Mvvm` 8.4.0, xUnit 2.9.3.
-
-**Design Spec:** `docs/superpowers/specs/2026-11-29-ai-limits-widget-design.md`
-
----
-
-### Task 1: `AiLimitsSettings` & `WidgetIds.AiLimits` in Settings Layer (TDD)
+### Task 2: Replace Fake Token/Turn Providers with `StatusLineCacheUsageProvider` + Updated `CodexUsageProvider` & `AiLimitsWidgetViewModel` (TDD)
+- Remove: `src/Isla/Widgets/AiLimits/ClaudeCodeUsageProvider.cs`, `src/Isla/Widgets/AiLimits/HookActivityUsageProvider.cs`
+- Create: `src/Isla/Widgets/AiLimits/StatusLineCacheUsageProvider.cs`, `src/Isla/Widgets/AiLimits/IAiStatusLineController.cs`
+- Modify: `src/Isla/Widgets/AiLimits/AiUsageModels.cs`, `src/Isla/Widgets/AiLimits/CodexUsageProvider.cs`, `src/Isla/Widgets/AiLimits/AiLimitsWidgetViewModel.cs`
 - Modify: `src/Isla/Settings/AppSettings.cs`, `src/Isla/Settings/SettingsService.cs`, `src/Isla/Settings/SettingsViewModel.cs`
-- Test: `tests/Isla.Tests/SettingsServiceTests.cs`, `tests/Isla.Tests/SettingsViewModelTests.cs`
+- Test: `tests/Isla.Tests/AiUsageProvidersTests.cs`, `tests/Isla.Tests/AiLimitsWidgetViewModelTests.cs`, `tests/Isla.Tests/SettingsServiceTests.cs`, `tests/Isla.Tests/SettingsViewModelTests.cs`
 
-### Task 2: Core Models, `ClaudeCodeUsageProvider`, `CodexUsageProvider`, and `HookActivityUsageProvider` (TDD)
-- Create: `src/Isla/Widgets/AiLimits/AiUsageModels.cs`
-- Create: `src/Isla/Widgets/AiLimits/ClaudeCodeUsageProvider.cs`
-- Create: `src/Isla/Widgets/AiLimits/CodexUsageProvider.cs`
-- Create: `src/Isla/Widgets/AiLimits/HookActivityUsageProvider.cs`
-- Test: `tests/Isla.Tests/AiUsageProvidersTests.cs`
-
-### Task 3: `AiLimitsWidgetViewModel` & Once-Per-Window Smart Peek Alerts (TDD)
-- Create: `src/Isla/Widgets/AiLimits/AiLimitsWidgetViewModel.cs`
-- Test: `tests/Isla.Tests/AiLimitsWidgetViewModelTests.cs`
-
-### Task 4: `AiLimitsExpandedView`, `AiLimitsPeekView`, `WidgetTemplates`, `SettingsWindow`, and `App.xaml.cs` Wiring (TDD)
-- Create: `src/Isla/Widgets/AiLimits/AiLimitsExpandedView.xaml` & `.xaml.cs`
-- Create: `src/Isla/Widgets/AiLimits/AiLimitsPeekView.xaml` & `.xaml.cs`
-- Modify: `src/Isla/Island/WidgetTemplates.xaml`, `src/Isla/Settings/SettingsWindow.xaml`, `src/Isla/App.xaml.cs`
-- Test: `tests/Isla.Tests/XamlHygieneTests.cs` + full Release build & test suite (`dotnet test Isla.slnx -c Release`)
+### Task 3: Redesigned Stacked 5h/Weekly UI, Settings StatusLine Toggles & `App.xaml.cs` Instant Pipe Refresh (TDD)
+- Modify: `src/Isla/Widgets/AiLimits/AiLimitsExpandedView.xaml`, `src/Isla/Settings/SettingsWindow.xaml`, `src/Isla/App.xaml.cs`
+- Run full Release build & test suite (`dotnet test Isla.slnx -c Release`)

@@ -1,88 +1,40 @@
-# Multi-AI Daily & Weekly Limits Widget Design
+# Real Multi-AI Subscription Limits Widget Design (v2)
 
 **Date:** 2026-11-29  
-**Project:** Isla (`src/Isla`)  
-**Scope:** Standalone `AI Limits` widget (`WidgetIds.AiLimits = "ai-limits"`) tracking multiple AI providers via local log telemetry and persisted hook/manual turns, with once-per-window 80%/100% visual peeks and live Settings budget configuration.
+**Project:** Isla (`src/Isla`, `src/Isla.Hook`)  
+**Scope:** Replace local token/turn budget estimates with real **5-hour & Weekly subscription `%` and exact reset times** sourced strictly from official, documented local channels: Claude Code `statusLine`, Antigravity CLI `statusLine`, and Codex local session `rate_limits`.
 
 ---
 
-## 1. Architecture & Data Models (`src/Isla/Widgets/AiLimits/`)
+## 1. Data Flow & Official Sources
 
-### 1.1 Core Models & Interfaces (`AiUsageModels.cs`)
-- `enum UsageAlertLevel { Normal, Warning, Reached }` (`< 80%` → `Normal`, `80..99.99%` → `Warning`, `>= 100%` → `Reached`)
-- `sealed record UsageWindow(string Label, double Percent, string SummaryText, string ResetText, string WindowKey)`
-  - `AlertLevel`: computed from `Percent` (`>= 100` → `Reached`, `>= 80` → `Warning`, else `Normal`).
-  - `FillFraction`: `Math.Clamp(Percent / 100.0, 0.0, 1.0)`.
-- `sealed record AiProviderSnapshot(string ProviderId, string DisplayName, string SourceLabel, UsageWindow Primary, UsageWindow Secondary, bool HasData, bool SupportsManualIncrement = false)`
-- `interface IAiUsageProvider`
-  - `string ProviderId { get; }`
-  - `IReadOnlyList<AiProviderSnapshot> ReadSnapshots(DateTimeOffset now);`
-- `AiUsageFormatting`: pure formatting helpers for tokens (`"420k"`, `"1.8M"`), reset countdowns (`"resets 2h 14m"`, `"resets 3d 4h"`, `"resets Mon"`), and local day/week boundaries (`LocalDayStart`, `LocalWeekStart` starting Monday 00:00 local time).
+1. **Claude Code (`~/.claude/settings.json` → official `statusLine`):**
+   - Configured safely via `StatusLineMerger` (with `.bak` backup) as `"<Isla.Hook.exe>" --statusline --agent claude`.
+   - Parses official `stdin` JSON `rate_limits.five_hour` (`used_percentage`, `resets_at`) and `rate_limits.seven_day` (`used_percentage`, `resets_at`) plus `model.display_name`.
+   - Persists the snapshot into `%APPDATA%\Isla\ai-limits-cache.json`, sends a lightweight `"hook_event_name":"RateLimitsUpdated"` frame over the `isla` named pipe for instant UI update, prints a concise TUI line (e.g. `5h 45% · 7d 14%`), and always exits `0`.
 
-### 1.2 Built-In Providers
-1. **`ClaudeCodeUsageProvider` (`src/Isla/Widgets/AiLimits/ClaudeCodeUsageProvider.cs`):**
-   - Scans `~/.claude/projects/**/*.jsonl` (injectable root directory for unit tests) modified within the last 8 days.
-   - Caches parsed per-file message token summaries keyed by `(FullPath, LastWriteTimeUtc, Length)` so unchanged files cost 0 ms on refresh.
-   - Parses lines with `type == "assistant"`, `timestamp`, and `message.usage` (`input_tokens + output_tokens + cache_creation_input_tokens + cache_read_input_tokens`), deduplicating streaming chunks by `message.id` (taking the max token total per `message.id`, falling back to line timestamp when `message.id` is absent).
-   - Aggregates **Today** (since local midnight) and **Week** (since Monday 00:00 local time) against `AiLimitsSettings.ClaudeDailyTokens` (default `5_000_000`) and `ClaudeWeeklyTokens` (default `25_000_000`).
-   - Returns `HasData = true` whenever the Claude projects directory exists (even if 0 tokens used today/this week); handles corrupt/locked files silently without throwing.
+2. **Antigravity CLI (`~/.gemini/antigravity-cli/settings.json` → official `statusLine`):**
+   - Configured safely via `StatusLineMerger` (with `.bak` backup) as `"<Isla.Hook.exe>" --statusline --agent antigravity` (`enabled: true`).
+   - Parses official `stdin` JSON `quota` (supporting `remaining_fraction` / `used_percentage`, `reset_time` ISO-8601 / `reset_in_seconds` / `resets_at` Unix epoch across 5h/short-term and weekly/long-term buckets or top-level `rate_limits`), updates `%APPDATA%\Isla\ai-limits-cache.json`, pings the `isla` pipe, prints a concise TUI line, and always exits `0`.
 
-2. **`CodexUsageProvider` (`src/Isla/Widgets/AiLimits/CodexUsageProvider.cs`):**
-   - Scans recent `~/.codex/sessions/**/*.jsonl` (injectable root directory for unit tests), newest files first, caching the latest `rate_limits` record per file by `(FullPath, LastWriteTimeUtc, Length)`.
-   - Parses `type == "event_msg"` lines with `payload.type == "token_count"` and `payload.rate_limits` (`primary` 5-hour window + `secondary` 7-day window: `used_percent`, `window_minutes`, `resets_at` Unix epoch seconds, optional `plan_type`).
-   - Automatically zeroes `used_percent` to `0` if `now >= resetsAt` and formats live reset countdowns (`resets 2h 14m` / `resets 3d 5h` / `ready`).
-   - `WindowKey` uses `resets_at` Unix timestamp so crossing 80%/100% peeks once per rolling reset window.
+3. **Codex (`~/.codex/sessions/**/*.jsonl`):**
+   - Reads official `rate_limits.primary` (`5h`, `used_percent`, `resets_at`) and `rate_limits.secondary` (`7d`, `used_percent`, `resets_at`) + `plan_type` automatically with zero setup.
 
-3. **`HookActivityUsageProvider` (`src/Isla/Widgets/AiLimits/HookActivityUsageProvider.cs`):**
-   - Tracks turn-based daily & weekly usage for **Antigravity** (default `50 / day`, `250 / week`) plus any custom agents configured in `AiLimitsSettings.CustomAgents`.
-   - Persists compact per-agent UTC timestamps in `%APPDATA%\Isla\ai-usage.json` (injectable path for tests, pruned to 10 days, resilient to corrupt/locked files).
-   - `RecordHookEvent(ClaudeHookEvent evt)` increments the matching agent on `UserPromptSubmit` (and standalone `Stop` for a session with no recent `UserPromptSubmit`), ignoring `claude` / `codex` (which have dedicated log providers) unless explicitly added as custom.
-   - `IncrementManual(string agentKey, DateTimeOffset now)` and `DecrementManual(string agentKey, DateTimeOffset now)` support manual `+1` / `-1` tracking when hooks are off.
-   - Emits `SupportsManualIncrement = true` so the expanded card shows a subtle `+` button on turn-based rows.
+4. **Automatic Window Expiration:**
+   - Every cached or log-read window carries an exact `ResetsAt` UTC timestamp. Whenever `now >= ResetsAt`, Isla automatically resets displayed usage to `0%` used (`100% left`) with `"Ready"` / `"Starts with your first message"` instead of showing stale percentages from an expired window.
 
 ---
 
-## 2. Widget, Views & Peek Alerts
+## 2. UI & Settings Design
 
-### 2.1 `AiLimitsWidgetViewModel` (`src/Isla/Widgets/AiLimits/AiLimitsWidgetViewModel.cs`)
-- `Id => WidgetIds.AiLimits` (`"ai-limits"`), `Title => "AI Limits"`, `Priority => WidgetPriority.Never`, `IsActive => false` (never takes over collapsed pill), implements `IWidget` and `IPeekSource`.
-- Exposes `ObservableCollection<AiProviderRowViewModel> Providers`, `AiLimitPeekInfo? LatestPeek`, `bool IsPeekingEnabled`, `RefreshCommand`, `IncrementAgentCommand`.
-- `Refresh()` reads all providers (async via `RefreshAsync()` on background thread in `App`, or synchronous `Refresh()` in unit tests), updates `Providers` in-place, and evaluates alert thresholds:
-  - Tracks seen alerts in a `HashSet<string>` keyed by `$"{providerId}:{windowLabel}:{windowKey}:{level}"`.
-  - First refresh (`isInitialized == false`) seeds already-crossed thresholds without peeking so startup stays quiet.
-  - Subsequent refreshes raise `PeekRequested` **once per window** when any provider window newly reaches `Warning` (`>= 80%`) or `Reached` (`>= 100%`) while `IsPeekingEnabled == true` (no chime).
-
-### 2.2 Views & Templates
-- **`AiLimitsExpandedView.xaml` (`400×200`):**
-  - Compact top utility row (`Updated HH:mm` + quiet Refresh icon button) over a scrollable `ItemsControl` of provider cards.
-  - Each card shows: AI display name + source pill (`tokens` / `5h · 7d` / `turns`) + optional subtle `+` button on turn-based rows, followed by a 2-column grid of sleek slim progress bars (**Daily / 5h** on left, **Weekly / 7d** on right) with crisp summary + reset text.
-  - Bar fill color: `{DynamicResource IslaForeground}` (`Normal`), `#FFF59E0B` (`Warning >= 80%`), `#FFEF4444` (`Reached >= 100%`).
-- **`AiLimitsPeekView.xaml` (`340×64`):**
-  - Colored status dot (amber for 80% warning, red for 100% limit) + provider & window headline (`"Claude Code · Daily at 84%"` or `"Codex · 5h limit reached"`) + summary/reset subtitle.
-- Registered in `WidgetTemplates.xaml` (`AiLimitsWidgetViewModel.Expanded` and `AiLimitsWidgetViewModel.Peek`).
-
----
-
-## 3. Settings & App Integration
-
-- **`AppSettings.cs`:**
-  - Adds `WidgetIds.AiLimits = "ai-limits"` to `WidgetIds.DefaultOrder`.
-  - Adds `AiLimitsSettings AiLimits { get; set; } = new();`:
-    - `bool LimitPeeksEnabled = true`
-    - `long ClaudeDailyTokens = 5_000_000`
-    - `long ClaudeWeeklyTokens = 25_000_000`
-    - `int AntigravityDailyTurns = 50`
-    - `int AntigravityWeeklyTurns = 250`
-    - `List<CustomAiLimitSetting> CustomAgents = []` (`Key`, `DisplayName`, `DailyTurns`, `WeeklyTurns`)
-- **`SettingsService.cs`:** Normalizes & clamps `AiLimitsSettings` (safe positive bounds, non-null lists, deduped custom agents).
-- **`SettingsViewModel.cs` & `SettingsWindow.xaml`:**
-  - Adds `"AI Limits"` to `WidgetNames`.
-  - Adds a compact **`AI LIMITS`** card inside the **Widgets** tab with:
-    - Toggle: `Peek at 80% & 100% limits`
-    - Claude Code daily / weekly limit (in `M` tokens, e.g. `5` / `25`)
-    - Antigravity daily / weekly turn limit (e.g. `50` / `250`)
-- **`App.xaml.cs`:**
-  - Instantiates `ClaudeCodeUsageProvider`, `CodexUsageProvider`, `HookActivityUsageProvider`, and `AiLimitsWidgetViewModel`.
-  - Subscribes `claudePipe.EventReceived` → `hookActivityProvider.RecordHookEvent(evt)` + `aiLimits.Refresh()`.
-  - Triggers async startup refresh (`_ = aiLimits.RefreshAsync()`), a lightweight 60-second `DispatcherTimer` refresh, and immediate refresh when `island.SelectedWidget == aiLimits`.
-  - Gates `aiLimits.IsPeekingEnabled` on widget enabled state AND `settings.AiLimits.LimitPeeksEnabled`.
+- **Expanded View (`AiLimitsExpandedView.xaml`, `400×200`):**
+  - Compact header (`Updated HH:mm` + Refresh button) over scrollable provider cards (`Antigravity`, `Claude`, `Codex`).
+  - Each card mirrors the native usage popovers:
+    - Provider title + subtle plan/model badge (or quiet `"Connect in Settings"` / `"Waiting for CLI session"` note when no live snapshot has arrived yet).
+    - Two stacked full-width rows: **5h limit** and **Weekly limit**, each showing label, exact reset text (`Resets in 3h 18m`, `Resets Tue 4:00 AM`, or `Ready`), bold percentage (`64% left` or `36%`), and a crisp 4 px rounded progress bar color-coded by severity (green/foreground → amber at ≥ 80% used → red at 100% used).
+- **Peek View (`AiLimitsPeekView.xaml`, `340×64`):**
+  - Quiet once-per-window peek when any live provider crosses **80%** used (amber) or **100%** used (red), suppressing startup peeks.
+- **Settings (`AppSettings.AiLimits`, `SettingsViewModel`, `SettingsWindow.xaml` → Widgets tab):**
+  - `LimitPeeksEnabled` (`bool`, default `true`)
+  - `ShowRemainingPercent` (`bool`, default `true` — `"64% left"` vs `"36%"` used)
+  - One-click toggles to connect/disconnect **Claude Code statusLine** (`~/.claude/settings.json`) and **Antigravity CLI statusLine** (`~/.gemini/antigravity-cli/settings.json`) safely with `.bak` backups.
