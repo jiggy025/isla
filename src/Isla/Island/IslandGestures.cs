@@ -174,6 +174,10 @@ public static class IslandDragRules
 
         return nearest ?? fallback;
     }
+
+    /// <summary>Returns the physical Win32 virtual-key code for the user's primary mouse button.</summary>
+    public static int PrimaryMouseButtonVirtualKey(bool buttonsSwapped) =>
+        buttonsSwapped ? 0x02 : 0x01;
 }
 
 /// <summary>When to tuck the island away again after it was brought back or became idle.</summary>

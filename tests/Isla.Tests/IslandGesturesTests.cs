@@ -137,4 +137,10 @@ public class IslandGesturesTests
         Assert.Same(secondary, IslandDragRules.FindMonitorAtPoint([primary, secondary], 2200, 900, primary));
         Assert.Same(primary, IslandDragRules.FindMonitorAtPoint([], 500, 200, primary));
     }
+
+    [Theory]
+    [InlineData(false, 0x01)]
+    [InlineData(true, 0x02)]
+    public void PrimaryMouseButtonVirtualKey_respects_windows_button_swap(bool swapped, int expectedVk) =>
+        Assert.Equal(expectedVk, IslandDragRules.PrimaryMouseButtonVirtualKey(swapped));
 }

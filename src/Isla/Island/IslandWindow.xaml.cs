@@ -2,6 +2,7 @@
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
+using System.Windows.Media;
 using Isla.Interop;
 
 namespace Isla.Island;
@@ -43,13 +44,12 @@ public partial class IslandWindow : Window
             }
         };
         KeyDown += OnKeyDown;
+        Closed += (_, _) => StopDragTracking();
         // The pill, hidden bump, and expanded header share the drag/gesture handlers.
         foreach (UIElement target in new UIElement[] { Pill, HiddenHitArea, ExpandedHeader })
         {
             target.MouseLeftButtonDown += OnPressed;
-            target.MouseMove += OnDragMoved;
             target.MouseLeftButtonUp += OnReleased;
-            target.LostMouseCapture += OnLostMouseCapture;
         }
         HiddenHitArea.MouseEnter += OnHiddenAreaEnter;
         HiddenHitArea.MouseLeave += (_, _) => hoverArmed = true;
@@ -325,9 +325,16 @@ public partial class IslandWindow : Window
     }
 
     // ---- Click, hide/reveal, and free-floating drag gestures ----
+    // Tracked via CompositionTarget.Rendering + GetCursorPos + GetAsyncKeyState
+    // instead of WPF CaptureMouse(): WS_EX_NOACTIVATE windows are background windows,
+    // and Win32 SetCapture drops mouse events the moment the cursor leaves their
+    // visible pixels. VSync polling stays 1:1 across all monitors at any mouse speed.
 
     private NativeMethods.POINT? dragStartCursorPx;
-    private UIElement? dragCaptureOwner;
+    private NativeMethods.POINT lastProcessedCursorPx;
+    private bool hasLastProcessedCursor;
+    private bool dragTrackingActive;
+    private int primaryButtonVk = NativeMethods.VK_LBUTTON;
     private bool isFreeDragging;
     private bool isSnappedToNotch;
     private bool canSnapToNotch;
@@ -357,7 +364,9 @@ public partial class IslandWindow : Window
         }
 
         dragStartCursorPx = cursorPx;
-        dragCaptureOwner = (UIElement)sender;
+        hasLastProcessedCursor = false;
+        primaryButtonVk = IslandDragRules.PrimaryMouseButtonVirtualKey(
+            NativeMethods.GetSystemMetrics(NativeMethods.SM_SWAPBUTTON) != 0);
         isFreeDragging = false;
         isSnappedToNotch = false;
         canSnapToNotch = shape == IslandShape.Floating;
@@ -380,25 +389,41 @@ public partial class IslandWindow : Window
             grabOffsetFromPillTopDip = 18;
         }
 
-        dragCaptureOwner.CaptureMouse(); // keep getting moves even outside the pill
+        if (!dragTrackingActive)
+        {
+            dragTrackingActive = true;
+            CompositionTarget.Rendering += OnDragRenderFrame;
+        }
         e.Handled = true;
     }
 
-    private void OnDragMoved(object sender, MouseEventArgs e)
+    private void OnDragRenderFrame(object? sender, EventArgs e)
     {
-        if (dragStartCursorPx is not { } startPx || !ReferenceEquals(sender, dragCaptureOwner))
+        if (dragStartCursorPx is not { } startPx || monitor is null)
+        {
+            StopDragTracking();
+            return;
+        }
+        if (!NativeMethods.GetCursorPos(out var cursorPx))
         {
             return;
         }
-        if (e.LeftButton != MouseButtonState.Pressed)
+
+        var buttonDown = (NativeMethods.GetAsyncKeyState(primaryButtonVk) & 0x8000) != 0;
+        if (!buttonDown)
         {
-            CancelDrag();
+            CompleteDrag(cursorPx);
             return;
         }
-        if (monitor is null || !NativeMethods.GetCursorPos(out var cursorPx))
+
+        if (hasLastProcessedCursor
+            && cursorPx.X == lastProcessedCursorPx.X
+            && cursorPx.Y == lastProcessedCursorPx.Y)
         {
             return;
         }
+        lastProcessedCursorPx = cursorPx;
+        hasLastProcessedCursor = true;
 
         if (!isFreeDragging)
         {
@@ -409,14 +434,12 @@ public partial class IslandWindow : Window
             switch (IslandDragRules.ClassifyDragStart(vm.State, shape, dxDip, dyDip, released: false))
             {
                 case DragStartAction.HideUp:
-                    FinishDragCapture();
+                    StopDragTracking();
                     vm.HideForNowCommand.Execute(null);
-                    e.Handled = true;
                     return;
                 case DragStartAction.RevealDown:
-                    FinishDragCapture();
+                    StopDragTracking();
                     RestoreFromHidden();
-                    e.Handled = true;
                     return;
                 case DragStartAction.BeginFreeDrag:
                     isFreeDragging = true;
@@ -431,7 +454,6 @@ public partial class IslandWindow : Window
         }
 
         UpdateFreeDragPosition(cursorPx);
-        e.Handled = true;
     }
 
     private void UpdateFreeDragPosition(NativeMethods.POINT cursorPx)
@@ -479,54 +501,54 @@ public partial class IslandWindow : Window
 
     private void OnReleased(object sender, MouseButtonEventArgs e)
     {
-        if (dragStartCursorPx is not { } startPx || !ReferenceEquals(sender, dragCaptureOwner))
+        if (dragStartCursorPx is not { } startPx)
+        {
+            return;
+        }
+
+        var cursorPx = NativeMethods.GetCursorPos(out var current) ? current : startPx;
+        CompleteDrag(cursorPx);
+        e.Handled = true;
+    }
+
+    private void CompleteDrag(NativeMethods.POINT cursorPx)
+    {
+        if (dragStartCursorPx is not { } startPx)
         {
             return;
         }
 
         if (isFreeDragging)
         {
+            UpdateFreeDragPosition(cursorPx);
             var committedShape = shape;
             var committedMonitor = monitor;
             var committedAnchor = committedShape == IslandShape.Floating ? floatingAnchor : null;
-            FinishDragCapture();
+            StopDragTracking();
             if (committedMonitor is not null)
             {
                 MoveWindowTo(committedMonitor, committedShape, vm.State, committedAnchor);
                 PlacementCommitted?.Invoke(this, new IslandPlacementCommitEventArgs(committedShape, committedMonitor, committedAnchor));
             }
             SyncAutoHideTimer();
-            e.Handled = true;
             return;
         }
 
         var scale = monitor is { DpiScale: > 0 } m ? m.DpiScale : 1.0;
-        var hasCursor = NativeMethods.GetCursorPos(out var cursorPx);
-        var dxDip = hasCursor ? (cursorPx.X - startPx.X) / scale : 0;
-        var dyDip = hasCursor ? (cursorPx.Y - startPx.Y) / scale : 0;
+        var dxDip = (cursorPx.X - startPx.X) / scale;
+        var dyDip = (cursorPx.Y - startPx.Y) / scale;
 
-        FinishDragCapture();
+        StopDragTracking();
         if (IslandDragRules.ClassifyDragStart(vm.State, shape, dxDip, dyDip, released: true) == DragStartAction.Click)
         {
             OnPillClick();
         }
-        e.Handled = true;
-    }
-
-    private void OnLostMouseCapture(object sender, MouseEventArgs e)
-    {
-        if (dragStartCursorPx is null || !ReferenceEquals(sender, dragCaptureOwner))
-        {
-            return;
-        }
-
-        CancelDrag();
     }
 
     private void CancelDrag()
     {
         var wasFreeDragging = isFreeDragging;
-        FinishDragCapture();
+        StopDragTracking();
         if (!wasFreeDragging)
         {
             return;
@@ -541,16 +563,19 @@ public partial class IslandWindow : Window
         }
     }
 
-    private void FinishDragCapture()
+    private void StopDragTracking()
     {
-        var owner = dragCaptureOwner;
-        // Clear state BEFORE ReleaseMouseCapture so OnLostMouseCapture sees a normal finish.
+        if (dragTrackingActive)
+        {
+            CompositionTarget.Rendering -= OnDragRenderFrame;
+            dragTrackingActive = false;
+        }
+
         dragStartCursorPx = null;
-        dragCaptureOwner = null;
+        hasLastProcessedCursor = false;
         isFreeDragging = false;
         isSnappedToNotch = false;
         dragMonitors = [];
-        owner?.ReleaseMouseCapture();
     }
 
     private static bool IsInsideButton(DependencyObject? element)
