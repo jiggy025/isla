@@ -22,10 +22,24 @@
     </Window.Resources>
 
     <Grid>
+        <!-- Gooey cubic-Bézier neck bridging y = 0 to the pill while pulling off or docking into the top Notch. -->
+        <Path x:Name="LiquidBridge"
+              Fill="{DynamicResource IslaBackground}"
+              IsHitTestVisible="False"
+              Visibility="Collapsed" />
+
         <Border x:Name="Pill"
                 Background="{DynamicResource IslaBackground}"
                 HorizontalAlignment="Center" VerticalAlignment="Top"
+                RenderTransformOrigin="0.5,0.5"
                 ClipToBounds="True" Cursor="Hand" AllowDrop="True">
+            <Border.RenderTransform>
+                <TransformGroup>
+                    <ScaleTransform x:Name="PillScale" ScaleX="1" ScaleY="1" />
+                    <SkewTransform x:Name="PillSkew" AngleX="0" />
+                    <TranslateTransform x:Name="PillTranslate" X="0" Y="0" />
+                </TransformGroup>
+            </Border.RenderTransform>
             <Border.ContextMenu>
                 <ContextMenu>
                     <MenuItem Header="Hide for now" Command="{Binding HideForNowCommand}" />

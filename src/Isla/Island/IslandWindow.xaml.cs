@@ -1,4 +1,5 @@
-﻿using System.Windows;
+﻿using System.Diagnostics;
+using System.Windows;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
@@ -16,7 +17,23 @@ public sealed record IslandPlacementCommitEventArgs(IslandShape Shape, MonitorIn
 /// </summary>
 public partial class IslandWindow : Window
 {
+    private enum DragMode
+    {
+        Idle,
+        Pressed,
+        PullingNotch,
+        FreeDragging,
+        SettlingPullBack,
+        SettlingGlide,
+    }
+
     private readonly IslandViewModel vm;
+    private readonly LiquidDragPhysics physics = new();
+    private readonly PathFigure bridgeFigure;
+    private readonly BezierSegment bridgeLeftCurve;
+    private readonly LineSegment bridgeBottomLine;
+    private readonly BezierSegment bridgeRightCurve;
+
     private IslandShape shape;
     private MonitorInfo? monitor;
     private Point? floatingAnchor;
@@ -33,18 +50,28 @@ public partial class IslandWindow : Window
         this.shape = shape;
         DataContext = vm; // every {Binding} in the XAML reads from the view model
 
+        // Pre-allocate the cubic-Bézier metaball bridge geometry once so drag frames allocate nothing.
+        bridgeLeftCurve = new BezierSegment();
+        bridgeBottomLine = new LineSegment();
+        bridgeRightCurve = new BezierSegment();
+        bridgeFigure = new PathFigure { IsClosed = true, IsFilled = true };
+        bridgeFigure.Segments.Add(bridgeLeftCurve);
+        bridgeFigure.Segments.Add(bridgeBottomLine);
+        bridgeFigure.Segments.Add(bridgeRightCurve);
+        LiquidBridge.Data = new PathGeometry([bridgeFigure]);
+
         vm.StateChanged += (_, state) => ApplyState(state, animate: SystemParameters.ClientAreaAnimation);
 
         SourceInitialized += OnSourceInitialized;
         Deactivated += (_, _) =>
         {
-            if (holdOpenCount == 0 && !isFreeDragging)
+            if (holdOpenCount == 0 && !IsActiveDrag)
             {
                 vm.CollapseCommand.Execute(null);
             }
         };
         KeyDown += OnKeyDown;
-        Closed += (_, _) => StopDragTracking();
+        Closed += (_, _) => StopDragLoop();
         // The pill, hidden bump, and expanded header share the drag/gesture handlers.
         foreach (UIElement target in new UIElement[] { Pill, HiddenHitArea, ExpandedHeader })
         {
@@ -207,12 +234,14 @@ public partial class IslandWindow : Window
     /// <summary>Raised when the user releases the island after a free drag or magnetic top-edge dock.</summary>
     public event EventHandler<IslandPlacementCommitEventArgs>? PlacementCommitted;
 
+    private bool IsActiveDrag => dragMode is DragMode.PullingNotch or DragMode.FreeDragging;
+
     protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
     {
         base.OnDpiChanged(oldDpi, newDpi);
-        if (isFreeDragging)
+        if (dragMode != DragMode.Idle)
         {
-            return; // wait until the drag finishes rather than yanking the window back
+            return; // wait until drag/settle finishes rather than yanking the window back
         }
         // WPF resizes the window for the new DPI around Windows' suggested rect,
         // which isn't centered. Let App re-measure monitors and re-place after that.
@@ -247,9 +276,12 @@ public partial class IslandWindow : Window
     private void MoveWindowTo(MonitorInfo target, IslandShape targetShape, IslandState targetState, Point? anchorDip)
     {
         var (x, y) = IslandLayout.WindowPositionPx(target, targetShape, targetState, anchorDip);
+        MoveWindowRawPx(x, y);
+    }
+
+    private void MoveWindowRawPx(int x, int y) =>
         NativeMethods.SetWindowPos(hwnd, NativeMethods.HWND_TOPMOST, x, y, 0, 0,
             NativeMethods.SWP_NOSIZE | NativeMethods.SWP_NOACTIVATE);
-    }
 
     private UIElement ContentElementFor(IslandState state) => state switch
     {
@@ -281,6 +313,11 @@ public partial class IslandWindow : Window
 
     private void ApplyState(IslandState state, bool animate)
     {
+        if (dragMode is DragMode.SettlingPullBack or DragMode.SettlingGlide)
+        {
+            FinishSettleImmediately();
+        }
+
         CollapsedContent.Visibility = state == IslandState.Collapsed ? Visibility.Visible : Visibility.Collapsed;
         PeekContent.Visibility = state == IslandState.Peek ? Visibility.Visible : Visibility.Collapsed;
         HiddenHitArea.Visibility = state == IslandState.Hidden ? Visibility.Visible : Visibility.Collapsed;
@@ -294,7 +331,7 @@ public partial class IslandWindow : Window
 
         IslandAnimator.AnimateTo(Pill, ContentElementFor(state), IslandLayout.Compute(shape, state), animate);
 
-        if (monitor is not null && hwnd != IntPtr.Zero && !isFreeDragging)
+        if (monitor is not null && hwnd != IntPtr.Zero && dragMode == DragMode.Idle)
         {
             MoveWindowTo(monitor, shape, state, floatingAnchor);
         }
@@ -324,26 +361,33 @@ public partial class IslandWindow : Window
         }
     }
 
-    // ---- Click, hide/reveal, and free-floating drag gestures ----
-    // Tracked via CompositionTarget.Rendering + GetCursorPos + GetAsyncKeyState
-    // instead of WPF CaptureMouse(): WS_EX_NOACTIVATE windows are background windows,
-    // and Win32 SetCapture drops mouse events the moment the cursor leaves their
-    // visible pixels. VSync polling stays 1:1 across all monitors at any mouse speed.
+    // ---- Liquid drag, rubber-band Notch pull-off, and magnetic top-edge dock ----
+    // Driven on CompositionTarget.Rendering + GetCursorPos + GetAsyncKeyState so
+    // WS_EX_NOACTIVATE background windows never drop moves, and springs settle to
+    // zero idle CPU as soon as motion finishes.
 
+    private DragMode dragMode = DragMode.Idle;
     private NativeMethods.POINT? dragStartCursorPx;
-    private NativeMethods.POINT lastProcessedCursorPx;
-    private bool hasLastProcessedCursor;
-    private bool dragTrackingActive;
+    private bool renderLoopActive;
+    private long lastFrameTicks;
     private int primaryButtonVk = NativeMethods.VK_LBUTTON;
-    private bool isFreeDragging;
     private bool isSnappedToNotch;
     private bool canSnapToNotch;
+    private bool dockMergeTriggered;
     private double grabOffsetFromPillCenterXDip;
     private double grabOffsetFromPillTopDip;
+    private double lastPullDxDip;
+    private double lastPullDyDip;
     private IReadOnlyList<MonitorInfo> dragMonitors = [];
     private IslandShape preDragShape;
     private MonitorInfo? preDragMonitor;
     private Point? preDragAnchor;
+
+    private double settleTargetXPx;
+    private double settleTargetYPx;
+    private double settleDpiScale = 1.0;
+    private MonitorInfo? settleMonitor;
+    private bool settleIsDocking;
 
     private void OnPressed(object sender, MouseButtonEventArgs e)
     {
@@ -363,13 +407,20 @@ public partial class IslandWindow : Window
             return;
         }
 
+        if (dragMode is DragMode.SettlingPullBack or DragMode.SettlingGlide)
+        {
+            FinishSettleImmediately();
+        }
+
         dragStartCursorPx = cursorPx;
-        hasLastProcessedCursor = false;
+        dragMode = DragMode.Pressed;
         primaryButtonVk = IslandDragRules.PrimaryMouseButtonVirtualKey(
             NativeMethods.GetSystemMetrics(NativeMethods.SM_SWAPBUTTON) != 0);
-        isFreeDragging = false;
         isSnappedToNotch = false;
         canSnapToNotch = shape == IslandShape.Floating;
+        dockMergeTriggered = false;
+        lastPullDxDip = 0;
+        lastPullDyDip = 0;
         preDragShape = shape;
         preDragMonitor = monitor;
         preDragAnchor = floatingAnchor;
@@ -389,19 +440,34 @@ public partial class IslandWindow : Window
             grabOffsetFromPillTopDip = 18;
         }
 
-        if (!dragTrackingActive)
-        {
-            dragTrackingActive = true;
-            CompositionTarget.Rendering += OnDragRenderFrame;
-        }
+        StartRenderLoop();
         e.Handled = true;
     }
 
     private void OnDragRenderFrame(object? sender, EventArgs e)
     {
+        var nowTicks = Stopwatch.GetTimestamp();
+        var dt = lastFrameTicks > 0
+            ? Stopwatch.GetElapsedTime(lastFrameTicks, nowTicks).TotalSeconds
+            : 1.0 / 60.0;
+        lastFrameTicks = nowTicks;
+
+        switch (dragMode)
+        {
+            case DragMode.SettlingPullBack:
+                StepPullBackSettle(dt);
+                return;
+            case DragMode.SettlingGlide:
+                StepGlideSettle(dt);
+                return;
+            case DragMode.Idle:
+                StopDragLoop();
+                return;
+        }
+
         if (dragStartCursorPx is not { } startPx || monitor is null)
         {
-            StopDragTracking();
+            StopDragLoop();
             return;
         }
         if (!NativeMethods.GetCursorPos(out var cursorPx))
@@ -416,47 +482,132 @@ public partial class IslandWindow : Window
             return;
         }
 
-        if (hasLastProcessedCursor
-            && cursorPx.X == lastProcessedCursorPx.X
-            && cursorPx.Y == lastProcessedCursorPx.Y)
+        var scale = monitor.DpiScale > 0 ? monitor.DpiScale : 1.0;
+        var dxDip = (cursorPx.X - startPx.X) / scale;
+        var dyDip = (cursorPx.Y - startPx.Y) / scale;
+
+        if (dragMode == DragMode.Pressed)
+        {
+            if (vm.State == IslandState.Hidden)
+            {
+                if (dyDip >= IslandGestures.RevealDistance)
+                {
+                    StopDragLoop();
+                    RestoreFromHidden();
+                }
+                return;
+            }
+
+            if (shape == IslandShape.Notch)
+            {
+                if (vm.State is IslandState.Collapsed or IslandState.Peek
+                    && dyDip <= -IslandGestures.HideDistance
+                    && Math.Abs(dxDip) < IslandDragRules.DetachSideDistance)
+                {
+                    StopDragLoop();
+                    vm.HideForNowCommand.Execute(null);
+                    return;
+                }
+
+                if (SystemParameters.ClientAreaAnimation && vm.State is IslandState.Collapsed or IslandState.Peek)
+                {
+                    var pull = LiquidDragPhysics.ComputeNotchPull(dxDip, dyDip);
+                    if (pull.Tension > 0)
+                    {
+                        dragMode = DragMode.PullingNotch;
+                        HandleNotchPull(cursorPx, dxDip, dyDip, dt);
+                    }
+                    return;
+                }
+            }
+
+            if (IslandDragRules.ClassifyDragStart(vm.State, shape, dxDip, dyDip, released: false) == DragStartAction.BeginFreeDrag)
+            {
+                EnterFreeDrag(cursorPx, seededStartPx: null, applyBreakawayImpulse: false);
+                StepFreeDrag(cursorPx, dt);
+            }
+            return;
+        }
+
+        if (dragMode == DragMode.PullingNotch)
+        {
+            HandleNotchPull(cursorPx, dxDip, dyDip, dt);
+            return;
+        }
+
+        if (dragMode == DragMode.FreeDragging)
+        {
+            StepFreeDrag(cursorPx, dt);
+        }
+    }
+
+    private void HandleNotchPull(NativeMethods.POINT cursorPx, double dxDip, double dyDip, double dt)
+    {
+        if (monitor is null || hwnd == IntPtr.Zero)
         {
             return;
         }
-        lastProcessedCursorPx = cursorPx;
-        hasLastProcessedCursor = true;
 
-        if (!isFreeDragging)
+        if (dyDip <= -IslandGestures.HideDistance && Math.Abs(dxDip) < IslandDragRules.DetachSideDistance)
         {
-            var scale = monitor.DpiScale > 0 ? monitor.DpiScale : 1.0;
-            var dxDip = (cursorPx.X - startPx.X) / scale;
-            var dyDip = (cursorPx.Y - startPx.Y) / scale;
-
-            switch (IslandDragRules.ClassifyDragStart(vm.State, shape, dxDip, dyDip, released: false))
-            {
-                case DragStartAction.HideUp:
-                    StopDragTracking();
-                    vm.HideForNowCommand.Execute(null);
-                    return;
-                case DragStartAction.RevealDown:
-                    StopDragTracking();
-                    RestoreFromHidden();
-                    return;
-                case DragStartAction.BeginFreeDrag:
-                    isFreeDragging = true;
-                    dragMonitors = MonitorService.GetMonitors();
-                    isSnappedToNotch = false;
-                    canSnapToNotch = preDragShape == IslandShape.Floating;
-                    ApplyShapeVisual(IslandShape.Floating);
-                    break;
-                default:
-                    return;
-            }
+            ResetLiquidVisuals();
+            StopDragLoop();
+            vm.HideForNowCommand.Execute(null);
+            return;
         }
 
-        UpdateFreeDragPosition(cursorPx);
+        lastPullDxDip = dxDip;
+        lastPullDyDip = dyDip;
+        var pull = LiquidDragPhysics.ComputeNotchPull(dxDip, dyDip);
+
+        if (pull.ShouldBreakAway)
+        {
+            // Seed free drag at the pill's exact current stretched screen spot so breakaway never jumps.
+            var scale = monitor.DpiScale > 0 ? monitor.DpiScale : 1.0;
+            (double X, double Y)? seeded = null;
+            if (NativeMethods.GetWindowRect(hwnd, out var winRect))
+            {
+                seeded = (
+                    winRect.Left + pull.OffsetX * scale,
+                    winRect.Top + (pull.OffsetY - IslandLayout.FloatingGap) * scale);
+            }
+
+            ResetLiquidVisuals();
+            EnterFreeDrag(cursorPx, seeded, applyBreakawayImpulse: true);
+            StepFreeDrag(cursorPx, dt);
+            return;
+        }
+
+        ApplyNotchPullVisual(pull);
     }
 
-    private void UpdateFreeDragPosition(NativeMethods.POINT cursorPx)
+    private void EnterFreeDrag(NativeMethods.POINT cursorPx, (double X, double Y)? seededStartPx, bool applyBreakawayImpulse)
+    {
+        dragMode = DragMode.FreeDragging;
+        dragMonitors = MonitorService.GetMonitors();
+        isSnappedToNotch = false;
+        canSnapToNotch = preDragShape == IslandShape.Floating;
+        dockMergeTriggered = false;
+
+        if (seededStartPx is { } seed)
+        {
+            physics.SnapTo(seed.X, seed.Y);
+        }
+        else if (hwnd != IntPtr.Zero && NativeMethods.GetWindowRect(hwnd, out var winRect))
+        {
+            var scale = monitor is { DpiScale: > 0 } m ? m.DpiScale : 1.0;
+            var yShift = preDragShape == IslandShape.Notch ? -IslandLayout.FloatingGap * scale : 0.0;
+            physics.SnapTo(winRect.Left, winRect.Top + yShift);
+        }
+
+        ApplyShapeVisual(IslandShape.Floating);
+        if (applyBreakawayImpulse && SystemParameters.ClientAreaAnimation)
+        {
+            physics.TriggerBreakawayBounce();
+        }
+    }
+
+    private void StepFreeDrag(NativeMethods.POINT cursorPx, double dt)
     {
         if (monitor is null || hwnd == IntPtr.Zero)
         {
@@ -476,18 +627,26 @@ public partial class IslandWindow : Window
             canSnapToNotch = true;
         }
 
+        var wasSnapped = isSnappedToNotch;
         var nextSnapped = IslandDragRules.ShouldSnapToNotch(pillTopDip, isSnappedToNotch, canSnapToNotch);
+        int targetXPx;
+        int targetYPx;
+
         if (nextSnapped)
         {
             isSnappedToNotch = true;
-            ApplyShapeVisual(IslandShape.Notch);
+            if (!wasSnapped)
+            {
+                dockMergeTriggered = false;
+            }
             monitor = targetMonitor;
             floatingAnchor = null;
-            MoveWindowTo(targetMonitor, IslandShape.Notch, vm.State, null);
+            (targetXPx, targetYPx) = IslandLayout.WindowPositionPx(targetMonitor, IslandShape.Notch, vm.State, null);
         }
         else
         {
             isSnappedToNotch = false;
+            dockMergeTriggered = false;
             ApplyShapeVisual(IslandShape.Floating);
             var clamped = IslandLayout.ClampFloatingAnchor(
                 targetMonitor.BoundsDip,
@@ -495,13 +654,137 @@ public partial class IslandWindow : Window
                 vm.State);
             monitor = targetMonitor;
             floatingAnchor = clamped;
-            MoveWindowTo(targetMonitor, IslandShape.Floating, vm.State, clamped);
+            (targetXPx, targetYPx) = IslandLayout.WindowPositionPx(targetMonitor, IslandShape.Floating, vm.State, clamped);
         }
+
+        if (!SystemParameters.ClientAreaAnimation)
+        {
+            ApplyShapeVisual(isSnappedToNotch ? IslandShape.Notch : IslandShape.Floating);
+            physics.SnapTo(targetXPx, targetYPx);
+            ResetLiquidVisuals();
+            MoveWindowRawPx(targetXPx, targetYPx);
+            return;
+        }
+
+        physics.Step(targetXPx, targetYPx, targetScale, dt);
+        MoveWindowRawPx((int)Math.Round(physics.PosX), (int)Math.Round(physics.PosY));
+        ApplySpringTransforms(targetMonitor, targetScale, isSnappedToNotch);
+    }
+
+    private void ApplySpringTransforms(MonitorInfo targetMonitor, double targetScale, bool dockingToNotch)
+    {
+        PillTranslate.X = 0;
+        PillTranslate.Y = 0;
+        PillScale.ScaleX = physics.ScaleX;
+        PillScale.ScaleY = physics.ScaleY;
+        PillSkew.AngleX = physics.SkewX;
+
+        if (dockingToNotch)
+        {
+            var distTopDip = (physics.PosY - targetMonitor.BoundsPx.Y) / targetScale;
+            if (distTopDip <= 4.0)
+            {
+                HideLiquidBridge();
+                ApplyShapeVisual(IslandShape.Notch);
+                if (!dockMergeTriggered)
+                {
+                    dockMergeTriggered = true;
+                    physics.TriggerDockMergeSquish();
+                }
+            }
+            else if (distTopDip <= LiquidDragPhysics.DockBridgeRangeDip && vm.State != IslandState.Expanded)
+            {
+                var pill = IslandLayout.Compute(IslandShape.Floating, vm.State);
+                var bridgeTension = Math.Clamp(distTopDip / LiquidDragPhysics.DockBridgeRangeDip, 0.0, 1.0);
+                var bridge = LiquidDragPhysics.ComputeBridge(
+                    IslandLayout.WindowWidth / 2.0,
+                    pillOffsetX: 0,
+                    pillOffsetY: Math.Max(2.0, pill.Top),
+                    pill.Width,
+                    pill.Height,
+                    bridgeTension * 0.75);
+                RenderLiquidBridge(bridge);
+            }
+            else
+            {
+                HideLiquidBridge();
+            }
+        }
+        else
+        {
+            HideLiquidBridge();
+        }
+    }
+
+    private void ApplyNotchPullVisual(LiquidPullState pull)
+    {
+        var pill = IslandLayout.Compute(IslandShape.Notch, vm.State);
+        var bottomRadius = pill.Radius.BottomLeft;
+        var topRadius = bottomRadius * pull.TopCornerRatio;
+
+        Pill.CornerRadius = new CornerRadius(topRadius, topRadius, bottomRadius, bottomRadius);
+        PillTranslate.X = pull.OffsetX;
+        PillTranslate.Y = pull.OffsetY;
+        PillScale.ScaleX = pull.ScaleX;
+        PillScale.ScaleY = pull.ScaleY;
+        PillSkew.AngleX = Math.Clamp(-pull.OffsetX * 0.12, -3.5, 3.5);
+
+        var bridge = LiquidDragPhysics.ComputeBridge(
+            IslandLayout.WindowWidth / 2.0,
+            pull.OffsetX,
+            pull.OffsetY,
+            pill.Width,
+            pill.Height,
+            pull.Tension);
+        RenderLiquidBridge(bridge);
+    }
+
+    private void RenderLiquidBridge(LiquidBridgeShape b)
+    {
+        if (!b.IsVisible)
+        {
+            HideLiquidBridge();
+            return;
+        }
+
+        var topLeft = new Point(b.TopCenterX - b.TopHalfWidth, 0);
+        var topRight = new Point(b.TopCenterX + b.TopHalfWidth, 0);
+        var botLeft = new Point(b.BottomCenterX - b.BottomHalfWidth, b.AttachY);
+        var botRight = new Point(b.BottomCenterX + b.BottomHalfWidth, b.AttachY);
+        var waistLeftX = b.WaistCenterX - b.WaistHalfWidth;
+        var waistRightX = b.WaistCenterX + b.WaistHalfWidth;
+
+        bridgeFigure.StartPoint = topLeft;
+        bridgeLeftCurve.Point1 = new Point(waistLeftX, b.AttachY * 0.35);
+        bridgeLeftCurve.Point2 = new Point(waistLeftX, b.AttachY * 0.65);
+        bridgeLeftCurve.Point3 = botLeft;
+
+        bridgeBottomLine.Point = botRight;
+
+        bridgeRightCurve.Point1 = new Point(waistRightX, b.AttachY * 0.65);
+        bridgeRightCurve.Point2 = new Point(waistRightX, b.AttachY * 0.35);
+        bridgeRightCurve.Point3 = topRight;
+
+        LiquidBridge.Visibility = Visibility.Visible;
+    }
+
+    private void HideLiquidBridge() => LiquidBridge.Visibility = Visibility.Collapsed;
+
+    private void ResetLiquidVisuals()
+    {
+        HideLiquidBridge();
+        PillTranslate.X = 0;
+        PillTranslate.Y = 0;
+        PillScale.ScaleX = 1;
+        PillScale.ScaleY = 1;
+        PillSkew.AngleX = 0;
+        Pill.CornerRadius = IslandLayout.Compute(shape, vm.State).Radius;
     }
 
     private void OnReleased(object sender, MouseButtonEventArgs e)
     {
-        if (dragStartCursorPx is not { } startPx)
+        if (dragMode is DragMode.Idle or DragMode.SettlingPullBack or DragMode.SettlingGlide
+            || dragStartCursorPx is not { } startPx)
         {
             return;
         }
@@ -515,21 +798,58 @@ public partial class IslandWindow : Window
     {
         if (dragStartCursorPx is not { } startPx)
         {
+            StopDragLoop();
             return;
         }
 
-        if (isFreeDragging)
+        if (dragMode == DragMode.PullingNotch)
         {
-            UpdateFreeDragPosition(cursorPx);
-            var committedShape = shape;
+            // Released before breakaway: boing smoothly back into the top Notch.
+            dragStartCursorPx = null;
+            if (SystemParameters.ClientAreaAnimation)
+            {
+                physics.BeginPullBack(lastPullDxDip, lastPullDyDip);
+                dragMode = DragMode.SettlingPullBack;
+            }
+            else
+            {
+                ResetLiquidVisuals();
+                StopDragLoop();
+            }
+            return;
+        }
+
+        if (dragMode == DragMode.FreeDragging)
+        {
+            var committedShape = isSnappedToNotch ? IslandShape.Notch : IslandShape.Floating;
             var committedMonitor = monitor;
             var committedAnchor = committedShape == IslandShape.Floating ? floatingAnchor : null;
-            StopDragTracking();
+            dragStartCursorPx = null;
+            dragMonitors = [];
+
             if (committedMonitor is not null)
             {
-                MoveWindowTo(committedMonitor, committedShape, vm.State, committedAnchor);
+                var (finalX, finalY) = IslandLayout.WindowPositionPx(committedMonitor, committedShape, vm.State, committedAnchor);
                 PlacementCommitted?.Invoke(this, new IslandPlacementCommitEventArgs(committedShape, committedMonitor, committedAnchor));
+
+                if (SystemParameters.ClientAreaAnimation && !physics.IsSettled(finalX, finalY))
+                {
+                    settleTargetXPx = finalX;
+                    settleTargetYPx = finalY;
+                    settleDpiScale = committedMonitor.DpiScale > 0 ? committedMonitor.DpiScale : 1.0;
+                    settleMonitor = committedMonitor;
+                    settleIsDocking = committedShape == IslandShape.Notch;
+                    dragMode = DragMode.SettlingGlide;
+                    SyncAutoHideTimer();
+                    return;
+                }
+
+                ApplyShapeVisual(committedShape);
+                ResetLiquidVisuals();
+                MoveWindowRawPx(finalX, finalY);
             }
+
+            StopDragLoop();
             SyncAutoHideTimer();
             return;
         }
@@ -538,18 +858,61 @@ public partial class IslandWindow : Window
         var dxDip = (cursorPx.X - startPx.X) / scale;
         var dyDip = (cursorPx.Y - startPx.Y) / scale;
 
-        StopDragTracking();
+        StopDragLoop();
         if (IslandDragRules.ClassifyDragStart(vm.State, shape, dxDip, dyDip, released: true) == DragStartAction.Click)
         {
             OnPillClick();
         }
     }
 
+    private void StepPullBackSettle(double dt)
+    {
+        if (physics.StepPullBack(dt))
+        {
+            ResetLiquidVisuals();
+            StopDragLoop();
+            return;
+        }
+
+        ApplyNotchPullVisual(LiquidDragPhysics.ComputeNotchPull(physics.PullDx, physics.PullDy));
+    }
+
+    private void StepGlideSettle(double dt)
+    {
+        if (hwnd == IntPtr.Zero || settleMonitor is null)
+        {
+            FinishSettleImmediately();
+            return;
+        }
+
+        physics.Step(settleTargetXPx, settleTargetYPx, settleDpiScale, dt);
+        MoveWindowRawPx((int)Math.Round(physics.PosX), (int)Math.Round(physics.PosY));
+        ApplySpringTransforms(settleMonitor, settleDpiScale, settleIsDocking);
+
+        if (physics.IsSettled(settleTargetXPx, settleTargetYPx))
+        {
+            FinishSettleImmediately();
+        }
+    }
+
+    private void FinishSettleImmediately()
+    {
+        if (dragMode == DragMode.SettlingGlide && hwnd != IntPtr.Zero)
+        {
+            ApplyShapeVisual(settleIsDocking ? IslandShape.Notch : IslandShape.Floating);
+            MoveWindowRawPx((int)Math.Round(settleTargetXPx), (int)Math.Round(settleTargetYPx));
+        }
+
+        ResetLiquidVisuals();
+        StopDragLoop();
+        SyncAutoHideTimer();
+    }
+
     private void CancelDrag()
     {
-        var wasFreeDragging = isFreeDragging;
-        StopDragTracking();
-        if (!wasFreeDragging)
+        var hadVisualChanges = dragMode is DragMode.PullingNotch or DragMode.FreeDragging;
+        StopDragLoop();
+        if (!hadVisualChanges)
         {
             return;
         }
@@ -557,25 +920,37 @@ public partial class IslandWindow : Window
         ApplyShapeVisual(preDragShape);
         monitor = preDragMonitor;
         floatingAnchor = preDragAnchor;
+        ResetLiquidVisuals();
         if (monitor is not null && hwnd != IntPtr.Zero)
         {
             MoveWindowTo(monitor, shape, vm.State, floatingAnchor);
         }
     }
 
-    private void StopDragTracking()
+    private void StartRenderLoop()
     {
-        if (dragTrackingActive)
+        lastFrameTicks = Stopwatch.GetTimestamp();
+        if (!renderLoopActive)
+        {
+            renderLoopActive = true;
+            CompositionTarget.Rendering += OnDragRenderFrame;
+        }
+    }
+
+    private void StopDragLoop()
+    {
+        if (renderLoopActive)
         {
             CompositionTarget.Rendering -= OnDragRenderFrame;
-            dragTrackingActive = false;
+            renderLoopActive = false;
         }
 
+        dragMode = DragMode.Idle;
         dragStartCursorPx = null;
-        hasLastProcessedCursor = false;
-        isFreeDragging = false;
         isSnappedToNotch = false;
+        dockMergeTriggered = false;
         dragMonitors = [];
+        settleMonitor = null;
     }
 
     private static bool IsInsideButton(DependencyObject? element)
@@ -586,8 +961,8 @@ public partial class IslandWindow : Window
             {
                 return true;
             }
-            element = element is System.Windows.Media.Visual or System.Windows.Media.Media3D.Visual3D
-                ? System.Windows.Media.VisualTreeHelper.GetParent(element)
+            element = element is Visual or System.Windows.Media.Media3D.Visual3D
+                ? VisualTreeHelper.GetParent(element)
                 : LogicalTreeHelper.GetParent(element);
         }
         return false;
@@ -628,10 +1003,10 @@ public partial class IslandWindow : Window
 
     private void SyncAutoHideTimer()
     {
-        if (HoverPolicy.ShouldArmAutoHide(vm.State, hideAgainSeconds))
+        if (HoverPolicy.ShouldArmAutoHide(vm.State, hideAgainSeconds, shape))
         {
             restoredAt = DateTime.Now;
-            hideAgainTimer.Start(); // only runs while collapsed with a positive auto-hide delay
+            hideAgainTimer.Start(); // only runs while collapsed as Notch with a positive auto-hide delay
         }
         else
         {
@@ -662,13 +1037,13 @@ public partial class IslandWindow : Window
 
     private void OnHideAgainTick(object? sender, EventArgs e)
     {
-        if (isFreeDragging)
+        if (dragMode != DragMode.Idle)
         {
             return;
         }
-        if (vm.State == IslandState.Hidden || hideAgainSeconds == 0)
+        if (vm.State == IslandState.Hidden || hideAgainSeconds == 0 || shape != IslandShape.Notch)
         {
-            hideAgainTimer.Stop(); // already hidden some other way
+            hideAgainTimer.Stop();
             return;
         }
         if (Pill.IsMouseOver || vm.State != IslandState.Collapsed)
@@ -676,7 +1051,7 @@ public partial class IslandWindow : Window
             restoredAt = DateTime.Now; // still in use: count from when you leave
             return;
         }
-        if (HoverPolicy.ShouldHideAgain(vm.State, Pill.IsMouseOver, DateTime.Now - restoredAt, hideAgainSeconds))
+        if (HoverPolicy.ShouldHideAgain(vm.State, Pill.IsMouseOver, DateTime.Now - restoredAt, hideAgainSeconds, shape))
         {
             hideAgainTimer.Stop();
             vm.HideForNowCommand.Execute(null);
@@ -706,8 +1081,8 @@ public partial class IslandWindow : Window
                 return true;
             }
             // Text runs aren't "visuals", so step through the logical tree for those.
-            element = element is System.Windows.Media.Visual or System.Windows.Media.Media3D.Visual3D
-                ? System.Windows.Media.VisualTreeHelper.GetParent(element)
+            element = element is Visual or System.Windows.Media.Media3D.Visual3D
+                ? VisualTreeHelper.GetParent(element)
                 : LogicalTreeHelper.GetParent(element);
         }
         return false;
@@ -717,7 +1092,7 @@ public partial class IslandWindow : Window
     {
         if (e.Key == Key.Escape)
         {
-            if (isFreeDragging)
+            if (IsActiveDrag)
             {
                 CancelDrag();
                 e.Handled = true;

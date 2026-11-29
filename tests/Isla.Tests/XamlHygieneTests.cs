@@ -81,4 +81,16 @@ public class XamlHygieneTests
 
         Assert.Contains("x:Name=\"ExpandedHeader\"", text);
     }
+
+    [Fact]
+    public void IslandWindow_defines_liquid_bridge_and_pill_transforms()
+    {
+        var islandPath = Path.Combine(SourceRoot(), "Island", "IslandWindow.xaml");
+        var text = File.ReadAllText(islandPath, Encoding.UTF8);
+
+        Assert.Contains("x:Name=\"LiquidBridge\"", text);
+        Assert.Contains("x:Name=\"PillScale\"", text);
+        Assert.Contains("x:Name=\"PillSkew\"", text);
+        Assert.Contains("x:Name=\"PillTranslate\"", text);
+    }
 }
