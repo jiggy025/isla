@@ -2,19 +2,19 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:ai="clr-namespace:Isla.Widgets.AiLimits"
-             x:Name="Root"
              Foreground="{DynamicResource IslaForeground}">
     <UserControl.Resources>
         <Style x:Key="LimitBar" TargetType="ProgressBar">
             <Setter Property="Minimum" Value="0" />
             <Setter Property="Maximum" Value="1" />
             <Setter Property="Height" Value="4" />
-            <Setter Property="Foreground" Value="{DynamicResource IslaForeground}" />
+            <Setter Property="Background" Value="{DynamicResource IslaTrack}" />
+            <Setter Property="Foreground" Value="#FF22C55E" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="ProgressBar">
                         <Grid>
-                            <Border x:Name="PART_Track" CornerRadius="2" Background="{DynamicResource IslaTrack}" />
+                            <Border x:Name="PART_Track" CornerRadius="2" Background="{TemplateBinding Background}" />
                             <Border x:Name="PART_Indicator" CornerRadius="2" HorizontalAlignment="Left"
                                     Background="{TemplateBinding Foreground}" />
                         </Grid>
@@ -23,23 +23,53 @@
             </Setter>
         </Style>
 
-        <Style x:Key="PrimaryLimitBar" TargetType="ProgressBar" BasedOn="{StaticResource LimitBar}">
+        <Style x:Key="FiveHourLimitBar" TargetType="ProgressBar" BasedOn="{StaticResource LimitBar}">
             <Style.Triggers>
-                <DataTrigger Binding="{Binding PrimaryAlertLevel}" Value="{x:Static ai:UsageAlertLevel.Warning}">
+                <DataTrigger Binding="{Binding FiveHourAlertLevel}" Value="{x:Static ai:UsageAlertLevel.Warning}">
                     <Setter Property="Foreground" Value="#FFF59E0B" />
                 </DataTrigger>
-                <DataTrigger Binding="{Binding PrimaryAlertLevel}" Value="{x:Static ai:UsageAlertLevel.Reached}">
+                <DataTrigger Binding="{Binding FiveHourAlertLevel}" Value="{x:Static ai:UsageAlertLevel.Reached}">
+                    <Setter Property="Foreground" Value="#FFEF4444" />
+                    <Setter Property="Background" Value="#44EF4444" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="WeeklyLimitBar" TargetType="ProgressBar" BasedOn="{StaticResource LimitBar}">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding WeeklyAlertLevel}" Value="{x:Static ai:UsageAlertLevel.Warning}">
+                    <Setter Property="Foreground" Value="#FFF59E0B" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding WeeklyAlertLevel}" Value="{x:Static ai:UsageAlertLevel.Reached}">
+                    <Setter Property="Foreground" Value="#FFEF4444" />
+                    <Setter Property="Background" Value="#44EF4444" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="FiveHourValueTextStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="10.5" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{DynamicResource IslaForeground}" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding FiveHourAlertLevel}" Value="{x:Static ai:UsageAlertLevel.Warning}">
+                    <Setter Property="Foreground" Value="#FFF59E0B" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding FiveHourAlertLevel}" Value="{x:Static ai:UsageAlertLevel.Reached}">
                     <Setter Property="Foreground" Value="#FFEF4444" />
                 </DataTrigger>
             </Style.Triggers>
         </Style>
 
-        <Style x:Key="SecondaryLimitBar" TargetType="ProgressBar" BasedOn="{StaticResource LimitBar}">
+        <Style x:Key="WeeklyValueTextStyle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="10.5" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{DynamicResource IslaForeground}" />
             <Style.Triggers>
-                <DataTrigger Binding="{Binding SecondaryAlertLevel}" Value="{x:Static ai:UsageAlertLevel.Warning}">
+                <DataTrigger Binding="{Binding WeeklyAlertLevel}" Value="{x:Static ai:UsageAlertLevel.Warning}">
                     <Setter Property="Foreground" Value="#FFF59E0B" />
                 </DataTrigger>
-                <DataTrigger Binding="{Binding SecondaryAlertLevel}" Value="{x:Static ai:UsageAlertLevel.Reached}">
+                <DataTrigger Binding="{Binding WeeklyAlertLevel}" Value="{x:Static ai:UsageAlertLevel.Reached}">
                     <Setter Property="Foreground" Value="#FFEF4444" />
                 </DataTrigger>
             </Style.Triggers>
@@ -62,63 +92,65 @@
             <ItemsControl ItemsSource="{Binding Providers}">
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
-                        <Border Background="{DynamicResource IslaSubtle}" CornerRadius="9"
-                                Padding="10,7" Margin="0,0,0,6">
+                        <Border Background="{DynamicResource IslaSubtle}" CornerRadius="10"
+                                Padding="11,8" Margin="0,0,0,6">
                             <StackPanel>
-                                <DockPanel Margin="0,0,0,5">
-                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                                        <TextBlock Text="{Binding SourceLabel}" FontSize="9.5"
-                                                   Foreground="{DynamicResource IslaForeground}" Opacity="0.45"
-                                                   VerticalAlignment="Center" />
-                                        <Button Style="{StaticResource IslaIconButton}"
-                                                Width="18" Height="18" FontSize="9.5" Margin="4,0,0,0"
-                                                Content="&#xE710;" ToolTip="Log +1 turn"
-                                                Visibility="{Binding SupportsManualIncrement, Converter={StaticResource BoolToVis}}"
-                                                Command="{Binding DataContext.IncrementAgentCommand, ElementName=Root}"
-                                                CommandParameter="{Binding ProviderId}" />
-                                    </StackPanel>
-                                    <TextBlock Text="{Binding DisplayName}" FontSize="11.5" FontWeight="SemiBold"
+                                <!-- Provider title + model/plan badge or setup hint -->
+                                <DockPanel>
+                                    <TextBlock DockPanel.Dock="Right" Text="{Binding BadgeText}" FontSize="9.5"
+                                               Foreground="{DynamicResource IslaForeground}" Opacity="0.52"
+                                               VerticalAlignment="Center" MaxWidth="195"
+                                               TextTrimming="CharacterEllipsis"
+                                               Visibility="{Binding HasBadge, Converter={StaticResource BoolToVis}}" />
+                                    <TextBlock DockPanel.Dock="Right" Text="{Binding StatusHint}" FontSize="10"
+                                               Foreground="{DynamicResource IslaForeground}" Opacity="0.52"
+                                               VerticalAlignment="Center"
+                                               Visibility="{Binding HasStatusHint, Converter={StaticResource BoolToVis}}" />
+                                    <TextBlock Text="{Binding DisplayName}" FontSize="12" FontWeight="SemiBold"
                                                Foreground="{DynamicResource IslaForeground}"
                                                VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
                                 </DockPanel>
 
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*" />
-                                        <ColumnDefinition Width="12" />
-                                        <ColumnDefinition Width="*" />
-                                    </Grid.ColumnDefinitions>
-
-                                    <!-- Daily / 5h window -->
-                                    <StackPanel Grid.Column="0">
+                                <!-- Stacked 5h and Weekly subscription meters -->
+                                <StackPanel Margin="0,7,0,0"
+                                            Visibility="{Binding HasData, Converter={StaticResource BoolToVis}}">
+                                    <!-- 5-hour rolling limit -->
+                                    <StackPanel Margin="0,0,0,7"
+                                                Visibility="{Binding HasFiveHourData, Converter={StaticResource BoolToVis}}">
                                         <DockPanel Margin="0,0,0,3">
-                                            <TextBlock DockPanel.Dock="Right" Text="{Binding PrimarySummary}" FontSize="10"
-                                                       Foreground="{DynamicResource IslaForeground}" Opacity="0.85" />
-                                            <TextBlock Text="{Binding PrimaryLabel}" FontSize="10"
-                                                       Foreground="{DynamicResource IslaForeground}" Opacity="0.55" />
+                                            <TextBlock DockPanel.Dock="Right" Text="{Binding FiveHourValueText}"
+                                                       Style="{StaticResource FiveHourValueTextStyle}"
+                                                       Margin="8,0,0,0" VerticalAlignment="Center" />
+                                            <TextBlock DockPanel.Dock="Right" Text="{Binding FiveHourResetText}"
+                                                       FontSize="9.5" Foreground="{DynamicResource IslaForeground}"
+                                                       Opacity="0.48" VerticalAlignment="Center"
+                                                       TextTrimming="CharacterEllipsis" />
+                                            <TextBlock Text="{Binding FiveHourLabel}" FontSize="10.5"
+                                                       Foreground="{DynamicResource IslaForeground}" Opacity="0.82"
+                                                       VerticalAlignment="Center" />
                                         </DockPanel>
-                                        <ProgressBar Style="{StaticResource PrimaryLimitBar}"
-                                                     Value="{Binding PrimaryFillFraction, Mode=OneWay}" />
-                                        <TextBlock Text="{Binding PrimaryReset}" FontSize="9"
-                                                   Foreground="{DynamicResource IslaForeground}" Opacity="0.42"
-                                                   Margin="0,2,0,0" TextTrimming="CharacterEllipsis" />
+                                        <ProgressBar Style="{StaticResource FiveHourLimitBar}"
+                                                     Value="{Binding FiveHourFillFraction, Mode=OneWay}" />
                                     </StackPanel>
 
-                                    <!-- Weekly / 7d window -->
-                                    <StackPanel Grid.Column="2">
+                                    <!-- Weekly limit -->
+                                    <StackPanel Visibility="{Binding HasWeeklyData, Converter={StaticResource BoolToVis}}">
                                         <DockPanel Margin="0,0,0,3">
-                                            <TextBlock DockPanel.Dock="Right" Text="{Binding SecondarySummary}" FontSize="10"
-                                                       Foreground="{DynamicResource IslaForeground}" Opacity="0.85" />
-                                            <TextBlock Text="{Binding SecondaryLabel}" FontSize="10"
-                                                       Foreground="{DynamicResource IslaForeground}" Opacity="0.55" />
+                                            <TextBlock DockPanel.Dock="Right" Text="{Binding WeeklyValueText}"
+                                                       Style="{StaticResource WeeklyValueTextStyle}"
+                                                       Margin="8,0,0,0" VerticalAlignment="Center" />
+                                            <TextBlock DockPanel.Dock="Right" Text="{Binding WeeklyResetText}"
+                                                       FontSize="9.5" Foreground="{DynamicResource IslaForeground}"
+                                                       Opacity="0.48" VerticalAlignment="Center"
+                                                       TextTrimming="CharacterEllipsis" />
+                                            <TextBlock Text="{Binding WeeklyLabel}" FontSize="10.5"
+                                                       Foreground="{DynamicResource IslaForeground}" Opacity="0.82"
+                                                       VerticalAlignment="Center" />
                                         </DockPanel>
-                                        <ProgressBar Style="{StaticResource SecondaryLimitBar}"
-                                                     Value="{Binding SecondaryFillFraction, Mode=OneWay}" />
-                                        <TextBlock Text="{Binding SecondaryReset}" FontSize="9"
-                                                   Foreground="{DynamicResource IslaForeground}" Opacity="0.42"
-                                                   Margin="0,2,0,0" TextTrimming="CharacterEllipsis" />
+                                        <ProgressBar Style="{StaticResource WeeklyLimitBar}"
+                                                     Value="{Binding WeeklyFillFraction, Mode=OneWay}" />
                                     </StackPanel>
-                                </Grid>
+                                </StackPanel>
                             </StackPanel>
                         </Border>
                     </DataTemplate>

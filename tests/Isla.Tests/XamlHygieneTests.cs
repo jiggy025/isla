@@ -107,5 +107,19 @@ public class XamlHygieneTests
         var templates = File.ReadAllText(templatesPath, Encoding.UTF8);
         Assert.Contains("AiLimitsWidgetViewModel.Expanded", templates);
         Assert.Contains("AiLimitsWidgetViewModel.Peek", templates);
+
+        var expanded = File.ReadAllText(expandedPath, Encoding.UTF8);
+        Assert.Contains("FiveHourFillFraction", expanded);
+        Assert.Contains("WeeklyFillFraction", expanded);
+        Assert.Contains("StatusHint", expanded);
+        Assert.DoesNotContain("IncrementAgentCommand", expanded);
+
+        var settingsPath = Path.Combine(SourceRoot(), "Settings", "SettingsWindow.xaml");
+        var settingsXaml = File.ReadAllText(settingsPath, Encoding.UTF8);
+        Assert.Contains("AiShowRemainingPercent", settingsXaml);
+        Assert.Contains("ClaudeStatusLineConnected", settingsXaml);
+        Assert.Contains("AntigravityStatusLineConnected", settingsXaml);
+        Assert.DoesNotContain("ClaudeDailyMillionTokens", settingsXaml);
+        Assert.DoesNotContain("AntigravityDailyTurns", settingsXaml);
     }
 }

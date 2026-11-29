@@ -622,26 +622,44 @@
 
                                 <Border Style="{StaticResource CardDivider}" />
 
-                                <UniformGrid Columns="2">
-                                    <StackPanel Margin="0,0,8,10">
-                                        <TextBlock Text="Claude daily budget (M tokens)" Style="{StaticResource Hint}" Margin="0,0,0,4" />
-                                        <TextBox Text="{Binding ClaudeDailyMillionTokens, UpdateSourceTrigger=LostFocus}" />
+                                <DockPanel>
+                                    <CheckBox DockPanel.Dock="Right" Style="{StaticResource IslaToggle}"
+                                              IsChecked="{Binding AiShowRemainingPercent}" />
+                                    <StackPanel Margin="0,0,14,0">
+                                        <TextBlock Text="Show remaining (% left)" Style="{StaticResource RowTitle}" />
+                                        <TextBlock Text="Display remaining quota (e.g. 64% left) instead of percentage used."
+                                                   Style="{StaticResource Hint}" />
                                     </StackPanel>
-                                    <StackPanel Margin="8,0,0,10">
-                                        <TextBlock Text="Claude weekly budget (M tokens)" Style="{StaticResource Hint}" Margin="0,0,0,4" />
-                                        <TextBox Text="{Binding ClaudeWeeklyMillionTokens, UpdateSourceTrigger=LostFocus}" />
+                                </DockPanel>
+
+                                <Border Style="{StaticResource CardDivider}" />
+
+                                <DockPanel>
+                                    <CheckBox DockPanel.Dock="Right" Style="{StaticResource IslaToggle}"
+                                              IsChecked="{Binding ClaudeStatusLineConnected}" />
+                                    <StackPanel Margin="0,0,14,0">
+                                        <TextBlock Text="Claude Code statusLine" Style="{StaticResource RowTitle}" />
+                                        <TextBlock Text="Adds Isla's statusLine command to ~/.claude/settings.json (.bak saved first) for live 5h &amp; weekly limits."
+                                                   Style="{StaticResource Hint}" />
                                     </StackPanel>
-                                    <StackPanel Margin="0,0,8,0">
-                                        <TextBlock Text="Antigravity daily limit (turns)" Style="{StaticResource Hint}" Margin="0,0,0,4" />
-                                        <TextBox Text="{Binding AntigravityDailyTurns, UpdateSourceTrigger=LostFocus}" />
+                                </DockPanel>
+
+                                <Border Style="{StaticResource CardDivider}" />
+
+                                <DockPanel>
+                                    <CheckBox DockPanel.Dock="Right" Style="{StaticResource IslaToggle}"
+                                              IsChecked="{Binding AntigravityStatusLineConnected}" />
+                                    <StackPanel Margin="0,0,14,0">
+                                        <TextBlock Text="Antigravity CLI statusLine" Style="{StaticResource RowTitle}" />
+                                        <TextBlock Text="Adds Isla's statusLine command to ~/.gemini/antigravity-cli/settings.json (.bak saved first) for live quota."
+                                                   Style="{StaticResource Hint}" />
                                     </StackPanel>
-                                    <StackPanel Margin="8,0,0,0">
-                                        <TextBlock Text="Antigravity weekly limit (turns)" Style="{StaticResource Hint}" Margin="0,0,0,4" />
-                                        <TextBox Text="{Binding AntigravityWeeklyTurns, UpdateSourceTrigger=LostFocus}" />
-                                    </StackPanel>
-                                </UniformGrid>
-                                <TextBlock Text="Codex 5-hour &amp; 7-day limits read automatically from local Codex logs. Add extra custom AIs under AiLimits.CustomAgents in settings.json."
-                                           Style="{StaticResource Hint}" Margin="0,8,0,0" />
+                                </DockPanel>
+
+                                <TextBlock Text="{Binding StatusLineError}" Style="{StaticResource Error}"
+                                           Visibility="{Binding StatusLineError, Converter={StaticResource NullToCollapsed}}" />
+                                <TextBlock Text="Codex 5-hour &amp; weekly limits read automatically from ~/.codex/sessions."
+                                           Style="{StaticResource Hint}" Margin="0,10,0,0" />
                             </StackPanel>
                         </Border>
                     </StackPanel>
