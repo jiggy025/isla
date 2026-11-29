@@ -1,0 +1,129 @@
+<UserControl x:Class="Isla.Widgets.AiLimits.AiLimitsExpandedView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:ai="clr-namespace:Isla.Widgets.AiLimits"
+             x:Name="Root"
+             Foreground="{DynamicResource IslaForeground}">
+    <UserControl.Resources>
+        <Style x:Key="LimitBar" TargetType="ProgressBar">
+            <Setter Property="Minimum" Value="0" />
+            <Setter Property="Maximum" Value="1" />
+            <Setter Property="Height" Value="4" />
+            <Setter Property="Foreground" Value="{DynamicResource IslaForeground}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ProgressBar">
+                        <Grid>
+                            <Border x:Name="PART_Track" CornerRadius="2" Background="{DynamicResource IslaTrack}" />
+                            <Border x:Name="PART_Indicator" CornerRadius="2" HorizontalAlignment="Left"
+                                    Background="{TemplateBinding Foreground}" />
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="PrimaryLimitBar" TargetType="ProgressBar" BasedOn="{StaticResource LimitBar}">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding PrimaryAlertLevel}" Value="{x:Static ai:UsageAlertLevel.Warning}">
+                    <Setter Property="Foreground" Value="#FFF59E0B" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding PrimaryAlertLevel}" Value="{x:Static ai:UsageAlertLevel.Reached}">
+                    <Setter Property="Foreground" Value="#FFEF4444" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="SecondaryLimitBar" TargetType="ProgressBar" BasedOn="{StaticResource LimitBar}">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding SecondaryAlertLevel}" Value="{x:Static ai:UsageAlertLevel.Warning}">
+                    <Setter Property="Foreground" Value="#FFF59E0B" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding SecondaryAlertLevel}" Value="{x:Static ai:UsageAlertLevel.Reached}">
+                    <Setter Property="Foreground" Value="#FFEF4444" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+    </UserControl.Resources>
+
+    <DockPanel>
+        <!-- Compact status strip: timestamp on left, quiet refresh icon on right. -->
+        <DockPanel DockPanel.Dock="Top" Margin="0,-4,0,4">
+            <Button DockPanel.Dock="Right" Style="{StaticResource IslaIconButton}"
+                    Width="22" Height="22" FontSize="11" Opacity="0.65"
+                    Content="&#xE72C;" ToolTip="Refresh usage"
+                    Command="{Binding RefreshCommand}" />
+            <TextBlock Text="{Binding LastUpdatedText}" FontSize="10"
+                       Foreground="{DynamicResource IslaForeground}" Opacity="0.45"
+                       VerticalAlignment="Center" />
+        </DockPanel>
+
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <ItemsControl ItemsSource="{Binding Providers}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Border Background="{DynamicResource IslaSubtle}" CornerRadius="9"
+                                Padding="10,7" Margin="0,0,0,6">
+                            <StackPanel>
+                                <DockPanel Margin="0,0,0,5">
+                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock Text="{Binding SourceLabel}" FontSize="9.5"
+                                                   Foreground="{DynamicResource IslaForeground}" Opacity="0.45"
+                                                   VerticalAlignment="Center" />
+                                        <Button Style="{StaticResource IslaIconButton}"
+                                                Width="18" Height="18" FontSize="9.5" Margin="4,0,0,0"
+                                                Content="&#xE710;" ToolTip="Log +1 turn"
+                                                Visibility="{Binding SupportsManualIncrement, Converter={StaticResource BoolToVis}}"
+                                                Command="{Binding DataContext.IncrementAgentCommand, ElementName=Root}"
+                                                CommandParameter="{Binding ProviderId}" />
+                                    </StackPanel>
+                                    <TextBlock Text="{Binding DisplayName}" FontSize="11.5" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource IslaForeground}"
+                                               VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                                </DockPanel>
+
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="12" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <!-- Daily / 5h window -->
+                                    <StackPanel Grid.Column="0">
+                                        <DockPanel Margin="0,0,0,3">
+                                            <TextBlock DockPanel.Dock="Right" Text="{Binding PrimarySummary}" FontSize="10"
+                                                       Foreground="{DynamicResource IslaForeground}" Opacity="0.85" />
+                                            <TextBlock Text="{Binding PrimaryLabel}" FontSize="10"
+                                                       Foreground="{DynamicResource IslaForeground}" Opacity="0.55" />
+                                        </DockPanel>
+                                        <ProgressBar Style="{StaticResource PrimaryLimitBar}"
+                                                     Value="{Binding PrimaryFillFraction, Mode=OneWay}" />
+                                        <TextBlock Text="{Binding PrimaryReset}" FontSize="9"
+                                                   Foreground="{DynamicResource IslaForeground}" Opacity="0.42"
+                                                   Margin="0,2,0,0" TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
+
+                                    <!-- Weekly / 7d window -->
+                                    <StackPanel Grid.Column="2">
+                                        <DockPanel Margin="0,0,0,3">
+                                            <TextBlock DockPanel.Dock="Right" Text="{Binding SecondarySummary}" FontSize="10"
+                                                       Foreground="{DynamicResource IslaForeground}" Opacity="0.85" />
+                                            <TextBlock Text="{Binding SecondaryLabel}" FontSize="10"
+                                                       Foreground="{DynamicResource IslaForeground}" Opacity="0.55" />
+                                        </DockPanel>
+                                        <ProgressBar Style="{StaticResource SecondaryLimitBar}"
+                                                     Value="{Binding SecondaryFillFraction, Mode=OneWay}" />
+                                        <TextBlock Text="{Binding SecondaryReset}" FontSize="9"
+                                                   Foreground="{DynamicResource IslaForeground}" Opacity="0.42"
+                                                   Margin="0,2,0,0" TextTrimming="CharacterEllipsis" />
+                                    </StackPanel>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </ScrollViewer>
+    </DockPanel>
+</UserControl>

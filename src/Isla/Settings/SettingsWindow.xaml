@@ -606,6 +606,44 @@
                                 </ItemsControl>
                             </StackPanel>
                         </Border>
+
+                        <TextBlock Text="AI LIMITS" Style="{StaticResource GroupTitle}" />
+                        <Border Style="{StaticResource SettingsCard}">
+                            <StackPanel>
+                                <DockPanel>
+                                    <CheckBox DockPanel.Dock="Right" Style="{StaticResource IslaToggle}"
+                                              IsChecked="{Binding AiLimitPeeksEnabled}" />
+                                    <StackPanel Margin="0,0,14,0">
+                                        <TextBlock Text="Peek at 80% &amp; 100% limits" Style="{StaticResource RowTitle}" />
+                                        <TextBlock Text="Show one quiet peek per window when an AI nears or hits its cap."
+                                                   Style="{StaticResource Hint}" />
+                                    </StackPanel>
+                                </DockPanel>
+
+                                <Border Style="{StaticResource CardDivider}" />
+
+                                <UniformGrid Columns="2">
+                                    <StackPanel Margin="0,0,8,10">
+                                        <TextBlock Text="Claude daily budget (M tokens)" Style="{StaticResource Hint}" Margin="0,0,0,4" />
+                                        <TextBox Text="{Binding ClaudeDailyMillionTokens, UpdateSourceTrigger=LostFocus}" />
+                                    </StackPanel>
+                                    <StackPanel Margin="8,0,0,10">
+                                        <TextBlock Text="Claude weekly budget (M tokens)" Style="{StaticResource Hint}" Margin="0,0,0,4" />
+                                        <TextBox Text="{Binding ClaudeWeeklyMillionTokens, UpdateSourceTrigger=LostFocus}" />
+                                    </StackPanel>
+                                    <StackPanel Margin="0,0,8,0">
+                                        <TextBlock Text="Antigravity daily limit (turns)" Style="{StaticResource Hint}" Margin="0,0,0,4" />
+                                        <TextBox Text="{Binding AntigravityDailyTurns, UpdateSourceTrigger=LostFocus}" />
+                                    </StackPanel>
+                                    <StackPanel Margin="8,0,0,0">
+                                        <TextBlock Text="Antigravity weekly limit (turns)" Style="{StaticResource Hint}" Margin="0,0,0,4" />
+                                        <TextBox Text="{Binding AntigravityWeeklyTurns, UpdateSourceTrigger=LostFocus}" />
+                                    </StackPanel>
+                                </UniformGrid>
+                                <TextBlock Text="Codex 5-hour &amp; 7-day limits read automatically from local Codex logs. Add extra custom AIs under AiLimits.CustomAgents in settings.json."
+                                           Style="{StaticResource Hint}" Margin="0,8,0,0" />
+                            </StackPanel>
+                        </Border>
                     </StackPanel>
 
                     <!-- ===== TAB 4: TIMERS & CLOCKS ===== -->

@@ -5,6 +5,7 @@ using System.Windows.Threading;
 using Isla.Interop;
 using Isla.Island;
 using Isla.Settings;
+using Isla.Widgets.AiLimits;
 using Isla.Widgets.Claude;
 using Isla.Widgets.ClockBattery;
 using Isla.Widgets.General;
@@ -53,6 +54,9 @@ public partial class App : Application
     private ClaudePipeServer? claudePipe;
     private ClaudeCodeWidgetViewModel? claude;
     private DispatcherTimer? claudePruneTimer;
+    private HookActivityUsageProvider? aiHookUsage;
+    private AiLimitsWidgetViewModel? aiLimits;
+    private DispatcherTimer? aiLimitsTimer;
     private Win32RecentAppsTracker? recentApps;
     private GeneralSpaceViewModel? general;
 
@@ -136,8 +140,25 @@ public partial class App : Application
 
         claudePipe = new ClaudePipeServer(ClaudePipeServer.DefaultPipeName, errorLog);
         claude = new ClaudeCodeWidgetViewModel(claudePipe, systemClock, soundPlayer, () => settings.AlertSound);
-        claudePipe.Start(); // subscribe ClaudeCodeWidgetViewModel first so no early event is missed
+
+        aiHookUsage = new HookActivityUsageProvider(Path.Combine(folder, "ai-usage.json"), () => settings.AiLimits);
+        aiLimits = new AiLimitsWidgetViewModel(
+            [
+                new ClaudeCodeUsageProvider(() => settings.AiLimits),
+                new CodexUsageProvider(),
+                aiHookUsage,
+            ],
+            systemClock,
+            agentKey => aiHookUsage.IncrementManual(agentKey, systemClock.Now));
+        claudePipe.EventReceived += (_, evt) =>
+        {
+            aiHookUsage.RecordHookEvent(evt);
+            aiLimits.Refresh();
+        };
+
+        claudePipe.Start(); // subscribe ClaudeCodeWidgetViewModel and AI usage tracker first so no early event is missed
         StartClaudePruneTimer(claude);
+        StartAiLimitsRefreshTimer(aiLimits);
 
         // Construct on the WPF UI thread so WINEVENT_OUTOFCONTEXT delivers callbacks directly on it.
         recentApps = new Win32RecentAppsTracker(errorLog);
@@ -162,17 +183,19 @@ public partial class App : Application
             settingsService.Save(settings);
         };
 
-        island = new IslandViewModel([general, media, timer, notes, clipboard, volume, launcher, inbox, claude]);
+        island = new IslandViewModel([general, media, timer, notes, clipboard, volume, launcher, inbox, claude, aiLimits]);
         island.StateChanged += (_, _) =>
         {
             SyncGeneralExpanded();
             SyncMediaVisualizer();
+            SyncAiLimitsExpanded();
         };
         island.PropertyChanged += (_, args) =>
         {
             if (args.PropertyName == nameof(IslandViewModel.SelectedWidget))
             {
                 SyncGeneralExpanded();
+                SyncAiLimitsExpanded();
             }
             else if (args.PropertyName == nameof(IslandViewModel.CollapsedWidget))
             {
@@ -191,6 +214,7 @@ public partial class App : Application
         ApplySettings(settings, save: false);
         window.Show();
         SyncMediaVisualizer();
+        _ = aiLimits.RefreshAsync();
 
         StartClockTimer();
         StartFullScreenWatcher();
@@ -283,6 +307,15 @@ public partial class App : Application
             {
                 claude.IsAlertingEnabled = s.Widgets.Any(w => w.Id == WidgetIds.Claude && w.Enabled);
             }
+            if (aiLimits is not null)
+            {
+                var aiLimitsEnabled = s.Widgets.Any(w => w.Id == WidgetIds.AiLimits && w.Enabled);
+                aiLimits.IsPeekingEnabled = aiLimitsEnabled && s.AiLimits.LimitPeeksEnabled;
+                if (save)
+                {
+                    _ = aiLimits.RefreshAsync();
+                }
+            }
 
             SyncMediaVisualizer();
         }
@@ -325,6 +358,23 @@ public partial class App : Application
         media.SetVisualizerActive(shouldVisualize);
     }
 
+    private void SyncAiLimitsExpanded()
+    {
+        if (island is not null && aiLimits is not null
+            && island.State == IslandState.Expanded
+            && ReferenceEquals(island.SelectedWidget, aiLimits))
+        {
+            _ = aiLimits.RefreshAsync();
+        }
+    }
+
+    private void StartAiLimitsRefreshTimer(AiLimitsWidgetViewModel limitsWidget)
+    {
+        aiLimitsTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(60) };
+        aiLimitsTimer.Tick += (_, _) => _ = limitsWidget.RefreshAsync();
+        aiLimitsTimer.Start();
+    }
+
     protected override void OnExit(ExitEventArgs e)
     {
         settingsWindow?.Close();
@@ -340,6 +390,7 @@ public partial class App : Application
         clipboardWatcher?.Dispose();
         audioMixer?.Dispose();
         claudePruneTimer?.Stop();
+        aiLimitsTimer?.Stop();
         claudePipe?.Dispose();
         notificationSource?.Dispose();
         recentApps?.Dispose();

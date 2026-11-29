@@ -9,7 +9,8 @@
                     xmlns:clip="clr-namespace:Isla.Widgets.Clipboard"
                     xmlns:volume="clr-namespace:Isla.Widgets.Volume"
                     xmlns:inbox="clr-namespace:Isla.Widgets.Inbox"
-                    xmlns:claude="clr-namespace:Isla.Widgets.Claude">
+                    xmlns:claude="clr-namespace:Isla.Widgets.Claude"
+                    xmlns:ailimits="clr-namespace:Isla.Widgets.AiLimits">
     <!-- Keys follow "{ViewModelTypeName}.{Collapsed|Expanded}" (see WidgetTemplateSelector). -->
 
     <DataTemplate x:Key="ClockBatteryWidgetViewModel.Collapsed">
@@ -122,6 +123,15 @@
 
     <DataTemplate x:Key="ClaudeCodeWidgetViewModel.Expanded">
         <claude:ClaudeExpandedView />
+    </DataTemplate>
+
+    <!-- ===== AI Limits ===== -->
+    <DataTemplate x:Key="AiLimitsWidgetViewModel.Peek">
+        <ailimits:AiLimitsPeekView />
+    </DataTemplate>
+
+    <DataTemplate x:Key="AiLimitsWidgetViewModel.Expanded">
+        <ailimits:AiLimitsExpandedView />
     </DataTemplate>
 
     <!-- Used when a widget has no template for the requested mode. -->

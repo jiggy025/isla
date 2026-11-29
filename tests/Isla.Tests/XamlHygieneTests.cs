@@ -93,4 +93,19 @@ public class XamlHygieneTests
         Assert.Contains("x:Name=\"PillSkew\"", text);
         Assert.Contains("x:Name=\"PillTranslate\"", text);
     }
+
+    [Fact]
+    public void AiLimits_views_and_widget_templates_are_registered()
+    {
+        var expandedPath = Path.Combine(SourceRoot(), "Widgets", "AiLimits", "AiLimitsExpandedView.xaml");
+        var peekPath = Path.Combine(SourceRoot(), "Widgets", "AiLimits", "AiLimitsPeekView.xaml");
+        var templatesPath = Path.Combine(SourceRoot(), "Island", "WidgetTemplates.xaml");
+
+        Assert.True(File.Exists(expandedPath));
+        Assert.True(File.Exists(peekPath));
+
+        var templates = File.ReadAllText(templatesPath, Encoding.UTF8);
+        Assert.Contains("AiLimitsWidgetViewModel.Expanded", templates);
+        Assert.Contains("AiLimitsWidgetViewModel.Peek", templates);
+    }
 }
