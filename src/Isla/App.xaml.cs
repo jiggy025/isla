@@ -5,6 +5,7 @@ using System.Windows.Threading;
 using Isla.Hook;
 using Isla.Interop;
 using Isla.Island;
+using Isla.Onboarding;
 using Isla.Settings;
 using Isla.Widgets.AiLimits;
 using Isla.Widgets.Claude;
@@ -49,14 +50,17 @@ public partial class App : Application
     private IslandViewModel? island;
     private SettingsViewModel? settingsViewModel;
     private SettingsWindow? settingsWindow;
+    private OnboardingWindow? onboardingWindow;
     private ClipboardHistoryViewModel? clipboard;
     private WindowsNotificationSource? notificationSource;
     private InboxWidgetViewModel? inbox;
     private ClaudePipeServer? claudePipe;
     private ClaudeCodeWidgetViewModel? claude;
     private DispatcherTimer? claudePruneTimer;
-    private IAiStatusLineController? aiStatusLineController;
+    private FileAiStatusLineController? aiStatusLineController;
+    private ProcessAiLimitsCliProber? aiCliProber;
     private AiLimitsWidgetViewModel? aiLimits;
+    private ShellProcessLauncher? appShellLauncher;
     private DispatcherTimer? aiLimitsTimer;
     private Win32RecentAppsTracker? recentApps;
     private GeneralSpaceViewModel? general;
@@ -83,6 +87,7 @@ public partial class App : Application
 
         clock = new ClockBatteryWidgetViewModel(new SystemClock(), CreateBatteryProvider(), settings.WorldClockTimeZoneIds);
         var shellLauncher = new ShellProcessLauncher();
+        appShellLauncher = shellLauncher;
         var launcher = new LauncherWidgetViewModel(
             settings.LauncherItems,
             shellLauncher,
@@ -143,9 +148,14 @@ public partial class App : Application
         claude = new ClaudeCodeWidgetViewModel(claudePipe, systemClock, soundPlayer, () => settings.AlertSound);
 
         var statusLineController = new FileAiStatusLineController();
-        statusLineController.EnsureDefaultConnections(settings.AiLimits);
+        var aiLimitsEnabledAtStart = settings.Widgets.Any(w => w.Id == WidgetIds.AiLimits && w.Enabled);
+        if (settings.OnboardingCompleted && aiLimitsEnabledAtStart)
+        {
+            statusLineController.EnsureDefaultConnections(settings.AiLimits);
+        }
         aiStatusLineController = statusLineController;
         var cliProber = new ProcessAiLimitsCliProber(statusLineController);
+        aiCliProber = cliProber;
         aiLimits = new AiLimitsWidgetViewModel(
             [
                 new StatusLineCacheUsageProvider("antigravity", "Antigravity", () => settings.AiLimits, aiStatusLineController, isAuthLoggedIn: cliProber.IsAuthLoggedIn),
@@ -153,7 +163,8 @@ public partial class App : Application
                 new CodexUsageProvider(getSettings: () => settings.AiLimits),
             ],
             systemClock,
-            cliProber);
+            cliProber,
+            HandleAiProviderActionAsync);
         claudePipe.EventReceived += (_, evt) =>
         {
             if (string.Equals(evt.EventName, HookFraming.RateLimitsUpdatedEventName, StringComparison.Ordinal))
@@ -220,7 +231,19 @@ public partial class App : Application
         ApplySettings(settings, save: false);
         window.Show();
         SyncMediaVisualizer();
-        _ = aiLimits.ProbeAndRefreshAsync(force: true);
+        if (settings.AiLimits.BackgroundProbeEnabled && aiLimitsEnabledAtStart)
+        {
+            _ = aiLimits.ProbeAndRefreshAsync(force: true);
+        }
+        else
+        {
+            _ = aiLimits.RefreshAsync();
+        }
+
+        if (!settings.OnboardingCompleted)
+        {
+            ShowOnboarding();
+        }
 
         StartClockTimer();
         StartFullScreenWatcher();
@@ -255,7 +278,8 @@ public partial class App : Application
             MonitorService.GetMonitors(),
             ApplySettings,
             aiStatusLineController,
-            providerId => _ = aiLimits?.ProbeProviderAndRefreshAsync(providerId, force: true));
+            providerId => _ = aiLimits?.ProbeProviderAndRefreshAsync(providerId, force: true),
+            ShowOnboarding);
         settingsViewModel = vm;
         settingsWindow = new SettingsWindow(vm, () => OpenSettingsFile(settingsService.FilePath), () => Shutdown());
         settingsWindow.Closed += (_, _) =>
@@ -265,6 +289,96 @@ public partial class App : Application
         };
         settingsWindow.Show();
         settingsWindow.Activate();
+    }
+
+    private void ShowOnboarding()
+    {
+        if (onboardingWindow is not null)
+        {
+            onboardingWindow.Activate();
+            return;
+        }
+
+        var aiDetected = DetectAnyAiToolsInstalled();
+        var vm = new OnboardingViewModel(
+            settings,
+            new RegistryStartupRegistration(),
+            aiDetected,
+            onPreview: s => ApplySettings(s, save: false),
+            onCompleted: s =>
+            {
+                if (s.Widgets.Any(w => w.Id == WidgetIds.AiLimits && w.Enabled))
+                {
+                    aiStatusLineController?.EnsureDefaultConnections(s.AiLimits);
+                }
+                ApplySettings(s, save: true);
+                if (s.AiLimits.BackgroundProbeEnabled && s.Widgets.Any(w => w.Id == WidgetIds.AiLimits && w.Enabled))
+                {
+                    _ = aiLimits?.ProbeAndRefreshAsync(force: true);
+                }
+            });
+
+        onboardingWindow = new OnboardingWindow(vm);
+        onboardingWindow.Closed += (_, _) => onboardingWindow = null;
+        onboardingWindow.Show();
+        onboardingWindow.Activate();
+    }
+
+    private bool DetectAnyAiToolsInstalled()
+    {
+        if (aiStatusLineController?.IsCliInstalled("claude") == true
+            || aiStatusLineController?.IsCliInstalled("antigravity") == true)
+        {
+            return true;
+        }
+
+        var codexDir = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+            ".codex",
+            "sessions");
+        return Directory.Exists(codexDir);
+    }
+
+    private async Task HandleAiProviderActionAsync(string providerId, AiProviderActionKind actionKind)
+    {
+        switch (actionKind)
+        {
+            case AiProviderActionKind.InstallCli:
+                if (appShellLauncher is not null)
+                {
+                    var url = string.Equals(providerId, HookFraming.AntigravityAgent, StringComparison.OrdinalIgnoreCase)
+                        ? "https://antigravity.google/docs/cli"
+                        : "https://code.claude.com/docs/en/overview";
+                    OpenUri(appShellLauncher, url);
+                }
+                break;
+
+            case AiProviderActionKind.ConnectStatusLine:
+                if (aiStatusLineController is not null && aiStatusLineController.Connect(providerId, out _))
+                {
+                    if (string.Equals(providerId, HookFraming.DefaultAgent, StringComparison.OrdinalIgnoreCase))
+                    {
+                        settings.AiLimits.ClaudeStatusLineUserDisabled = false;
+                    }
+                    else if (string.Equals(providerId, HookFraming.AntigravityAgent, StringComparison.OrdinalIgnoreCase))
+                    {
+                        settings.AiLimits.AntigravityStatusLineUserDisabled = false;
+                    }
+                    settingsService.Save(settings);
+                    if (aiLimits is not null)
+                    {
+                        await aiLimits.ProbeProviderAndRefreshAsync(providerId, force: true);
+                    }
+                }
+                break;
+
+            case AiProviderActionKind.SignInCli:
+                if (aiCliProber is not null)
+                {
+                    await aiCliProber.SignInAsync(providerId);
+                }
+                break;
+        }
     }
 
     private void OnPlacementCommitted(object? sender, IslandPlacementCommitEventArgs e)
@@ -323,6 +437,7 @@ public partial class App : Application
             {
                 var aiLimitsEnabled = s.Widgets.Any(w => w.Id == WidgetIds.AiLimits && w.Enabled);
                 aiLimits.IsPeekingEnabled = aiLimitsEnabled && s.AiLimits.LimitPeeksEnabled;
+                aiLimits.IsBackgroundProbeEnabled = aiLimitsEnabled && s.AiLimits.BackgroundProbeEnabled;
                 if (save)
                 {
                     _ = aiLimits.RefreshAsync();
@@ -389,6 +504,7 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        onboardingWindow?.Close();
         settingsWindow?.Close();
         // SystemEvents are static: always unsubscribe, or they keep objects alive.
         SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;

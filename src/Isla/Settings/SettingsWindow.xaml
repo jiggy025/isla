@@ -478,6 +478,19 @@
                                                    Style="{StaticResource Hint}" />
                                     </StackPanel>
                                 </DockPanel>
+
+                                <Border Style="{StaticResource CardDivider}" />
+
+                                <DockPanel>
+                                    <Button DockPanel.Dock="Right" Style="{StaticResource DarkButton}"
+                                            Content="Open" Command="{Binding ShowWelcomeCommand}"
+                                            VerticalAlignment="Center" />
+                                    <StackPanel Margin="0,0,14,0">
+                                        <TextBlock Text="Welcome setup" Style="{StaticResource RowTitle}" />
+                                        <TextBlock Text="Re-open the quick theme &amp; Everyday / AI setup card."
+                                                   Style="{StaticResource Hint}" />
+                                    </StackPanel>
+                                </DockPanel>
                             </StackPanel>
                         </Border>
 
@@ -632,6 +645,18 @@
                                     <StackPanel Margin="0,0,14,0">
                                         <TextBlock Text="Show remaining (% left)" Style="{StaticResource RowTitle}" />
                                         <TextBlock Text="Display remaining quota (e.g. 64% left) instead of percentage used."
+                                                   Style="{StaticResource Hint}" />
+                                    </StackPanel>
+                                </DockPanel>
+
+                                <Border Style="{StaticResource CardDivider}" />
+
+                                <DockPanel>
+                                    <CheckBox DockPanel.Dock="Right" Style="{StaticResource IslaToggle}"
+                                              IsChecked="{Binding AiBackgroundProbeEnabled}" />
+                                    <StackPanel Margin="0,0,14,0">
+                                        <TextBlock Text="Auto-refresh in background" Style="{StaticResource RowTitle}" />
+                                        <TextBlock Text="Silently check agy models &amp; claude /usage ($0 cost, no terminal window) on startup and every 2 min."
                                                    Style="{StaticResource Hint}" />
                                     </StackPanel>
                                 </DockPanel>

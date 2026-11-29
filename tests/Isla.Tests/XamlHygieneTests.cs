@@ -112,11 +112,15 @@ public class XamlHygieneTests
         Assert.Contains("FiveHourFillFraction", expanded);
         Assert.Contains("WeeklyFillFraction", expanded);
         Assert.Contains("StatusHint", expanded);
+        Assert.Contains("RunProviderActionCommand", expanded);
+        Assert.Contains("ActionLabel", expanded);
         Assert.DoesNotContain("IncrementAgentCommand", expanded);
 
         var settingsPath = Path.Combine(SourceRoot(), "Settings", "SettingsWindow.xaml");
         var settingsXaml = File.ReadAllText(settingsPath, Encoding.UTF8);
         Assert.Contains("AiShowRemainingPercent", settingsXaml);
+        Assert.Contains("AiBackgroundProbeEnabled", settingsXaml);
+        Assert.Contains("ShowWelcomeCommand", settingsXaml);
         Assert.Contains("ClaudeStatusLineConnected", settingsXaml);
         Assert.Contains("AntigravityStatusLineConnected", settingsXaml);
         Assert.Contains("IsClaudeCliInstalled", settingsXaml);
@@ -125,5 +129,13 @@ public class XamlHygieneTests
         Assert.Contains("AntigravityStatusLineHint", settingsXaml);
         Assert.DoesNotContain("ClaudeDailyMillionTokens", settingsXaml);
         Assert.DoesNotContain("AntigravityDailyTurns", settingsXaml);
+
+        var onboardingPath = Path.Combine(SourceRoot(), "Onboarding", "OnboardingWindow.xaml");
+        Assert.True(File.Exists(onboardingPath));
+        var onboardingXaml = File.ReadAllText(onboardingPath, Encoding.UTF8);
+        Assert.Contains("UsePresetCommand", onboardingXaml);
+        Assert.Contains("SelectEverydayCommand", onboardingXaml);
+        Assert.Contains("SelectAiToolsCommand", onboardingXaml);
+        Assert.Contains("FinishCommand", onboardingXaml);
     }
 }

@@ -1,5 +1,6 @@
 using System.Windows;
 using Isla.Interop;
+using Isla.Onboarding;
 using Isla.Settings;
 
 namespace Isla.Tests;
@@ -38,6 +39,19 @@ public class SettingsWindowSmokeTests
                     window.Arrange(new Rect(0, 0, 520, 560));
                 }
                 window.Close();
+
+                var onboardingVm = new OnboardingViewModel(
+                    new AppSettings(),
+                    new FakeStartup(),
+                    aiToolsDetected: false,
+                    onPreview: _ => { },
+                    onCompleted: _ => { });
+                var onboardingWin = new OnboardingWindow(onboardingVm);
+                Assert.Equal(WindowStyle.None, onboardingWin.WindowStyle);
+                onboardingWin.Measure(new Size(460, 520));
+                onboardingWin.Arrange(new Rect(0, 0, 460, 520));
+                onboardingWin.Close();
+
                 app.Shutdown();
             }
             catch (Exception ex)
