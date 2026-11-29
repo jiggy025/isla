@@ -104,4 +104,6 @@ public sealed class AiLimitsSettings
 {
     public bool LimitPeeksEnabled { get; set; } = true;
     public bool ShowRemainingPercent { get; set; } = true;
+    public bool ClaudeStatusLineUserDisabled { get; set; }
+    public bool AntigravityStatusLineUserDisabled { get; set; }
 }

@@ -300,8 +300,11 @@ public class SettingsViewModelTests
 
     private sealed class FakeStatusLine : IAiStatusLineController
     {
+        public HashSet<string> InstalledClis { get; } = new(StringComparer.OrdinalIgnoreCase);
         public HashSet<string> Connected { get; } = new(StringComparer.OrdinalIgnoreCase);
         public string? FailNextWith { get; set; }
+
+        public bool IsCliInstalled(string providerId) => InstalledClis.Contains(providerId);
 
         public bool IsConnected(string providerId) => Connected.Contains(providerId);
 
@@ -327,11 +330,40 @@ public class SettingsViewModelTests
     }
 
     [Fact]
-    public void Ai_limits_settings_and_statusline_toggles_are_exposed_and_applied()
+    public void Ai_limits_statusline_toggles_are_disabled_with_install_hints_until_cli_is_installed()
     {
         var statusLine = new FakeStatusLine();
         var vm = new SettingsViewModel(settings, startup, [Display2, Display1], _ => applies++, statusLine);
+
+        Assert.False(vm.IsClaudeCliInstalled);
+        Assert.False(vm.IsAntigravityCliInstalled);
+        Assert.False(vm.ClaudeStatusLineConnected);
+        Assert.False(vm.AntigravityStatusLineConnected);
+        Assert.Contains("Install Claude Code CLI", vm.ClaudeStatusLineHint);
+        Assert.Contains("Install agy CLI", vm.AntigravityStatusLineHint);
+
+        // Attempting to toggle while CLI is uninstalled is ignored.
+        vm.ClaudeStatusLineConnected = true;
+        vm.AntigravityStatusLineConnected = true;
+        Assert.False(vm.ClaudeStatusLineConnected);
+        Assert.False(vm.AntigravityStatusLineConnected);
+        Assert.Empty(statusLine.Connected);
+        Assert.Equal(0, applies);
+    }
+
+    [Fact]
+    public void Ai_limits_settings_and_statusline_toggles_are_exposed_and_applied()
+    {
+        var statusLine = new FakeStatusLine();
+        statusLine.InstalledClis.Add("claude");
+        statusLine.InstalledClis.Add("antigravity");
+
+        var vm = new SettingsViewModel(settings, startup, [Display2, Display1], _ => applies++, statusLine);
         Assert.Contains(vm.Widgets, w => w.Id == WidgetIds.AiLimits && w.DisplayName == "AI Limits");
+        Assert.True(vm.IsClaudeCliInstalled);
+        Assert.True(vm.IsAntigravityCliInstalled);
+        Assert.Contains("~/.claude/settings.json", vm.ClaudeStatusLineHint);
+        Assert.Contains("~/.gemini/antigravity-cli/settings.json", vm.AntigravityStatusLineHint);
 
         vm.AiLimitPeeksEnabled = false;
         vm.AiShowRemainingPercent = false;
@@ -342,11 +374,15 @@ public class SettingsViewModelTests
         vm.AntigravityStatusLineConnected = true;
         Assert.True(vm.ClaudeStatusLineConnected);
         Assert.True(vm.AntigravityStatusLineConnected);
+        Assert.False(settings.AiLimits.ClaudeStatusLineUserDisabled);
         Assert.Null(vm.StatusLineError);
         Assert.Equal(4, applies);
 
-        statusLine.FailNextWith = "Could not find Isla.Hook.exe";
+        // Turning off records explicit user opt-out so startup won't re-enable it.
         vm.ClaudeStatusLineConnected = false;
+        Assert.True(settings.AiLimits.ClaudeStatusLineUserDisabled);
+
+        statusLine.FailNextWith = "Could not find Isla.Hook.exe";
         vm.ClaudeStatusLineConnected = true;
         Assert.False(vm.ClaudeStatusLineConnected);
         Assert.Equal("Could not find Isla.Hook.exe", vm.StatusLineError);

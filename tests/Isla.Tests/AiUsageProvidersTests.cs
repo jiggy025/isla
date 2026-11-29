@@ -22,7 +22,10 @@ public sealed class AiUsageProvidersTests : IDisposable
 
     private sealed class FakeStatusLineController : IAiStatusLineController
     {
+        public HashSet<string> InstalledClis { get; } = new(StringComparer.OrdinalIgnoreCase);
         public HashSet<string> Connected { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+        public bool IsCliInstalled(string providerId) => InstalledClis.Contains(providerId);
 
         public bool IsConnected(string providerId) => Connected.Contains(providerId);
 
@@ -42,24 +45,70 @@ public sealed class AiUsageProvidersTests : IDisposable
     }
 
     [Fact]
-    public void StatusLineCacheUsageProvider_reports_connect_hint_then_waiting_hint_before_first_snapshot()
+    public void StatusLineCacheUsageProvider_reports_install_hint_then_connect_then_waiting_before_first_snapshot()
     {
         var cachePath = Path.Combine(tempDir, "ai-limits-cache.json");
         var controller = new FakeStatusLineController();
         var settings = new AiLimitsSettings { ShowRemainingPercent = true };
-        var provider = new StatusLineCacheUsageProvider("antigravity", "Antigravity", () => settings, controller, cachePath);
+        var agyProvider = new StatusLineCacheUsageProvider("antigravity", "Antigravity", () => settings, controller, cachePath);
+        var claudeProvider = new StatusLineCacheUsageProvider("claude", "Claude", () => settings, controller, cachePath);
         var now = new DateTimeOffset(2026, 11, 29, 10, 0, 0, TimeSpan.Zero);
 
-        var notConnected = Assert.Single(provider.ReadSnapshots(now));
-        Assert.False(notConnected.HasData);
-        Assert.Equal("Connect in Settings", notConnected.StatusHint);
-        Assert.False(notConnected.FiveHour.HasData);
-        Assert.Equal("\u2014", notConnected.FiveHour.ValueText);
+        // Neither CLI installed -> clear install hints.
+        var agyUninstalled = Assert.Single(agyProvider.ReadSnapshots(now));
+        Assert.False(agyUninstalled.HasData);
+        Assert.Equal("Install agy CLI", agyUninstalled.StatusHint);
+        Assert.False(agyUninstalled.FiveHour.HasData);
+        Assert.Equal("\u2014", agyUninstalled.FiveHour.ValueText);
 
+        var claudeUninstalled = Assert.Single(claudeProvider.ReadSnapshots(now));
+        Assert.Equal("Install Claude Code CLI", claudeUninstalled.StatusHint);
+
+        // Installed but not connected -> Connect in Settings.
+        controller.InstalledClis.Add("antigravity");
+        var notConnected = Assert.Single(agyProvider.ReadSnapshots(now));
+        Assert.Equal("Connect in Settings", notConnected.StatusHint);
+
+        // Installed and connected -> Waiting for CLI session.
         controller.Connected.Add("antigravity");
-        var waiting = Assert.Single(provider.ReadSnapshots(now));
+        var waiting = Assert.Single(agyProvider.ReadSnapshots(now));
         Assert.False(waiting.HasData);
         Assert.Equal("Waiting for CLI session", waiting.StatusHint);
+    }
+
+    [Fact]
+    public void FileAiStatusLineController_detects_cli_executables_and_auto_connects_installed_clis_by_default()
+    {
+        var binDir = Path.Combine(tempDir, "fake-bin");
+        Directory.CreateDirectory(binDir);
+        File.WriteAllText(Path.Combine(binDir, "agy.cmd"), "@echo off");
+
+        var claudeSettings = Path.Combine(tempDir, ".claude", "settings.json");
+        var agySettings = Path.Combine(tempDir, ".gemini", "antigravity-cli", "settings.json");
+        var fakeHook = Path.Combine(tempDir, "Isla.Hook.exe");
+        File.WriteAllText(fakeHook, "stub");
+
+        var controller = new FileAiStatusLineController(
+            claudeSettings,
+            agySettings,
+            () => fakeHook,
+            searchDirectories: [binDir]);
+
+        Assert.True(controller.IsCliInstalled("antigravity"));
+        Assert.False(controller.IsCliInstalled("claude"));
+
+        // Startup auto-connect enables installed CLI by default, skips uninstalled CLI.
+        var aiSettings = new AiLimitsSettings();
+        controller.EnsureDefaultConnections(aiSettings);
+
+        Assert.True(controller.IsConnected("antigravity"));
+        Assert.False(controller.IsConnected("claude"));
+
+        // If user explicitly turned it off, startup auto-connect respects opt-out.
+        Assert.True(controller.Disconnect("antigravity", out _));
+        aiSettings.AntigravityStatusLineUserDisabled = true;
+        controller.EnsureDefaultConnections(aiSettings);
+        Assert.False(controller.IsConnected("antigravity"));
     }
 
     [Fact]

@@ -170,6 +170,10 @@
                                 </MultiTrigger.Conditions>
                                 <Setter TargetName="Track" Property="Background" Value="#E6FFFFFF" />
                             </MultiTrigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="Track" Property="Opacity" Value="0.35" />
+                                <Setter Property="Cursor" Value="Arrow" />
+                            </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
@@ -636,10 +640,11 @@
 
                                 <DockPanel>
                                     <CheckBox DockPanel.Dock="Right" Style="{StaticResource IslaToggle}"
+                                              IsEnabled="{Binding IsClaudeCliInstalled}"
                                               IsChecked="{Binding ClaudeStatusLineConnected}" />
                                     <StackPanel Margin="0,0,14,0">
                                         <TextBlock Text="Claude Code statusLine" Style="{StaticResource RowTitle}" />
-                                        <TextBlock Text="Adds Isla's statusLine command to ~/.claude/settings.json (.bak saved first) for live 5h &amp; weekly limits."
+                                        <TextBlock Text="{Binding ClaudeStatusLineHint}"
                                                    Style="{StaticResource Hint}" />
                                     </StackPanel>
                                 </DockPanel>
@@ -648,10 +653,11 @@
 
                                 <DockPanel>
                                     <CheckBox DockPanel.Dock="Right" Style="{StaticResource IslaToggle}"
+                                              IsEnabled="{Binding IsAntigravityCliInstalled}"
                                               IsChecked="{Binding AntigravityStatusLineConnected}" />
                                     <StackPanel Margin="0,0,14,0">
                                         <TextBlock Text="Antigravity CLI statusLine" Style="{StaticResource RowTitle}" />
-                                        <TextBlock Text="Adds Isla's statusLine command to ~/.gemini/antigravity-cli/settings.json (.bak saved first) for live quota."
+                                        <TextBlock Text="{Binding AntigravityStatusLineHint}"
                                                    Style="{StaticResource Hint}" />
                                     </StackPanel>
                                 </DockPanel>

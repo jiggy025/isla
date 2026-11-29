@@ -1,16 +1,18 @@
 using System.Text;
 using System.Text.Json;
 using Isla.Hook;
+using Isla.Settings;
 
 namespace Isla.Widgets.AiLimits;
 
 /// <summary>
-/// Connects and disconnects Isla's official <c>statusLine</c> command in
-/// Claude Code (<c>~/.claude/settings.json</c>) and Antigravity CLI
+/// Detects installed AI CLIs (<c>claude</c>, <c>agy</c>) and connects/disconnects Isla's official
+/// <c>statusLine</c> command in Claude Code (<c>~/.claude/settings.json</c>) and Antigravity CLI
 /// (<c>~/.gemini/antigravity-cli/settings.json</c>), always creating a <c>.bak</c> backup first.
 /// </summary>
 public interface IAiStatusLineController
 {
+    bool IsCliInstalled(string providerId);
     bool IsConnected(string providerId);
     bool Connect(string providerId, out string? error);
     bool Disconnect(string providerId, out string? error);
@@ -19,15 +21,19 @@ public interface IAiStatusLineController
 public sealed class FileAiStatusLineController : IAiStatusLineController
 {
     private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
+    private static readonly string[] ClaudeExecutableNames = ["claude.exe", "claude.cmd", "claude.bat", "claude.ps1"];
+    private static readonly string[] AntigravityExecutableNames = ["agy.exe", "agy.cmd", "agy.bat", "agy.ps1"];
 
     private readonly string claudeSettingsPath;
     private readonly string antigravitySettingsPath;
     private readonly Func<string?> resolveHookExePath;
+    private readonly IReadOnlyList<string>? explicitSearchDirectories;
 
     public FileAiStatusLineController(
         string? claudeSettingsPath = null,
         string? antigravitySettingsPath = null,
-        Func<string?>? resolveHookExePath = null)
+        Func<string?>? resolveHookExePath = null,
+        IReadOnlyList<string>? searchDirectories = null)
     {
         var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         this.claudeSettingsPath = claudeSettingsPath
@@ -35,6 +41,61 @@ public sealed class FileAiStatusLineController : IAiStatusLineController
         this.antigravitySettingsPath = antigravitySettingsPath
             ?? Path.Combine(userProfile, ".gemini", "antigravity-cli", "settings.json");
         this.resolveHookExePath = resolveHookExePath ?? ResolveDefaultHookExePath;
+        this.explicitSearchDirectories = searchDirectories;
+    }
+
+    public bool IsCliInstalled(string providerId)
+    {
+        var names = ExecutableNamesFor(providerId);
+        if (names is null)
+        {
+            return false;
+        }
+
+        foreach (var dir in GetSearchDirectories(providerId))
+        {
+            if (string.IsNullOrWhiteSpace(dir))
+            {
+                continue;
+            }
+
+            foreach (var exeName in names)
+            {
+                try
+                {
+                    if (File.Exists(Path.Combine(dir, exeName)))
+                    {
+                        return true;
+                    }
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+                {
+                }
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// Automatically connects <c>statusLine</c> on startup for any supported CLI that is
+    /// installed on this machine, unless the user explicitly turned that toggle off.
+    /// </summary>
+    public void EnsureDefaultConnections(AiLimitsSettings? settings)
+    {
+        var effective = settings ?? new AiLimitsSettings();
+        TryAutoConnect(HookFraming.DefaultAgent, effective.ClaudeStatusLineUserDisabled);
+        TryAutoConnect(HookFraming.AntigravityAgent, effective.AntigravityStatusLineUserDisabled);
+    }
+
+    private void TryAutoConnect(string providerId, bool userDisabled)
+    {
+        if (userDisabled || !IsCliInstalled(providerId) || IsConnected(providerId))
+        {
+            return;
+        }
+
+        Connect(providerId, out _);
     }
 
     public bool IsConnected(string providerId)
@@ -135,6 +196,64 @@ public sealed class FileAiStatusLineController : IAiStatusLineController
             error = ex.Message;
             return false;
         }
+    }
+
+    private IEnumerable<string> GetSearchDirectories(string providerId)
+    {
+        if (explicitSearchDirectories is not null)
+        {
+            return explicitSearchDirectories;
+        }
+
+        var dirs = new List<string>();
+        var envPath = Environment.GetEnvironmentVariable("PATH");
+        if (!string.IsNullOrWhiteSpace(envPath))
+        {
+            foreach (var raw in envPath.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries))
+            {
+                var trimmed = raw.Trim().Trim('"');
+                if (trimmed.Length > 0)
+                {
+                    dirs.Add(trimmed);
+                }
+            }
+        }
+
+        var userProfile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
+        var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+
+        dirs.Add(Path.Combine(userProfile, ".local", "bin"));
+        dirs.Add(Path.Combine(appData, "npm"));
+
+        if (IsAntigravity(providerId))
+        {
+            dirs.Add(Path.Combine(localAppData, "Programs", "antigravity-cli"));
+            dirs.Add(Path.Combine(localAppData, "Antigravity"));
+        }
+        else
+        {
+            dirs.Add(Path.Combine(userProfile, ".claude", "local"));
+            dirs.Add(Path.Combine(localAppData, "Programs", "claude-code"));
+            dirs.Add(Path.Combine(localAppData, "AnthropicClaude"));
+        }
+
+        return dirs;
+    }
+
+    private static string[]? ExecutableNamesFor(string providerId)
+    {
+        if (string.Equals(providerId, HookFraming.DefaultAgent, StringComparison.OrdinalIgnoreCase))
+        {
+            return ClaudeExecutableNames;
+        }
+
+        if (string.Equals(providerId, HookFraming.AntigravityAgent, StringComparison.OrdinalIgnoreCase))
+        {
+            return AntigravityExecutableNames;
+        }
+
+        return null;
     }
 
     private string? TargetPathFor(string providerId)

@@ -142,7 +142,9 @@ public partial class App : Application
         claudePipe = new ClaudePipeServer(ClaudePipeServer.DefaultPipeName, errorLog);
         claude = new ClaudeCodeWidgetViewModel(claudePipe, systemClock, soundPlayer, () => settings.AlertSound);
 
-        aiStatusLineController = new FileAiStatusLineController();
+        var statusLineController = new FileAiStatusLineController();
+        statusLineController.EnsureDefaultConnections(settings.AiLimits);
+        aiStatusLineController = statusLineController;
         aiLimits = new AiLimitsWidgetViewModel(
             [
                 new StatusLineCacheUsageProvider("antigravity", "Antigravity", () => settings.AiLimits, aiStatusLineController),

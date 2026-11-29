@@ -38,8 +38,22 @@ public sealed class StatusLineCacheUsageProvider : IAiUsageProvider
 
         if (cached is null)
         {
-            var connected = statusLineController?.IsConnected(providerId) ?? false;
-            var hint = connected ? "Waiting for CLI session" : "Connect in Settings";
+            string hint;
+            if (statusLineController is not null && !statusLineController.IsCliInstalled(providerId))
+            {
+                hint = string.Equals(providerId, HookFraming.AntigravityAgent, StringComparison.OrdinalIgnoreCase)
+                    ? "Install agy CLI"
+                    : "Install Claude Code CLI";
+            }
+            else if (statusLineController?.IsConnected(providerId) == true)
+            {
+                hint = "Waiting for CLI session";
+            }
+            else
+            {
+                hint = "Connect in Settings";
+            }
+
             return
             [
                 new AiProviderSnapshot(

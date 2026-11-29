@@ -369,21 +369,33 @@ public sealed class SettingsViewModel : ObservableObject
     private string? statusLineError;
     public string? StatusLineError { get => statusLineError; private set => SetProperty(ref statusLineError, value); }
 
+    public bool IsClaudeCliInstalled => statusLineController?.IsCliInstalled("claude") ?? false;
+
+    public bool IsAntigravityCliInstalled => statusLineController?.IsCliInstalled("antigravity") ?? false;
+
+    public string ClaudeStatusLineHint => IsClaudeCliInstalled
+        ? "Adds Isla's statusLine command to ~/.claude/settings.json (.bak saved first) for live 5h & weekly limits."
+        : "Install Claude Code CLI (claude) to enable live 5h & weekly limits.";
+
+    public string AntigravityStatusLineHint => IsAntigravityCliInstalled
+        ? "Adds Isla's statusLine command to ~/.gemini/antigravity-cli/settings.json (.bak saved first) for live quota."
+        : "Install agy CLI (Antigravity CLI) to enable live quota.";
+
     public bool ClaudeStatusLineConnected
     {
-        get => statusLineController?.IsConnected("claude") ?? false;
+        get => IsClaudeCliInstalled && (statusLineController?.IsConnected("claude") ?? false);
         set => SetStatusLineConnected("claude", value, nameof(ClaudeStatusLineConnected));
     }
 
     public bool AntigravityStatusLineConnected
     {
-        get => statusLineController?.IsConnected("antigravity") ?? false;
+        get => IsAntigravityCliInstalled && (statusLineController?.IsConnected("antigravity") ?? false);
         set => SetStatusLineConnected("antigravity", value, nameof(AntigravityStatusLineConnected));
     }
 
     private void SetStatusLineConnected(string providerId, bool connect, string propertyName)
     {
-        if (statusLineController is null)
+        if (statusLineController is null || !statusLineController.IsCliInstalled(providerId))
         {
             OnPropertyChanged(propertyName);
             return;
@@ -401,6 +413,15 @@ public sealed class SettingsViewModel : ObservableObject
 
         if (ok)
         {
+            if (string.Equals(providerId, "claude", StringComparison.OrdinalIgnoreCase))
+            {
+                settings.AiLimits.ClaudeStatusLineUserDisabled = !connect;
+            }
+            else if (string.Equals(providerId, "antigravity", StringComparison.OrdinalIgnoreCase))
+            {
+                settings.AiLimits.AntigravityStatusLineUserDisabled = !connect;
+            }
+
             StatusLineError = null;
             OnPropertyChanged(propertyName);
             apply(settings);

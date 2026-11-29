@@ -119,6 +119,10 @@ public class XamlHygieneTests
         Assert.Contains("AiShowRemainingPercent", settingsXaml);
         Assert.Contains("ClaudeStatusLineConnected", settingsXaml);
         Assert.Contains("AntigravityStatusLineConnected", settingsXaml);
+        Assert.Contains("IsClaudeCliInstalled", settingsXaml);
+        Assert.Contains("IsAntigravityCliInstalled", settingsXaml);
+        Assert.Contains("ClaudeStatusLineHint", settingsXaml);
+        Assert.Contains("AntigravityStatusLineHint", settingsXaml);
         Assert.DoesNotContain("ClaudeDailyMillionTokens", settingsXaml);
         Assert.DoesNotContain("AntigravityDailyTurns", settingsXaml);
     }
