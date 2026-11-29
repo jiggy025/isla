@@ -292,4 +292,72 @@ public sealed class AiUsageProvidersTests : IDisposable
         var snap = Assert.Single(claudeProvider.ReadSnapshots(now));
         Assert.Equal("Sign in: claude auth login", snap.StatusHint);
     }
+
+    [Fact]
+    public void ClaudeUsageOutputParser_parses_real_conpty_usage_screen_with_timezone_and_redraws()
+    {
+        var now = new DateTimeOffset(2026, 11, 29, 4, 20, 0, TimeSpan.Zero); // 12:20pm Asia/Shanghai
+        var rawOutput =
+            "Claude Code v2.1.332\n" +
+            "Opus 5.5 · Claude Pro\n" +
+            "Settings Status Config Usage Stats\n" +
+            "C rrent ses ion\n" +
+            " 0% used\n" +
+            " Resets 5:20pm (Asia/Shanghai)\n" +
+            " Current week (all models) ████████████████ 100% used Resets Dec 1, 4am (Asia/Shanghai)\n" +
+            "Refreshing usage…\n" +
+            "Current week (all models) ████████████████ 100% used Resets Dec 1, 3:59am (Asia/Shanghai)\n";
+
+        bool ok = ClaudeUsageOutputParser.TryParse(rawOutput, "Pro", now, out StatusLineLimitSnapshot? snapshot);
+
+        Assert.True(ok);
+        Assert.NotNull(snapshot);
+        Assert.Equal("claude", snapshot.Agent);
+        Assert.Equal("Pro", snapshot.ModelOrPlan);
+        Assert.NotNull(snapshot.FiveHour);
+        Assert.Equal(0.0, snapshot.FiveHour.UsedPercent, 2);
+        // 5:20pm Asia/Shanghai (UTC+8) = 09:20 UTC on 2026-11-29.
+        Assert.Equal(new DateTimeOffset(2026, 11, 29, 9, 20, 0, TimeSpan.Zero), snapshot.FiveHour.ResetsAt);
+
+        Assert.NotNull(snapshot.Weekly);
+        Assert.Equal(100.0, snapshot.Weekly.UsedPercent, 2);
+        // Dec 1, 3:59am Asia/Shanghai (UTC+8) = Nov 30, 19:59 UTC.
+        Assert.Equal(new DateTimeOffset(2026, 11, 30, 19, 59, 0, TimeSpan.Zero), snapshot.Weekly.ResetsAt);
+    }
+
+    [Fact]
+    public async Task ProcessAiLimitsCliProber_probes_claude_usage_via_conpty_when_logged_in_and_writes_cache()
+    {
+        var cachePath = Path.Combine(tempDir, "claude-probed-cache.json");
+        var controller = new FakeStatusLineController();
+        controller.InstalledClis.Add("claude");
+        controller.Connected.Add("claude");
+
+        var now = new DateTimeOffset(2026, 11, 29, 4, 20, 0, TimeSpan.Zero);
+        var conPtyCalled = false;
+
+        var prober = new ProcessAiLimitsCliProber(
+            controller,
+            runProcess: (_, args, _, _) =>
+                Task.FromResult((0, "{\"loggedIn\":true,\"subscriptionType\":\"pro\"}")),
+            runClaudeUsageConPty: (_, _, _) =>
+            {
+                conPtyCalled = true;
+                return Task.FromResult(
+                    "Current session\n12% used\nResets 5:20pm (Asia/Shanghai)\n" +
+                    "Current week (all models)\n100% used\nResets Dec 1, 3:59am (Asia/Shanghai)\n");
+            },
+            cachePath: cachePath,
+            utcNow: () => now);
+
+        Assert.True(await prober.ProbeAsync("claude", force: true));
+        Assert.True(conPtyCalled);
+        Assert.True(prober.IsAuthLoggedIn("claude"));
+
+        var cached = AiLimitsCacheStore.ReadProvider(cachePath, "claude");
+        Assert.NotNull(cached);
+        Assert.Equal("Pro", cached.ModelOrPlan);
+        Assert.Equal(12.0, cached.FiveHour!.UsedPercent, 2);
+        Assert.Equal(100.0, cached.Weekly!.UsedPercent, 2);
+    }
 }
