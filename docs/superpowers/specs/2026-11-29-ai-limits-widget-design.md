@@ -25,7 +25,21 @@
 
 ---
 
-## 2. UI & Settings Design
+## 2. Silent Headless Probing & Public Open-Source Standards
+
+Isla will be shared publicly and published open-source on GitHub. All background CLI integration adheres to strict transparency and safety constraints:
+
+- **Zero credential scraping:** Never reads OAuth tokens, cookies, or undocumented local RPC/host APIs.
+- **CLI installation detection:** `FileAiStatusLineController.IsCliInstalled` checks expanded `PATH` entries and standard user install directories (`%LOCALAPPDATA%\agy\bin`, `~/.local/bin`, `%APPDATA%\npm`, etc.). Missing CLIs disable their Settings toggle and display `"Install Claude Code CLI"` / `"Install agy CLI"`.
+- **Opt-out persistence:** Installed CLIs auto-connect once by default (saving `.bak` backups first), while turning a toggle OFF sets `ClaudeStatusLineUserDisabled` / `AntigravityStatusLineUserDisabled` so startup respects user opt-out permanently.
+- **Zero visible console flashes & zero prompt cost:**
+  - **Antigravity:** Runs `agy.exe models` with `UseShellExecute = false, CreateNoWindow = true` (triggers official `statusLine` with live 5h + weekly quota at `$0.00`).
+  - **Claude Code:** Runs `claude.exe auth status` (`CreateNoWindow = true`); if signed in, queries built-in `/usage` via Windows headless ConPTY inside Isla's isolated empty `%APPDATA%\Isla\claude-probe` directory (`$0.00`, 0 tokens, never touches user repositories).
+  - Both probes obey a 2-minute cooldown for passive refreshes (`force: false`) and run immediately on startup, toggle ON, or manual Refresh (`force: true`).
+
+---
+
+## 3. UI & Settings Design
 
 - **Expanded View (`AiLimitsExpandedView.xaml`, `400×200`):**
   - Compact header (`Updated HH:mm` + Refresh button) over scrollable provider cards (`Antigravity`, `Claude`, `Codex`).
