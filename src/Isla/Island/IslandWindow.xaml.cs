@@ -101,10 +101,13 @@ public partial class IslandWindow : Window
         HiddenHitArea.ContextMenu = new System.Windows.Controls.ContextMenu(); // needed for ContextMenuOpening to fire
         Pill.PreviewMouseWheel += OnPillWheel;
 
-        Pill.DragEnter += OnPillDragOver;
-        Pill.DragOver += OnPillDragOver;
-        Pill.DragLeave += (_, _) => dragLeaveTimer.Start();
-        Pill.Drop += OnPillDrop;
+        foreach (UIElement dropSurface in new UIElement[] { Pill, HiddenHitArea })
+        {
+            dropSurface.DragEnter += OnPillDragOver;
+            dropSurface.DragOver += OnPillDragOver;
+            dropSurface.DragLeave += (_, _) => dragLeaveTimer.Start();
+            dropSurface.Drop += OnPillDrop;
+        }
         dragLeaveTimer.Tick += (_, _) => EndDrag();
         dropCloseTimer.Tick += (_, _) => EndDrag();
         peekTimer.Tick += (_, _) =>
@@ -118,9 +121,10 @@ public partial class IslandWindow : Window
 
     // ---- Drag and drop (spec 5.6) ----
 
-    // DragLeave also fires when the mouse moves between elements INSIDE the pill,
-    // so we wait a moment: if DragOver arrives again, it was only an inner move.
-    private readonly System.Windows.Threading.DispatcherTimer dragLeaveTimer = new() { Interval = TimeSpan.FromMilliseconds(300) };
+    // DragLeave also fires when the mouse moves between elements INSIDE the pill
+    // (or when HiddenHitArea swaps to the expanded Pill), so we wait a moment:
+    // if DragOver arrives again, it was only an inner transition.
+    private readonly System.Windows.Threading.DispatcherTimer dragLeaveTimer = new() { Interval = TimeSpan.FromMilliseconds(400) };
 
     // After a drop, stay open briefly so you can see the new tile, then close.
     private readonly System.Windows.Threading.DispatcherTimer dropCloseTimer = new() { Interval = TimeSpan.FromMilliseconds(1200) };
@@ -141,7 +145,8 @@ public partial class IslandWindow : Window
         else
         {
             e.Effects = DragDropEffects.Copy | DragDropEffects.Link;
-            if (vm.State is IslandState.Collapsed or IslandState.Peek && vm.BeginDrag(paths))
+            if (vm.State is IslandState.Collapsed or IslandState.Peek or IslandState.Hidden
+                && vm.BeginDrag(paths, allowWakeFromHidden: true))
             {
                 openedByDrag = true;
             }
@@ -196,16 +201,16 @@ public partial class IslandWindow : Window
     private int holdOpenCount;
 
     /// <summary>
-    /// Keeps the island expanded while a dialog has focus. Use with "using":
+    /// Keeps the island expanded while a dialog or OLE drag-out has focus. Use with "using":
     /// <c>using (window.HoldOpen()) { dialog.ShowDialog(); }</c>. Dispose ends the hold.
     /// </summary>
-    public IDisposable HoldOpen()
+    public IDisposable HoldOpen(bool reactivateOnDispose = true)
     {
         holdOpenCount++;
-        return new HoldOpenToken(this);
+        return new HoldOpenToken(this, reactivateOnDispose);
     }
 
-    private sealed class HoldOpenToken(IslandWindow owner) : IDisposable
+    private sealed class HoldOpenToken(IslandWindow owner, bool reactivateOnDispose) : IDisposable
     {
         private bool disposed;
 
@@ -217,7 +222,10 @@ public partial class IslandWindow : Window
             }
             disposed = true;
             owner.holdOpenCount--;
-            owner.Activate(); // take focus back from the closed dialog
+            if (reactivateOnDispose)
+            {
+                owner.Activate(); // take focus back from the closed dialog
+            }
         }
     }
 

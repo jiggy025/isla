@@ -110,7 +110,7 @@ public partial class ShelfExpandedView : UserControl
 
         var data = new DataObject(DataFormats.FileDrop, paths);
         var islandWindow = Window.GetWindow(this) as IslandWindow;
-        using (islandWindow?.HoldOpen())
+        using (islandWindow?.HoldOpen(reactivateOnDispose: false))
         {
             DragDrop.DoDragDrop(dragSource, data, DragDropEffects.Copy | DragDropEffects.Move);
         }

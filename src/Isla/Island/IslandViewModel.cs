@@ -164,12 +164,13 @@ public sealed class IslandViewModel : ObservableObject
 
     /// <summary>
     /// Something is being dragged over the island: open it on the widget that
-    /// accepts drops. Returns false when there is no such widget or the island is hidden.
+    /// accepts drops. Returns false when there is no such widget or the island is
+    /// hidden (unless <paramref name="allowWakeFromHidden"/> is true).
     /// </summary>
-    public bool BeginDrag(IReadOnlyList<string>? paths = null)
+    public bool BeginDrag(IReadOnlyList<string>? paths = null, bool allowWakeFromHidden = false)
     {
         var index = DropTargetIndex(paths);
-        if (index < 0 || State == IslandState.Hidden)
+        if (index < 0 || (State == IslandState.Hidden && !allowWakeFromHidden))
         {
             return false;
         }

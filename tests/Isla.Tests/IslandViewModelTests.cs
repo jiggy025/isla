@@ -291,6 +291,19 @@ public class IslandViewModelTests
     }
 
     [Fact]
+    public void BeginDrag_with_allowWakeFromHidden_expands_tucked_notch_into_drop_shelf()
+    {
+        var shelf = new FakeDropWidget("shelf", dropPriority: 100);
+        var vm = new IslandViewModel([W("clock"), shelf]);
+        vm.HideForNowCommand.Execute(null);
+        Assert.Equal(IslandState.Hidden, vm.State);
+
+        Assert.True(vm.BeginDrag([@"C:\Folder"], allowWakeFromHidden: true));
+        Assert.Equal(IslandState.Expanded, vm.State);
+        Assert.Same(shelf, vm.SelectedWidget);
+    }
+
+    [Fact]
     public void Collapsed_widget_is_highest_priority_active_one()
     {
         var clock = new FakeWidget("clock", 10, true);
