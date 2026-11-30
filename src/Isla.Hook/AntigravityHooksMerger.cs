@@ -7,7 +7,8 @@ namespace Isla.Hook;
 /// Safely and idempotently merges or removes Isla's Antigravity hook group (<c>"isla"</c>)
 /// in <c>~/.gemini/config/hooks.json</c> while preserving all sibling hook groups untouched.
 /// Per Antigravity's hooks schema, <c>SessionStart</c>, <c>PreInvocation</c>, and <c>Stop</c>
-/// use flat handler arrays while <c>PreToolUse</c> and <c>PostToolUse</c> use matcher-grouped arrays.
+/// use flat handler arrays while <c>PostToolUse</c> uses a matcher-grouped array.
+/// <c>PreToolUse</c> is deliberately omitted so Isla never gates, blocks, or overrides tool permissions.
 /// </summary>
 public static class AntigravityHooksMerger
 {
@@ -34,7 +35,6 @@ public static class AntigravityHooksMerger
 
     public static IReadOnlyList<string> GroupedEvents { get; } =
     [
-        "PreToolUse",
         "PostToolUse"
     ];
 

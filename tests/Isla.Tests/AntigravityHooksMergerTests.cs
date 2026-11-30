@@ -87,6 +87,10 @@ public sealed class AntigravityHooksMergerTests : IDisposable
             Assert.Equal(5, handler["timeout"]!.GetValue<int>());
         }
 
+        // Never hook PreToolUse on Antigravity: its contract requires a permission decision
+        // and passive notifiers must never block or override tool permissions.
+        Assert.False(isla.ContainsKey("PreToolUse"));
+
         Assert.True(AntigravityHooksMerger.IsInstalled(mergedTwice));
     }
 
@@ -102,7 +106,7 @@ public sealed class AntigravityHooksMergerTests : IDisposable
             isla["Stop"]![0]!["command"]!.GetValue<string>());
         Assert.Equal(
             "\"C:/Program Files/Isla Tools/Isla.Hook.exe\" --agent antigravity",
-            isla["PreToolUse"]![0]!["hooks"]![0]!["command"]!.GetValue<string>());
+            isla["PostToolUse"]![0]!["hooks"]![0]!["command"]!.GetValue<string>());
     }
 
     [Fact]
