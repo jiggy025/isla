@@ -692,7 +692,7 @@
                                               IsChecked="{Binding AiBackgroundProbeEnabled}" />
                                     <StackPanel Margin="0,0,14,0">
                                         <TextBlock Text="Auto-refresh in background" Style="{StaticResource RowTitle}" />
-                                        <TextBlock Text="Silently check agy models &amp; claude /usage ($0 cost, no terminal window) on startup and every 2 min."
+                                        <TextBlock Text="Periodically run agy models &amp; claude /usage every 2 min. Off by default — passive statusLine updates and manual Refresh always work with zero background processes."
                                                    Style="{StaticResource Hint}" />
                                     </StackPanel>
                                 </DockPanel>

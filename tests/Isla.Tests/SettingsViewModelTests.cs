@@ -372,10 +372,10 @@ public class SettingsViewModelTests
 
         vm.AiLimitPeeksEnabled = false;
         vm.AiShowRemainingPercent = false;
-        vm.AiBackgroundProbeEnabled = false;
+        vm.AiBackgroundProbeEnabled = true;
         Assert.False(settings.AiLimits.LimitPeeksEnabled);
         Assert.False(settings.AiLimits.ShowRemainingPercent);
-        Assert.False(settings.AiLimits.BackgroundProbeEnabled);
+        Assert.True(settings.AiLimits.BackgroundProbeEnabled);
 
         vm.ClaudeStatusLineConnected = true;
         vm.AntigravityStatusLineConnected = true;

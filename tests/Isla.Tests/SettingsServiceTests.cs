@@ -318,7 +318,7 @@ public sealed class SettingsServiceTests : IDisposable
         var upgraded = svc.Load().AiLimits;
         Assert.True(upgraded.LimitPeeksEnabled);
         Assert.True(upgraded.ShowRemainingPercent);
-        Assert.True(upgraded.BackgroundProbeEnabled);
+        Assert.False(upgraded.BackgroundProbeEnabled);
     }
 
     [Fact]
@@ -333,11 +333,11 @@ public sealed class SettingsServiceTests : IDisposable
         var upgraded = new SettingsService(tempDir).Load();
         Assert.True(upgraded.OnboardingCompleted);
 
-        // Explicit false in JSON is preserved.
-        File.WriteAllText(SettingsFile, "{ \"OnboardingCompleted\": false, \"AiLimits\": { \"BackgroundProbeEnabled\": false } }");
-        var explicitFalse = new SettingsService(tempDir).Load();
-        Assert.False(explicitFalse.OnboardingCompleted);
-        Assert.False(explicitFalse.AiLimits.BackgroundProbeEnabled);
+        // Explicit onboarding false and opt-in BackgroundProbeEnabled true in JSON are preserved.
+        File.WriteAllText(SettingsFile, "{ \"OnboardingCompleted\": false, \"AiLimits\": { \"BackgroundProbeEnabled\": true } }");
+        var explicitFlags = new SettingsService(tempDir).Load();
+        Assert.False(explicitFlags.OnboardingCompleted);
+        Assert.True(explicitFlags.AiLimits.BackgroundProbeEnabled);
     }
 
     [Fact]
