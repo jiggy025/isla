@@ -91,104 +91,107 @@
                    Margin="2,4,2,0"
                    Visibility="{Binding StatusText, Converter={StaticResource NullToCollapsed}}" />
 
-        <!-- Empty dropzone state -->
-        <Border Visibility="{Binding IsEmpty, Converter={StaticResource BoolToVis}}"
-                CornerRadius="12" Background="{DynamicResource IslaSubtle}"
-                BorderBrush="{DynamicResource IslaTrack}" BorderThickness="1"
-                Padding="16,14" Margin="0,2">
-            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-                <TextBlock Text="&#xE896;" FontFamily="Segoe MDL2 Assets" FontSize="22"
-                           Opacity="0.82" HorizontalAlignment="Center" Margin="0,0,0,6" />
-                <TextBlock Text="Drop files anywhere on Isla" FontSize="13" FontWeight="SemiBold"
-                           HorizontalAlignment="Center" />
-                <TextBlock Text="Stash files or folders here, then drag them out into any app"
-                           FontSize="11" Opacity="0.62" TextAlignment="Center" TextWrapping="Wrap"
-                           Margin="0,3,0,0" />
-            </StackPanel>
-        </Border>
+        <!-- Main content fills full width in both empty and populated states -->
+        <Grid>
+            <!-- Empty dropzone state -->
+            <Border Visibility="{Binding IsEmpty, Converter={StaticResource BoolToVis}}"
+                    CornerRadius="12" Background="{DynamicResource IslaSubtle}"
+                    BorderBrush="{DynamicResource IslaTrack}" BorderThickness="1"
+                    Padding="16,14" Margin="0,2">
+                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <TextBlock Text="&#xE896;" FontFamily="Segoe MDL2 Assets" FontSize="22"
+                               Opacity="0.82" HorizontalAlignment="Center" Margin="0,0,0,6" />
+                    <TextBlock Text="Drop files anywhere on Isla" FontSize="13" FontWeight="SemiBold"
+                               HorizontalAlignment="Center" />
+                    <TextBlock Text="Stash files or folders here, then drag them out into any app"
+                               FontSize="11" Opacity="0.62" TextAlignment="Center" TextWrapping="Wrap"
+                               Margin="0,3,0,0" />
+                </StackPanel>
+            </Border>
 
-        <!-- Stashed files tile grid -->
-        <ScrollViewer VerticalScrollBarVisibility="Auto"
-                      Visibility="{Binding HasItems, Converter={StaticResource BoolToVis}}">
-            <ItemsControl ItemsSource="{Binding Items}">
-                <ItemsControl.ItemsPanel>
-                    <ItemsPanelTemplate>
-                        <WrapPanel />
-                    </ItemsPanelTemplate>
-                </ItemsControl.ItemsPanel>
-                <ItemsControl.ItemTemplate>
-                    <DataTemplate DataType="{x:Type shelf:ShelfItemViewModel}">
-                        <Grid Width="82" Height="74" Margin="2"
-                              Tag="{Binding DataContext, ElementName=Root}"
-                              ToolTip="{Binding FilePath}"
-                              Cursor="Hand"
-                              PreviewMouseLeftButtonDown="OnTileMouseDown"
-                              PreviewMouseMove="OnTileMouseMove"
-                              PreviewMouseLeftButtonUp="OnTileMouseUp">
-                            <Grid.ContextMenu>
-                                <ContextMenu>
-                                    <MenuItem Header="Open"
-                                              Command="{Binding PlacementTarget.Tag.OpenCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
-                                              CommandParameter="{Binding}" />
-                                    <MenuItem Header="Show in Explorer"
-                                              Command="{Binding PlacementTarget.Tag.OpenLocationCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
-                                              CommandParameter="{Binding}" />
-                                    <MenuItem Header="Copy path"
-                                              Command="{Binding PlacementTarget.Tag.CopyPathCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
-                                              CommandParameter="{Binding}" />
-                                    <Separator />
-                                    <MenuItem Header="Remove from shelf"
-                                              Command="{Binding PlacementTarget.Tag.RemoveCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
-                                              CommandParameter="{Binding}" />
-                                </ContextMenu>
-                            </Grid.ContextMenu>
+            <!-- Stashed files tile grid -->
+            <ScrollViewer VerticalScrollBarVisibility="Auto"
+                          Visibility="{Binding HasItems, Converter={StaticResource BoolToVis}}">
+                <ItemsControl ItemsSource="{Binding Items}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <WrapPanel />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate DataType="{x:Type shelf:ShelfItemViewModel}">
+                            <Grid Width="82" Height="74" Margin="2"
+                                  Tag="{Binding DataContext, ElementName=Root}"
+                                  ToolTip="{Binding FilePath}"
+                                  Cursor="Hand"
+                                  PreviewMouseLeftButtonDown="OnTileMouseDown"
+                                  PreviewMouseMove="OnTileMouseMove"
+                                  PreviewMouseLeftButtonUp="OnTileMouseUp">
+                                <Grid.ContextMenu>
+                                    <ContextMenu>
+                                        <MenuItem Header="Open"
+                                                  Command="{Binding PlacementTarget.Tag.OpenCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                                  CommandParameter="{Binding}" />
+                                        <MenuItem Header="Show in Explorer"
+                                                  Command="{Binding PlacementTarget.Tag.OpenLocationCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                                  CommandParameter="{Binding}" />
+                                        <MenuItem Header="Copy path"
+                                                  Command="{Binding PlacementTarget.Tag.CopyPathCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                                  CommandParameter="{Binding}" />
+                                        <Separator />
+                                        <MenuItem Header="Remove from shelf"
+                                                  Command="{Binding PlacementTarget.Tag.RemoveCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                                  CommandParameter="{Binding}" />
+                                    </ContextMenu>
+                                </Grid.ContextMenu>
 
-                            <Border x:Name="TileBg" Background="Transparent" CornerRadius="10" Padding="4,6">
-                                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-                                    <Grid Width="30" Height="30">
-                                        <Image Source="{Binding Icon}" />
-                                        <TextBlock FontFamily="Segoe MDL2 Assets" FontSize="22"
-                                                   HorizontalAlignment="Center" VerticalAlignment="Center">
-                                            <TextBlock.Style>
-                                                <Style TargetType="TextBlock">
-                                                    <Setter Property="Text" Value="&#xE8A5;" />
-                                                    <Setter Property="Visibility" Value="Collapsed" />
-                                                    <Style.Triggers>
-                                                        <DataTrigger Binding="{Binding IsDirectory}" Value="True">
-                                                            <Setter Property="Text" Value="&#xE8B7;" />
-                                                        </DataTrigger>
-                                                        <DataTrigger Binding="{Binding Icon}" Value="{x:Null}">
-                                                            <Setter Property="Visibility" Value="Visible" />
-                                                        </DataTrigger>
-                                                    </Style.Triggers>
-                                                </Style>
-                                            </TextBlock.Style>
-                                        </TextBlock>
-                                    </Grid>
-                                    <TextBlock Text="{Binding Name}" FontSize="11"
-                                               TextTrimming="CharacterEllipsis" MaxWidth="74"
-                                               HorizontalAlignment="Center" Margin="0,4,0,0" />
-                                    <TextBlock Text="{Binding Subtitle}" FontSize="9.5" Opacity="0.55"
-                                               HorizontalAlignment="Center" Margin="0,1,0,0" />
-                                </StackPanel>
-                            </Border>
+                                <Border x:Name="TileBg" Background="Transparent" CornerRadius="10" Padding="4,6">
+                                    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                        <Grid Width="30" Height="30">
+                                            <Image Source="{Binding Icon}" />
+                                            <TextBlock FontFamily="Segoe MDL2 Assets" FontSize="22"
+                                                       HorizontalAlignment="Center" VerticalAlignment="Center">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Setter Property="Text" Value="&#xE8A5;" />
+                                                        <Setter Property="Visibility" Value="Collapsed" />
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsDirectory}" Value="True">
+                                                                <Setter Property="Text" Value="&#xE8B7;" />
+                                                            </DataTrigger>
+                                                            <DataTrigger Binding="{Binding Icon}" Value="{x:Null}">
+                                                                <Setter Property="Visibility" Value="Visible" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                        </Grid>
+                                        <TextBlock Text="{Binding Name}" FontSize="11"
+                                                   TextTrimming="CharacterEllipsis" MaxWidth="74"
+                                                   HorizontalAlignment="Center" Margin="0,4,0,0" />
+                                        <TextBlock Text="{Binding Subtitle}" FontSize="9.5" Opacity="0.55"
+                                                   HorizontalAlignment="Center" Margin="0,1,0,0" />
+                                    </StackPanel>
+                                </Border>
 
-                            <Button x:Name="RemoveBtn" Style="{StaticResource RemoveBadgeButton}"
-                                    HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,2,2,0"
-                                    ToolTip="Remove"
-                                    Command="{Binding DataContext.RemoveCommand, ElementName=Root}"
-                                    CommandParameter="{Binding}"
-                                    Visibility="Collapsed" />
-                        </Grid>
-                        <DataTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="TileBg" Property="Background" Value="{DynamicResource IslaSubtle}" />
-                                <Setter TargetName="RemoveBtn" Property="Visibility" Value="Visible" />
-                            </Trigger>
-                        </DataTemplate.Triggers>
-                    </DataTemplate>
-                </ItemsControl.ItemTemplate>
-            </ItemsControl>
-        </ScrollViewer>
+                                <Button x:Name="RemoveBtn" Style="{StaticResource RemoveBadgeButton}"
+                                        HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,2,2,0"
+                                        ToolTip="Remove"
+                                        Command="{Binding DataContext.RemoveCommand, ElementName=Root}"
+                                        CommandParameter="{Binding}"
+                                        Visibility="Collapsed" />
+                            </Grid>
+                            <DataTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="TileBg" Property="Background" Value="{DynamicResource IslaSubtle}" />
+                                    <Setter TargetName="RemoveBtn" Property="Visibility" Value="Visible" />
+                                </Trigger>
+                            </DataTemplate.Triggers>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+        </Grid>
     </DockPanel>
 </UserControl>
