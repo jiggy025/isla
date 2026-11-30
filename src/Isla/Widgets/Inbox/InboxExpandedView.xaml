@@ -31,15 +31,22 @@
     </UserControl.Resources>
 
     <Grid>
-        <!-- Needs sparse package identity -->
-        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="310"
+        <!-- Needs Windows app package identity (Microsoft Store edition) -->
+        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="330"
                     Visibility="{Binding NeedsIdentity, Converter={StaticResource BoolToVis}}">
             <TextBlock Text="&#xEA8F;" FontFamily="Segoe MDL2 Assets" FontSize="18"
-                       Foreground="{DynamicResource IslaForeground}" Opacity="0.45"
+                       Foreground="{DynamicResource IslaForeground}" Opacity="0.5"
                        HorizontalAlignment="Center" Margin="0,0,0,6" />
-            <TextBlock Text="Inbox needs Isla's sparse package to read Windows notifications."
-                       FontSize="12" Foreground="{DynamicResource IslaForeground}" Opacity="0.65"
+            <TextBlock Text="Live notifications require the Microsoft Store app"
+                       FontSize="12.5" FontWeight="SemiBold" Foreground="{DynamicResource IslaForeground}"
                        TextWrapping="Wrap" TextAlignment="Center" />
+            <TextBlock Text="Windows restricts standalone .exe builds from reading notifications."
+                       FontSize="11" Foreground="{DynamicResource IslaForeground}" Opacity="0.6"
+                       TextWrapping="Wrap" TextAlignment="Center" Margin="0,4,0,10" />
+            <Button Style="{StaticResource PillActionButton}" Content="Hide this page"
+                    Command="{Binding HideWidgetCommand}"
+                    Visibility="{Binding CanHideWidget, Converter={StaticResource BoolToVis}}"
+                    HorizontalAlignment="Center" />
         </StackPanel>
 
         <!-- Access denied: offer Settings + Retry -->

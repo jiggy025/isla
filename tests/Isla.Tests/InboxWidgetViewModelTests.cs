@@ -317,6 +317,17 @@ public class InboxWidgetViewModelTests
     }
 
     [Fact]
+    public void HideWidgetCommand_invokes_callback_when_provided()
+    {
+        var hidden = 0;
+        var vm = new InboxWidgetViewModel(source, dnd, _ => DummyIcon, () => { }, () => hidden++);
+
+        Assert.True(vm.CanHideWidget);
+        vm.HideWidgetCommand.Execute(null);
+        Assert.Equal(1, hidden);
+    }
+
+    [Fact]
     public void WidgetTemplates_registers_inbox_peek_and_expanded_templates()
     {
         var templatesPath = Path.GetFullPath(Path.Combine(

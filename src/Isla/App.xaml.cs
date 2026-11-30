@@ -165,7 +165,16 @@ public partial class App : Application
             notificationSource,
             new WindowsDoNotDisturbProvider(),
             BytesToImage,
-            () => OpenUri(shellLauncher, "ms-settings:privacy-notifications"));
+            () => OpenUri(shellLauncher, "ms-settings:privacy-notifications"),
+            hideWidget: () =>
+            {
+                var row = settings.Widgets.FirstOrDefault(w => w.Id == WidgetIds.Inbox);
+                if (row is not null && row.Enabled && settings.Widgets.Count(w => w.Enabled) > 1)
+                {
+                    row.Enabled = false;
+                    ApplySettings(settings, save: true);
+                }
+            });
 
         claudePipe = new ClaudePipeServer(ClaudePipeServer.DefaultPipeName, errorLog);
         claude = new ClaudeCodeWidgetViewModel(claudePipe, systemClock, soundPlayer, () => settings.AlertSound);

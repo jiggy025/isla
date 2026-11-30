@@ -21,13 +21,15 @@ public sealed class InboxWidgetViewModel : ObservableObject, IWidget, IPeekSourc
     private readonly INotificationSource source;
     private readonly IDoNotDisturbProvider dnd;
     private readonly Func<byte[], ImageSource?> decodeIcon;
+    private readonly Action? hideWidget;
     private readonly ConditionalWeakTable<byte[], IconBox> iconCache = new();
 
     public InboxWidgetViewModel(
         INotificationSource source,
         IDoNotDisturbProvider dnd,
         Func<byte[], ImageSource?> decodeIcon,
-        Action openPrivacySettings)
+        Action openPrivacySettings,
+        Action? hideWidget = null)
     {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(dnd);
@@ -37,6 +39,7 @@ public sealed class InboxWidgetViewModel : ObservableObject, IWidget, IPeekSourc
         this.source = source;
         this.dnd = dnd;
         this.decodeIcon = decodeIcon;
+        this.hideWidget = hideWidget;
         accessStatus = source.AccessStatus;
 
         OpenCommand = new RelayCommand<NotificationRowViewModel>(Open);
@@ -45,6 +48,7 @@ public sealed class InboxWidgetViewModel : ObservableObject, IWidget, IPeekSourc
         ClearAllCommand = new RelayCommand(ClearAll);
         RequestAccessCommand = new AsyncRelayCommand(RequestAccessAsync);
         OpenPrivacySettingsCommand = new RelayCommand(openPrivacySettings);
+        HideWidgetCommand = new RelayCommand(() => this.hideWidget?.Invoke());
 
         this.source.Changed += (_, _) => RefreshFromSource();
         this.source.Added += (_, item) => OnAdded(item);
@@ -83,6 +87,7 @@ public sealed class InboxWidgetViewModel : ObservableObject, IWidget, IPeekSourc
     }
 
     public bool NeedsIdentity => AccessStatus == NotificationAccessStatus.NeedsIdentity;
+    public bool CanHideWidget => hideWidget is not null;
     public bool IsAccessDenied => AccessStatus == NotificationAccessStatus.Denied;
     public bool IsAllowed => AccessStatus == NotificationAccessStatus.Allowed;
     public bool IsUnavailable => AccessStatus == NotificationAccessStatus.Unavailable;
@@ -119,6 +124,7 @@ public sealed class InboxWidgetViewModel : ObservableObject, IWidget, IPeekSourc
     public IRelayCommand ClearAllCommand { get; }
     public IAsyncRelayCommand RequestAccessCommand { get; }
     public IRelayCommand OpenPrivacySettingsCommand { get; }
+    public IRelayCommand HideWidgetCommand { get; }
 
     private void RefreshFromSource()
     {
