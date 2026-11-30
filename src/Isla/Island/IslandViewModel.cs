@@ -166,9 +166,9 @@ public sealed class IslandViewModel : ObservableObject
     /// Something is being dragged over the island: open it on the widget that
     /// accepts drops. Returns false when there is no such widget or the island is hidden.
     /// </summary>
-    public bool BeginDrag()
+    public bool BeginDrag(IReadOnlyList<string>? paths = null)
     {
-        var index = DropTargetIndex();
+        var index = DropTargetIndex(paths);
         if (index < 0 || State == IslandState.Hidden)
         {
             return false;
@@ -182,15 +182,22 @@ public sealed class IslandViewModel : ObservableObject
     /// <summary>Hands dropped paths/links to the drop widget. Returns how many were added.</summary>
     public int Drop(IReadOnlyList<string> paths)
     {
-        var index = DropTargetIndex();
+        var index = DropTargetIndex(paths);
         return index < 0 ? 0 : ((IFileDropTarget)Widgets[index]).AddPaths(paths);
     }
 
-    private int DropTargetIndex()
+    private int DropTargetIndex(IReadOnlyList<string>? paths = null)
     {
+        if (State == IslandState.Expanded
+            && SelectedWidget is IFileDropTarget selectedDrop
+            && (paths is null || selectedDrop.CanAccept(paths)))
+        {
+            return SelectedIndex;
+        }
+
         for (var i = 0; i < Widgets.Count; i++)
         {
-            if (Widgets[i] is IFileDropTarget)
+            if (Widgets[i] is IFileDropTarget dropTarget && (paths is null || dropTarget.CanAccept(paths)))
             {
                 return i;
             }

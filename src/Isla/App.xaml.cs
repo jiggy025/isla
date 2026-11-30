@@ -20,6 +20,7 @@ using Isla.Audio;
 using Isla.Widgets.Clipboard;
 using Isla.Widgets.Notes;
 using Isla.Widgets.NowPlaying;
+using Isla.Widgets.Shelf;
 using Isla.Widgets.Timer;
 using Isla.Widgets.Volume;
 using Microsoft.Win32;
@@ -222,7 +223,15 @@ public partial class App : Application
             settingsService.Save(settings);
         };
 
-        IWidget[] builtInWidgets = [general, media, timer, notes, clipboard, volume, launcher, inbox, claude, aiLimits];
+        var shelf = new FileDropShelfWidgetViewModel(
+            new FileShelfStore(folder),
+            shellLauncher,
+            t => File.Exists(t) || Directory.Exists(t),
+            Directory.Exists,
+            iconFor: IconProvider.GetIcon,
+            copyText: text => System.Windows.Clipboard.SetText(text));
+
+        IWidget[] builtInWidgets = [general, media, timer, notes, clipboard, volume, shelf, launcher, inbox, claude, aiLimits];
         island = new IslandViewModel([.. builtInWidgets, .. moduleHost.AllWidgets]);
         island.StateChanged += (_, _) =>
         {

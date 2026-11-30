@@ -8,6 +8,9 @@ namespace Isla.Widgets;
 /// </summary>
 public interface IFileDropTarget
 {
+    /// <summary>Returns true when this widget can accept at least one of the dragged paths/links.</summary>
+    bool CanAccept(IReadOnlyList<string> paths) => paths.Count > 0;
+
     /// <summary>Adds file/folder paths or http(s) links. Returns how many were actually added.</summary>
     int AddPaths(IReadOnlyList<string> paths);
 }

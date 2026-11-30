@@ -83,6 +83,7 @@ public sealed class SettingsViewModel : ObservableObject
         [WidgetIds.Notes] = "Notes",
         [WidgetIds.Clipboard] = "Clipboard",
         [WidgetIds.Volume] = "Volume",
+        [WidgetIds.Shelf] = "File Drop Shelf",
         [WidgetIds.Launcher] = "Launcher",
         [WidgetIds.Inbox] = "Inbox",
         [WidgetIds.Claude] = "AI Sessions",

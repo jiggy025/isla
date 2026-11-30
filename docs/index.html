@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Isla — Native Dynamic Island for Windows 10 &amp; 11</title>
+  <meta name="description" content="A native, liquid Dynamic Island for Windows 10 & 11. File Drop Shelf, live music beat visualizer, per-app volume, clipboard pins, and real AI subscription limits." />
+  <style>
+    :root {
+      --bg: #09090b;
+      --surface: #121216;
+      --surface-2: #18181f;
+      --border: rgba(255, 255, 255, 0.09);
+      --text: #f4f4f6;
+      --muted: rgba(244, 244, 246, 0.62);
+      --accent: #ffffff;
+      --glow: rgba(124, 156, 255, 0.16);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI Variable", "Segoe UI", Inter, sans-serif;
+      background: radial-gradient(circle at 50% -10%, rgba(92, 128, 255, 0.18), transparent 48%), var(--bg);
+      color: var(--text);
+      line-height: 1.55;
+      min-height: 100vh;
+    }
+    .container { max-width: 1040px; margin: 0 auto; padding: 0 24px; }
+    header {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 22px 0; border-bottom: 1px solid var(--border);
+    }
+    .brand { font-weight: 700; font-size: 18px; letter-spacing: -0.02em; display: flex; align-items: center; gap: 10px; }
+    .brand-pill { width: 28px; height: 14px; border-radius: 999px; background: #fff; display: inline-block; }
+    nav { display: flex; gap: 22px; align-items: center; font-size: 14px; }
+    nav a { color: var(--muted); text-decoration: none; transition: color 0.15s; }
+    nav a:hover { color: var(--text); }
+
+    /* Interactive Notch Preview */
+    .hero { text-align: center; padding: 64px 0 56px; }
+    .island-stage { display: flex; justify-content: center; margin-bottom: 36px; min-height: 64px; align-items: flex-start; }
+    .island-demo {
+      background: #050507;
+      border: 1px solid rgba(255,255,255,0.14);
+      border-radius: 999px;
+      padding: 10px 20px;
+      display: inline-flex; align-items: center; gap: 14px;
+      box-shadow: 0 18px 50px rgba(0,0,0,0.65), 0 0 0 1px rgba(255,255,255,0.04);
+      cursor: pointer; user-select: none;
+      transition: all 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .island-demo:hover { transform: scale(1.03); border-color: rgba(255,255,255,0.26); }
+    .island-demo.expanded { border-radius: 24px; padding: 16px 22px; flex-direction: column; min-width: 340px; }
+    .demo-row { display: flex; align-items: center; gap: 12px; width: 100%; justify-content: space-between; }
+    .eq { display: flex; align-items: flex-end; gap: 2.5px; height: 16px; }
+    .eq span { width: 3px; border-radius: 2px; background: #7dd3fc; animation: bounce 0.9s infinite ease-in-out; }
+    .eq span:nth-child(2) { animation-delay: 0.15s; background: #a5b4fc; }
+    .eq span:nth-child(3) { animation-delay: 0.3s; background: #c4b5fd; }
+    .eq span:nth-child(4) { animation-delay: 0.45s; background: #7dd3fc; }
+    @keyframes bounce {
+      0%, 100% { height: 4px; }
+      50% { height: 15px; }
+    }
+    .demo-extra { display: none; width: 100%; padding-top: 12px; margin-top: 10px; border-top: 1px solid rgba(255,255,255,0.08); text-align: left; font-size: 12.5px; color: var(--muted); }
+    .island-demo.expanded .demo-extra { display: block; }
+    .chip-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+    .chip { background: rgba(255,255,255,0.08); border-radius: 8px; padding: 5px 9px; font-size: 11.5px; color: var(--text); }
+
+    h1 { font-size: clamp(36px, 5vw, 56px); line-height: 1.08; letter-spacing: -0.03em; font-weight: 750; max-width: 780px; margin: 0 auto 18px; }
+    .subtitle { color: var(--muted); font-size: 18px; max-width: 620px; margin: 0 auto 30px; }
+    .cta-row { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+    .btn {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 13px 22px; border-radius: 12px; font-weight: 600; font-size: 15px;
+      text-decoration: none; transition: transform 0.15s, background 0.15s;
+    }
+    .btn-primary { background: #fff; color: #0b0b0d; }
+    .btn-primary:hover { transform: translateY(-1px); background: #e8e8ec; }
+    .btn-secondary { background: var(--surface-2); color: var(--text); border: 1px solid var(--border); }
+    .btn-secondary:hover { background: #22222b; }
+    .meta-note { margin-top: 14px; font-size: 12.5px; color: var(--muted); }
+
+    section { padding: 48px 0; }
+    .section-title { font-size: 26px; letter-spacing: -0.02em; margin-bottom: 8px; }
+    .section-sub { color: var(--muted); margin-bottom: 28px; font-size: 15px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 16px; }
+    .card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 22px;
+    }
+    .card h3 { font-size: 16px; margin-bottom: 8px; }
+    .card p { font-size: 14px; color: var(--muted); }
+    .badge {
+      display: inline-block; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em;
+      padding: 3px 8px; border-radius: 999px; background: rgba(255,255,255,0.08); color: #d4d4d8; margin-bottom: 12px;
+    }
+
+    .tiers { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
+    .tier { background: var(--surface); border: 1px solid var(--border); border-radius: 18px; padding: 26px; display: flex; flex-direction: column; gap: 12px; }
+    .tier.featured { border-color: rgba(255,255,255,0.28); background: linear-gradient(180deg, rgba(255,255,255,0.05), var(--surface)); }
+    .price { font-size: 28px; font-weight: 700; letter-spacing: -0.02em; }
+    .price span { font-size: 14px; font-weight: 400; color: var(--muted); }
+    .tier ul { list-style: none; display: flex; flex-direction: column; gap: 8px; font-size: 14px; color: var(--muted); margin-top: 4px; }
+    .tier li::before { content: "✓ "; color: #fff; font-weight: 700; }
+
+    footer { border-top: 1px solid var(--border); padding: 28px 0 44px; text-align: center; font-size: 13px; color: var(--muted); }
+    footer a { color: var(--text); text-decoration: none; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="brand"><span class="brand-pill"></span> Isla</div>
+      <nav>
+        <a href="#features">Features</a>
+        <a href="#open-core">Open Core</a>
+        <a href="https://github.com/jiggy025/isla">GitHub</a>
+        <a href="https://github.com/jiggy025/isla/releases/latest">Download</a>
+      </nav>
+    </header>
+
+    <main>
+      <div class="hero">
+        <div class="island-stage">
+          <div class="island-demo" id="demoPill" title="Click to preview expanded state">
+            <div class="demo-row">
+              <div class="eq"><span></span><span></span><span></span><span></span></div>
+              <strong style="font-size:13.5px;">Isla · 11:12</strong>
+              <span style="font-size:12px; color:var(--muted);">Click to expand</span>
+            </div>
+            <div class="demo-extra">
+              <div><strong>File Drop Shelf</strong> · 2 items stashed · drag out to any app</div>
+              <div class="chip-row">
+                <span class="chip">📄 launch-deck.pdf (2.4 MB)</span>
+                <span class="chip">🖼️ demo-shot.png (840 KB)</span>
+                <span class="chip">⚡ AI Limits · 86% left</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <h1>The Dynamic Island Windows actually deserves.</h1>
+        <p class="subtitle">Native C# &amp; WPF speed. Stash files on the Drop Shelf, pull the notch freely across monitors, control media &amp; volume, and monitor real AI limits without opening a terminal.</p>
+
+        <div class="cta-row">
+          <a class="btn btn-primary" href="https://github.com/jiggy025/isla/releases/latest">Download Isla-win-Setup.exe</a>
+          <a class="btn btn-secondary" href="https://github.com/jiggy025/isla">View Source on GitHub (MIT)</a>
+        </div>
+        <p class="meta-note">Windows 10 &amp; 11 (x64) · Self-contained installer · No admin UAC prompt · Auto-updates</p>
+      </div>
+
+      <section id="features">
+        <h2 class="section-title">Built for everyday desktop flow</h2>
+        <p class="section-sub">Zero Electron bloat. Every widget stays out of your way until you glance up or drag a file toward it.</p>
+        <div class="grid">
+          <div class="card">
+            <span class="badge">Flagship</span>
+            <h3>File Drop Shelf</h3>
+            <p>Drag files or folders onto the notch from Explorer, switch windows, and drag individual files or "Drag all" straight into email, chat, or browsers.</p>
+          </div>
+          <div class="card">
+            <span class="badge">Physics</span>
+            <h3>Liquid Notch ↔ Floating</h3>
+            <p>Pull the notch off the top edge with spring physics and a metaball bridge. Drop it on any monitor or snap it magnetically back to the bezel.</p>
+          </div>
+          <div class="card">
+            <span class="badge">Audio</span>
+            <h3>Album-Art Beat Visualizer</h3>
+            <p>Real-time WASAPI loopback FFT bars in the collapsed pill, automatically tinted to your currently playing track's album cover.</p>
+          </div>
+          <div class="card">
+            <span class="badge">Zero Config</span>
+            <h3>10-Second Welcome Setup</h3>
+            <p>Pick your theme, shape, and Everyday vs. AI Power Tools profile on first launch. Non-developers get a clean desktop companion immediately.</p>
+          </div>
+          <div class="card">
+            <span class="badge">Transparent</span>
+            <h3>Real Multi-AI Limits</h3>
+            <p>Track live 5-hour and weekly usage caps for Antigravity, Claude Code, and Codex with zero token scraping and zero terminal flashes.</p>
+          </div>
+          <div class="card">
+            <span class="badge">Extensible</span>
+            <h3>Open-Core Module SDK</h3>
+            <p>Drop community plugins or Pro modules into <code>modules/</code> with isolated AssemblyLoadContexts and automatic Settings integration.</p>
+          </div>
+        </div>
+      </section>
+
+      <section id="open-core">
+        <h2 class="section-title">Open Source Core, Sustainable Pro Roadmap</h2>
+        <p class="section-sub">The full desktop island is MIT-licensed and free forever. Optional commercial modules fund ongoing Windows development.</p>
+        <div class="tiers">
+          <div class="tier featured">
+            <span class="badge">Available Now</span>
+            <h3>Isla Core (MIT)</h3>
+            <div class="price">$0 <span>forever</span></div>
+            <ul>
+              <li>Liquid Notch &amp; Floating multi-monitor island</li>
+              <li>File Drop Shelf with native drag-in &amp; drag-out</li>
+              <li>Music Beat Visualizer, Per-App Volume, Focus Timer</li>
+              <li>Notes, Encrypted Clipboard Pins, Launcher, Inbox</li>
+              <li>AI Sessions &amp; AI Limits (Antigravity, Claude, Codex)</li>
+            </ul>
+          </div>
+          <div class="tier">
+            <span class="badge">Planned</span>
+            <h3>Isla Pro (Local Pack)</h3>
+            <div class="price">One-time <span>no subscription</span></div>
+            <ul>
+              <li>Per-App Profiles (Gaming, Coding, Meetings)</li>
+              <li>Acrylic / Mica glass &amp; ambient glow theme packs</li>
+              <li>Custom audio visualizers (waveform, ring, spectrum)</li>
+              <li>Batch shelf actions (quick zip, image resize)</li>
+            </ul>
+          </div>
+          <div class="tier">
+            <span class="badge">Planned</span>
+            <h3>Isla Pro+ (Cloud)</h3>
+            <div class="price">Monthly <span>includes Pro</span></div>
+            <ul>
+              <li>Live Google Calendar &amp; Outlook meeting pill + 1-click Join</li>
+              <li>End-to-end encrypted multi-PC sync</li>
+              <li>Instant expiring share links from File Drop Shelf</li>
+              <li>Quick-Ask AI mini-chat right inside the notch</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <p>Made for Windows · Open source under the <a href="https://github.com/jiggy025/isla/blob/main/LICENSE">MIT License</a> · <a href="https://github.com/jiggy025/isla">github.com/jiggy025/isla</a></p>
+    </footer>
+  </div>
+
+  <script>
+    const pill = document.getElementById('demoPill');
+    pill.addEventListener('click', () => pill.classList.toggle('expanded'));
+  </script>
+</body>
+</html>

@@ -8,6 +8,7 @@
                     xmlns:notes="clr-namespace:Isla.Widgets.Notes"
                     xmlns:clip="clr-namespace:Isla.Widgets.Clipboard"
                     xmlns:volume="clr-namespace:Isla.Widgets.Volume"
+                    xmlns:shelf="clr-namespace:Isla.Widgets.Shelf"
                     xmlns:inbox="clr-namespace:Isla.Widgets.Inbox"
                     xmlns:claude="clr-namespace:Isla.Widgets.Claude"
                     xmlns:ailimits="clr-namespace:Isla.Widgets.AiLimits">
@@ -32,6 +33,10 @@
 
     <DataTemplate x:Key="LauncherWidgetViewModel.Expanded">
         <launcher:LauncherExpandedView />
+    </DataTemplate>
+
+    <DataTemplate x:Key="FileDropShelfWidgetViewModel.Expanded">
+        <shelf:ShelfExpandedView />
     </DataTemplate>
 
     <DataTemplate x:Key="NowPlayingWidgetViewModel.Collapsed">

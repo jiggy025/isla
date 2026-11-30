@@ -141,7 +141,7 @@ public partial class IslandWindow : Window
         else
         {
             e.Effects = DragDropEffects.Copy | DragDropEffects.Link;
-            if (vm.State is IslandState.Collapsed or IslandState.Peek && vm.BeginDrag())
+            if (vm.State is IslandState.Collapsed or IslandState.Peek && vm.BeginDrag(paths))
             {
                 openedByDrag = true;
             }

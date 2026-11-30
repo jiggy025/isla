@@ -230,10 +230,11 @@ public class SettingsViewModelTests
     }
 
     [Fact]
-    public void Widget_rows_include_inbox_and_claude_with_friendly_names()
+    public void Widget_rows_include_inbox_shelf_and_claude_with_friendly_names()
     {
         var vm = Make();
 
+        Assert.Contains(vm.Widgets, w => w.Id == "shelf" && w.DisplayName == "File Drop Shelf");
         Assert.Contains(vm.Widgets, w => w.Id == "inbox" && w.DisplayName == "Inbox");
         Assert.Contains(vm.Widgets, w => w.Id == "claude" && w.DisplayName == "AI Sessions");
     }

@@ -40,7 +40,7 @@ Isla already decouples widgets via `IWidget` (`src/Isla/Widgets/IWidget.cs`) and
 ### Step 1 — Roadmap, License & Open-Core Spec *(Completed)*
 - Add MIT `LICENSE` and `docs/product-roadmap.md`.
 
-### Step 2 — Non-Developer UX Polish *(Next)*
+### Step 2 — Non-Developer UX Polish *(Completed)*
 - **First-Run Welcome Card (`OnboardingCompleted` in `AppSettings`):**
   - 15-second guided setup on initial launch: pick **Theme & Island Shape** (Notch vs. Floating), choose **Usage Profile** (*Everyday* vs. *AI Power Tools*), and toggle **Start with Windows**.
   - Hide developer-focused widgets (`AI Sessions`, `AI Limits`) by default for Everyday users unless they opt in or already have `claude` / `agy` / Codex installed locally.
@@ -49,16 +49,15 @@ Isla already decouples widgets via `IWidget` (`src/Isla/Widgets/IWidget.cs`) and
 - **Explicit Background Refresh Control:**
   - Add an explicit **"Auto-refresh AI limits in background"** toggle in Settings → Widgets → AI LIMITS for full transparency in public builds.
 
-### Step 3 — Independent `.exe` Installer & Microsoft Store Packaging
+### Step 3 — Independent `.exe` Installer & Microsoft Store Packaging *(Completed)*
 - Self-contained `win-x64` publish script + GitHub Actions release pipeline.
-- **Velopack** packaging → single-click `Isla-Setup.exe` (bundles .NET 10 runtime, installs to `%LOCALAPPDATA%\Isla` with no UAC prompt, silent GitHub Releases auto-updates, clean uninstaller).
+- **Velopack** packaging → single-click `Isla-win-Setup.exe` (bundles .NET 10 runtime, installs to `%LOCALAPPDATA%\Isla` with no UAC prompt, silent GitHub Releases auto-updates, clean uninstaller).
 - **Microsoft Store** MSIX packaging & visual assets (automatic Microsoft code signing = zero Windows SmartScreen warnings + built-in Store updates).
 
-### Step 4 — Open-Core Extension Host (`IIslaModule`)
+### Step 4 — Open-Core Extension Host (`IIslaModule`) *(Completed)*
 - Implement `IIslaModule`, `IslaModuleContext`, `ModuleLoader`, and dynamic widget registration in `SettingsService` & `SettingsViewModel` with full unit test coverage.
 - Document plugin authoring in `docs/modules.md` so community developers can also build free widgets.
 
-### Step 5 — First Pro-Worthy Feature & Public Launch Kit
-- Build the flagship **File Drop Shelf** widget (drag files into the notch to stash/open/drag out) as the signature showcase feature.
-- Upgrade `README.md` with a looping 60fps demo GIF/video above the fold, a prominent **Download for Windows (.exe)** button, and a 1-page landing site.
-- Launch across `r/Windows11`, `r/Rainmeter`, `r/desktops`, `r/sideproject`, `r/ClaudeAI`, X/Twitter, YouTube Shorts/TikTok, and Windows customization YouTubers.
+### Step 5 — Flagship File Drop Shelf & Public Launch Kit *(Completed)*
+- Built the flagship **File Drop Shelf** widget (`WidgetIds.Shelf`, `ShelfExpandedView`, `FileShelfStore`) with drag-in from Explorer, smart `IFileDropTarget.CanAccept` routing (files → Shelf, URLs → Launcher), real Windows shell icons, and native OLE drag-out (per-tile or **Drag all**).
+- Upgraded `README.md`, added GitHub Pages landing page (`docs/index.html`), and created `docs/launch-playbook.md` for the `v1.0.0` release.

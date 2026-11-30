@@ -17,13 +17,16 @@ public class IslandViewModelTests
 
     private static FakeWidget W(string id) => new(id, 10, true);
 
-    private sealed class FakeDropWidget() : ObservableObject, IWidget, IFileDropTarget
+    private sealed class FakeDropWidget(string id = "drop", Func<IReadOnlyList<string>, bool>? canAccept = null)
+        : ObservableObject, IWidget, IFileDropTarget
     {
         public List<string> Received { get; } = [];
-        public string Id => "drop";
-        public string Title => "Drop";
+        public string Id => id;
+        public string Title => id;
         public int Priority => 0;
         public bool IsActive => false;
+
+        public bool CanAccept(IReadOnlyList<string> paths) => canAccept?.Invoke(paths) ?? paths.Count > 0;
 
         public int AddPaths(IReadOnlyList<string> paths)
         {
@@ -241,6 +244,31 @@ public class IslandViewModelTests
 
         Assert.Equal(2, added);
         Assert.Equal([@"C:\a.exe", @"C:\b"], drop.Received);
+    }
+
+    [Fact]
+    public void Drop_prefers_selected_drop_target_when_expanded_and_routes_urls_via_CanAccept()
+    {
+        var shelf = new FakeDropWidget("shelf", paths => paths.Any(p => !p.StartsWith("https://", StringComparison.OrdinalIgnoreCase)));
+        var launcher = new FakeDropWidget("launcher");
+        var vm = new IslandViewModel([W("clock"), shelf, launcher]);
+
+        // Dragging a file onto collapsed island opens Shelf (first matching target).
+        Assert.True(vm.BeginDrag([@"C:\file.pdf"]));
+        Assert.Same(shelf, vm.SelectedWidget);
+        vm.CollapseCommand.Execute(null);
+
+        // Dragging a URL onto collapsed island skips Shelf (CanAccept=false) and opens Launcher.
+        Assert.True(vm.BeginDrag(["https://github.com/jiggy025/isla"]));
+        Assert.Same(launcher, vm.SelectedWidget);
+        Assert.Equal(1, vm.Drop(["https://github.com/jiggy025/isla"]));
+        Assert.Single(launcher.Received);
+        Assert.Empty(shelf.Received);
+
+        // While already expanded on Launcher, dropping a file pins to Launcher instead of jumping to Shelf.
+        Assert.Equal(1, vm.Drop([@"C:\app.exe"]));
+        Assert.Equal(2, launcher.Received.Count);
+        Assert.Empty(shelf.Received);
     }
 
     [Fact]
