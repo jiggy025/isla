@@ -197,7 +197,15 @@ public sealed class ProcessAiLimitsCliProber : IAiLimitsCliProber
 
         try
         {
-            using var doc = JsonDocument.Parse(stdout);
+            var clean = ClaudeUsageOutputParser.StripAnsi(stdout);
+            var firstBrace = clean.IndexOf('{');
+            var lastBrace = clean.LastIndexOf('}');
+            if (firstBrace >= 0 && lastBrace > firstBrace)
+            {
+                clean = clean[firstBrace..(lastBrace + 1)];
+            }
+
+            using var doc = JsonDocument.Parse(clean);
             if (doc.RootElement.ValueKind != JsonValueKind.Object)
             {
                 return (null, null);
@@ -243,6 +251,8 @@ public sealed class ProcessAiLimitsCliProber : IAiLimitsCliProber
             Arguments = arguments,
             UseShellExecute = false,
             CreateNoWindow = true,
+            WindowStyle = ProcessWindowStyle.Hidden,
+            RedirectStandardInput = true,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             StandardOutputEncoding = Encoding.UTF8,
@@ -256,6 +266,8 @@ public sealed class ProcessAiLimitsCliProber : IAiLimitsCliProber
             {
                 return (-1, "");
             }
+
+            try { process.StandardInput.Close(); } catch { }
 
             var stdoutTask = process.StandardOutput.ReadToEndAsync(timeoutCts.Token);
             var stderrTask = process.StandardError.ReadToEndAsync(timeoutCts.Token);
@@ -598,7 +610,12 @@ internal static class ClaudeConPtyRunner
 {
     private const uint ExtendedStartupInfoPresent = 0x00080000;
     private const uint CreateUnicodeEnvironment = 0x00000400;
+    private const uint CreateSuspended = 0x00000004;
+    private const int StartfUseShowWindow = 0x00000001;
     private const int StartfUseStdHandles = 0x00000100;
+    private const short SwHide = 0;
+    private const int JobObjectExtendedLimitInformationClass = 9;
+    private const uint JobObjectLimitKillOnJobClose = 0x00002000;
     private static readonly IntPtr ProcThreadAttributePseudoConsole = (IntPtr)0x00020016;
 
     public static string CaptureUsage(string claudeExePath, int timeoutMs, CancellationToken ct)
@@ -624,6 +641,7 @@ internal static class ClaudeConPtyRunner
         IntPtr hPC = IntPtr.Zero;
         IntPtr attrList = IntPtr.Zero;
         IntPtr envBlock = IntPtr.Zero;
+        IntPtr hJob = IntPtr.Zero;
         var pi = new PROCESS_INFORMATION();
         var sb = new StringBuilder();
 
@@ -655,20 +673,37 @@ internal static class ClaudeConPtyRunner
                 StartupInfo = new STARTUPINFO
                 {
                     cb = Marshal.SizeOf<STARTUPINFOEX>(),
-                    dwFlags = StartfUseStdHandles,
+                    dwFlags = StartfUseStdHandles | StartfUseShowWindow,
+                    wShowWindow = SwHide,
                 },
                 lpAttributeList = attrList,
             };
 
+            // Prevent Claude Code from booting user MCP servers (cmd.exe / node / batch scripts) during a /usage check.
+            var emptyMcpPath = Path.Combine(probeDir, "empty-mcp.json");
+            try
+            {
+                if (!File.Exists(emptyMcpPath))
+                {
+                    File.WriteAllText(emptyMcpPath, "{\"mcpServers\":{}}");
+                }
+            }
+            catch
+            {
+            }
+
+            hJob = CreateKillOnCloseJob();
             envBlock = BuildUnicodeEnvironmentBlock();
-            var cmdLine = $"\"{claudeExePath}\"";
+            var cmdLine = File.Exists(emptyMcpPath)
+                ? $"\"{claudeExePath}\" --strict-mcp-config --mcp-config \"{emptyMcpPath}\""
+                : $"\"{claudeExePath}\"";
             if (!CreateProcessW(
                 null,
                 cmdLine,
                 IntPtr.Zero,
                 IntPtr.Zero,
                 false,
-                ExtendedStartupInfoPresent | CreateUnicodeEnvironment,
+                ExtendedStartupInfoPresent | CreateUnicodeEnvironment | CreateSuspended,
                 envBlock,
                 probeDir,
                 ref si,
@@ -676,6 +711,12 @@ internal static class ClaudeConPtyRunner
             {
                 return "";
             }
+
+            if (hJob != IntPtr.Zero)
+            {
+                AssignProcessToJobObject(hJob, pi.hProcess);
+            }
+            ResumeThread(pi.hThread);
 
             using var readStream = new FileStream(outRead, FileAccess.Read);
             using var writeStream = new FileStream(inWrite, FileAccess.Write);
@@ -792,6 +833,7 @@ internal static class ClaudeConPtyRunner
         }
         finally
         {
+            if (hJob != IntPtr.Zero) CloseHandle(hJob);
             if (pi.hProcess != IntPtr.Zero)
             {
                 try { TerminateProcess(pi.hProcess, 0); } catch { }
@@ -808,6 +850,41 @@ internal static class ClaudeConPtyRunner
             inWrite.Dispose();
             outRead.Dispose();
         }
+    }
+
+    private static IntPtr CreateKillOnCloseJob()
+    {
+        var job = CreateJobObjectW(IntPtr.Zero, null);
+        if (job == IntPtr.Zero)
+        {
+            return IntPtr.Zero;
+        }
+
+        var info = new JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+        {
+            BasicLimitInformation = new JOBOBJECT_BASIC_LIMIT_INFORMATION
+            {
+                LimitFlags = JobObjectLimitKillOnJobClose,
+            },
+        };
+
+        var length = Marshal.SizeOf<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>();
+        var ptr = Marshal.AllocHGlobal(length);
+        try
+        {
+            Marshal.StructureToPtr(info, ptr, false);
+            if (!SetInformationJobObject(job, JobObjectExtendedLimitInformationClass, ptr, (uint)length))
+            {
+                CloseHandle(job);
+                return IntPtr.Zero;
+            }
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(ptr);
+        }
+
+        return job;
     }
 
     private static IntPtr BuildUnicodeEnvironmentBlock()
@@ -911,6 +988,54 @@ internal static class ClaudeConPtyRunner
         string? lpCurrentDirectory,
         ref STARTUPINFOEX lpStartupInfo,
         out PROCESS_INFORMATION lpProcessInformation);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct JOBOBJECT_BASIC_LIMIT_INFORMATION
+    {
+        public long PerProcessUserTimeLimit;
+        public long PerJobUserTimeLimit;
+        public uint LimitFlags;
+        public UIntPtr MinimumWorkingSetSize;
+        public UIntPtr MaximumWorkingSetSize;
+        public uint ActiveProcessLimit;
+        public UIntPtr Affinity;
+        public uint PriorityClass;
+        public uint SchedulingClass;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct IO_COUNTERS
+    {
+        public ulong ReadOperationCount;
+        public ulong WriteOperationCount;
+        public ulong OtherOperationCount;
+        public ulong ReadTransferCount;
+        public ulong WriteTransferCount;
+        public ulong OtherTransferCount;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+    {
+        public JOBOBJECT_BASIC_LIMIT_INFORMATION BasicLimitInformation;
+        public IO_COUNTERS IoInfo;
+        public UIntPtr ProcessMemoryLimit;
+        public UIntPtr JobMemoryLimit;
+        public UIntPtr PeakProcessMemoryUsed;
+        public UIntPtr PeakJobMemoryUsed;
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern IntPtr CreateJobObjectW(IntPtr lpJobAttributes, string? lpName);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool SetInformationJobObject(IntPtr hJob, int jobObjectInformationClass, IntPtr lpJobObjectInformation, uint cbJobObjectInformationLength);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool AssignProcessToJobObject(IntPtr hJob, IntPtr hProcess);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern uint ResumeThread(IntPtr hThread);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool TerminateProcess(IntPtr hProcess, uint uExitCode);

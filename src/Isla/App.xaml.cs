@@ -263,7 +263,7 @@ public partial class App : Application
         ApplySettings(settings, save: false);
         window.Show();
         SyncMediaVisualizer();
-        if (settings.AiLimits.BackgroundProbeEnabled && aiLimitsEnabledAtStart)
+        if (settings.OnboardingCompleted && settings.AiLimits.BackgroundProbeEnabled && aiLimitsEnabledAtStart)
         {
             _ = aiLimits.ProbeAndRefreshAsync(force: true);
         }
