@@ -5,9 +5,11 @@ using System.Windows.Threading;
 using Isla.Hook;
 using Isla.Interop;
 using Isla.Island;
+using Isla.Modules;
 using Isla.Onboarding;
 using Isla.Settings;
 using Isla.Updates;
+using Isla.Widgets;
 using Isla.Widgets.AiLimits;
 using Isla.Widgets.Claude;
 using Isla.Widgets.ClockBattery;
@@ -66,6 +68,7 @@ public partial class App : Application
     private DispatcherTimer? aiLimitsTimer;
     private Win32RecentAppsTracker? recentApps;
     private GeneralSpaceViewModel? general;
+    private ModuleHost? moduleHost;
 
     // "async void" is normally avoided, but it's the accepted exception for event
     // handlers and overrides like this one. Any exception still reaches the
@@ -84,10 +87,29 @@ public partial class App : Application
             return;
         }
 
-        settingsService = new SettingsService(SettingsService.DefaultFolder);
-        settings = settingsService.Load();
+        var folder = SettingsService.DefaultFolder;
+        var systemClock = new SystemClock();
 
-        clock = new ClockBatteryWidgetViewModel(new SystemClock(), CreateBatteryProvider(), settings.WorldClockTimeZoneIds);
+        settingsService = new SettingsService(folder);
+
+        // Load optional out-of-tree modules (community plugins or closed-source Isla Pro packs)
+        // before settings normalization so saved order and enabled toggles for module widgets persist.
+        var moduleContext = new IslaModuleContext(
+            folder,
+            () => settings,
+            systemClock,
+            errorLog,
+            () => settings.AlertSound,
+            () => settingsService.Save(settings));
+        moduleHost = ModuleLoader.LoadFromDirectory(ModuleLoader.DefaultModulesDirectory, moduleContext);
+        foreach (var dict in moduleHost.Templates)
+        {
+            Resources.MergedDictionaries.Add(dict);
+        }
+
+        settings = settingsService.Load(moduleHost.WidgetDescriptors);
+
+        clock = new ClockBatteryWidgetViewModel(systemClock, CreateBatteryProvider(), settings.WorldClockTimeZoneIds);
         var shellLauncher = new ShellProcessLauncher();
         appShellLauncher = shellLauncher;
         var launcher = new LauncherWidgetViewModel(
@@ -106,7 +128,7 @@ public partial class App : Application
         // Connecting to Windows' media API is async; it never throws (see CreateAsync).
         mediaSource = await WindowsMediaSource.CreateAsync(errorLog);
         spectrumSource = new WasapiSpectrumSource(errorLog);
-        media = new NowPlayingWidgetViewModel(mediaSource, new SystemClock(), BytesToImage, spectrumSource);
+        media = new NowPlayingWidgetViewModel(mediaSource, systemClock, BytesToImage, spectrumSource);
         media.PropertyChanged += (_, args) =>
         {
             if (args.PropertyName == nameof(NowPlayingWidgetViewModel.IsPlaying))
@@ -116,8 +138,6 @@ public partial class App : Application
         };
 
         // ---- Stage 3a widgets ----
-        var folder = SettingsService.DefaultFolder;
-        var systemClock = new SystemClock();
 
         soundPlayer = new NAudioSoundPlayer(errorLog);
         var timer = new FocusTimerViewModel(systemClock, soundPlayer, settings.Timer, () => settings.AlertSound);
@@ -202,7 +222,8 @@ public partial class App : Application
             settingsService.Save(settings);
         };
 
-        island = new IslandViewModel([general, media, timer, notes, clipboard, volume, launcher, inbox, claude, aiLimits]);
+        IWidget[] builtInWidgets = [general, media, timer, notes, clipboard, volume, launcher, inbox, claude, aiLimits];
+        island = new IslandViewModel([.. builtInWidgets, .. moduleHost.AllWidgets]);
         island.StateChanged += (_, _) =>
         {
             SyncGeneralExpanded();
@@ -288,7 +309,9 @@ public partial class App : Application
             aiStatusLineController,
             providerId => _ = aiLimits?.ProbeProviderAndRefreshAsync(providerId, force: true),
             ShowOnboarding,
-            appUpdateService);
+            appUpdateService,
+            moduleHost?.WidgetDisplayNames,
+            moduleHost?.LicenseProvider);
         settingsViewModel = vm;
         settingsWindow = new SettingsWindow(vm, () => OpenSettingsFile(settingsService.FilePath), () => Shutdown());
         settingsWindow.Closed += (_, _) =>
@@ -544,6 +567,7 @@ public partial class App : Application
         claudePipe?.Dispose();
         notificationSource?.Dispose();
         recentApps?.Dispose();
+        moduleHost?.Dispose();
         singleInstance?.Dispose();
         base.OnExit(e);
     }

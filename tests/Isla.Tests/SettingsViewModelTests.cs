@@ -429,4 +429,46 @@ public class SettingsViewModelTests
         vm.RestartToUpdateCommand.Execute(null);
         Assert.True(restarted);
     }
+
+    [Fact]
+    public void Dynamic_module_widgets_use_registered_display_names_and_can_be_reordered()
+    {
+        settings.Widgets.Add(new WidgetSetting { Id = "pro.shelf", Enabled = true });
+        var extraNames = new Dictionary<string, string> { ["pro.shelf"] = "File Drop Shelf" };
+
+        var vm = new SettingsViewModel(settings, startup, [Display2, Display1], _ => applies++, extraWidgetNames: extraNames);
+
+        var row = Assert.Single(vm.Widgets, w => w.Id == "pro.shelf");
+        Assert.Equal("File Drop Shelf", row.DisplayName);
+        row.MoveUpCommand.Execute(null);
+        Assert.Equal("pro.shelf", settings.Widgets[^2].Id);
+        Assert.False(vm.HasLicenseSection);
+    }
+
+    private sealed class FakeLicenseProvider(Action? manage) : Isla.Modules.ILicenseStatusProvider
+    {
+        public string PlanDisplayName => "Isla Pro";
+        public bool IsLicensed => true;
+        public string StatusSummary => "Lifetime license active";
+        public Action? ManageLicenseAction => manage;
+    }
+
+    [Fact]
+    public void License_provider_exposes_plan_status_and_manage_command()
+    {
+        var managed = 0;
+        var vm = new SettingsViewModel(
+            settings,
+            startup,
+            [Display2, Display1],
+            _ => applies++,
+            licenseProvider: new FakeLicenseProvider(() => managed++));
+
+        Assert.True(vm.HasLicenseSection);
+        Assert.Equal("Isla Pro", vm.LicensePlanName);
+        Assert.Equal("Lifetime license active", vm.LicenseStatusSummary);
+        Assert.True(vm.HasManageLicenseAction);
+        vm.ManageLicenseCommand.Execute(null);
+        Assert.Equal(1, managed);
+    }
 }

@@ -76,6 +76,9 @@ public sealed class WidgetSetting
     public bool Enabled { get; set; } = true;
 }
 
+/// <summary>Registration descriptor for a widget provided by an external Isla module.</summary>
+public sealed record ModuleWidgetDescriptor(string Id, bool DefaultEnabled = true);
+
 /// <summary>The fixed ids of Isla's widgets (they match each widget's IWidget.Id).</summary>
 public static class WidgetIds
 {

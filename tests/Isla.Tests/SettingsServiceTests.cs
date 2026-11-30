@@ -339,4 +339,27 @@ public sealed class SettingsServiceTests : IDisposable
         Assert.False(explicitFalse.OnboardingCompleted);
         Assert.False(explicitFalse.AiLimits.BackgroundProbeEnabled);
     }
+
+    [Fact]
+    public void Load_preserves_and_appends_registered_module_widgets_while_still_dropping_unknown_ids()
+    {
+        File.WriteAllText(
+            SettingsFile,
+            "{ \"Widgets\": [ {\"Id\":\"pro.shelf\",\"Enabled\":false}, {\"Id\":\"bogus\"}, {\"Id\":\"clock\",\"Enabled\":true} ] }");
+
+        var moduleDefs = new[]
+        {
+            new ModuleWidgetDescriptor("pro.shelf", DefaultEnabled: true),
+            new ModuleWidgetDescriptor("pro.profiles", DefaultEnabled: false),
+        };
+
+        var widgets = new SettingsService(tempDir).Load(moduleDefs).Widgets;
+
+        Assert.DoesNotContain(widgets, w => w.Id == "bogus");
+        Assert.Equal("pro.shelf", widgets[0].Id);
+        Assert.False(widgets[0].Enabled); // saved user toggle preserved
+        Assert.Equal("clock", widgets[1].Id);
+        var profiles = Assert.Single(widgets, w => w.Id == "pro.profiles");
+        Assert.False(profiles.Enabled); // new module default enabled respected
+    }
 }

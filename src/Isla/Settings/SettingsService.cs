@@ -31,11 +31,11 @@ public sealed class SettingsService
 
     public string FilePath => Path.Combine(folder, "settings.json");
 
-    public AppSettings Load()
+    public AppSettings Load(IReadOnlyList<ModuleWidgetDescriptor>? moduleWidgets = null)
     {
         if (!File.Exists(FilePath))
         {
-            var defaults = new AppSettings();
+            var defaults = Normalize(new AppSettings(), moduleWidgets);
             Save(defaults);
             return defaults;
         }
@@ -49,7 +49,7 @@ public sealed class SettingsService
         {
             // Locked by an editor mid-save, or no permission: run on defaults
             // this time, but leave the user's file untouched.
-            return new AppSettings();
+            return Normalize(new AppSettings(), moduleWidgets);
         }
 
         try
@@ -60,12 +60,12 @@ public sealed class SettingsService
                 // Existing settings.json from an earlier version: don't nag upgraders with first-run setup.
                 loaded.OnboardingCompleted = true;
             }
-            return Normalize(loaded);
+            return Normalize(loaded, moduleWidgets);
         }
         catch (JsonException)
         {
             TryIo(() => File.Copy(FilePath, FilePath + ".bak", overwrite: true));
-            var defaults = new AppSettings();
+            var defaults = Normalize(new AppSettings(), moduleWidgets);
             Save(defaults);
             return defaults;
         }
@@ -83,7 +83,7 @@ public sealed class SettingsService
     /// <c>"LauncherItems": null</c> arrives as null. Clean those up here, once,
     /// so the rest of the app can trust the types.
     /// </summary>
-    private static AppSettings Normalize(AppSettings s)
+    private static AppSettings Normalize(AppSettings s, IReadOnlyList<ModuleWidgetDescriptor>? moduleWidgets)
     {
         var items = new List<LauncherItem>();
         foreach (var item in s.LauncherItems ?? [])
@@ -120,7 +120,7 @@ public sealed class SettingsService
         t.RoundsBeforeLongBreak = Math.Clamp(t.RoundsBeforeLongBreak, 1, 12);
         s.Timer = t;
 
-        s.Widgets = NormalizeWidgets(s.Widgets);
+        s.Widgets = NormalizeWidgets(s.Widgets, moduleWidgets);
         s.GeneralApps = NormalizeGeneralApps(s.GeneralApps);
         s.AiLimits = NormalizeAiLimits(s.AiLimits);
         s.HideAgainSeconds = Math.Clamp(s.HideAgainSeconds, 0, 60);
@@ -144,14 +144,29 @@ public sealed class SettingsService
 
     /// <summary>
     /// Keeps the user's order, drops unknown/duplicate/null entries, appends any
-    /// widget that's missing (enabled), and guarantees at least one is shown.
+    /// built-in or registered module widget that's missing, and guarantees at least one is shown.
     /// </summary>
-    private static List<WidgetSetting> NormalizeWidgets(List<WidgetSetting>? input)
+    private static List<WidgetSetting> NormalizeWidgets(
+        List<WidgetSetting>? input,
+        IReadOnlyList<ModuleWidgetDescriptor>? moduleWidgets)
     {
+        var allowed = new HashSet<string>(WidgetIds.DefaultOrder, StringComparer.Ordinal);
+        var validModules = new List<ModuleWidgetDescriptor>();
+        if (moduleWidgets is not null)
+        {
+            foreach (var mod in moduleWidgets)
+            {
+                if (mod is not null && !string.IsNullOrWhiteSpace(mod.Id) && allowed.Add(mod.Id))
+                {
+                    validModules.Add(mod);
+                }
+            }
+        }
+
         var result = new List<WidgetSetting>();
         foreach (var w in input ?? [])
         {
-            if (w is not null && WidgetIds.DefaultOrder.Contains(w.Id) && result.All(r => r.Id != w.Id))
+            if (w is not null && allowed.Contains(w.Id) && result.All(r => r.Id != w.Id))
             {
                 result.Add(new WidgetSetting { Id = w.Id, Enabled = w.Enabled });
             }
@@ -161,6 +176,13 @@ public sealed class SettingsService
             if (result.All(r => r.Id != id))
             {
                 result.Add(new WidgetSetting { Id = id });
+            }
+        }
+        foreach (var mod in validModules)
+        {
+            if (result.All(r => r.Id != mod.Id))
+            {
+                result.Add(new WidgetSetting { Id = mod.Id, Enabled = mod.DefaultEnabled });
             }
         }
         if (!result.Any(r => r.Enabled))

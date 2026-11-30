@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Isla.Interop;
 using Isla.Island;
+using Isla.Modules;
 using Isla.Updates;
 using Isla.Widgets.AiLimits;
 
@@ -95,6 +96,7 @@ public sealed class SettingsViewModel : ObservableObject
     private readonly Action<string>? onStatusLineConnected;
     private readonly Action? onShowWelcome;
     private readonly IAppUpdateService? updateService;
+    private readonly ILicenseStatusProvider? licenseProvider;
 
     public SettingsViewModel(
         AppSettings settings,
@@ -104,7 +106,9 @@ public sealed class SettingsViewModel : ObservableObject
         IAiStatusLineController? statusLineController = null,
         Action<string>? onStatusLineConnected = null,
         Action? onShowWelcome = null,
-        IAppUpdateService? updateService = null)
+        IAppUpdateService? updateService = null,
+        IReadOnlyDictionary<string, string>? extraWidgetNames = null,
+        ILicenseStatusProvider? licenseProvider = null)
     {
         this.settings = settings;
         this.startup = startup;
@@ -113,6 +117,7 @@ public sealed class SettingsViewModel : ObservableObject
         this.onStatusLineConnected = onStatusLineConnected;
         this.onShowWelcome = onShowWelcome;
         this.updateService = updateService;
+        this.licenseProvider = licenseProvider;
         if (this.updateService is not null)
         {
             this.updateService.PropertyChanged += OnUpdateServicePropertyChanged;
@@ -131,7 +136,7 @@ public sealed class SettingsViewModel : ObservableObject
         selectedMonitor = options.FirstOrDefault(o => o.DeviceName == settings.MonitorDeviceName) ?? options[0];
 
         Widgets = new ObservableCollection<WidgetRowViewModel>(settings.Widgets.Select(w =>
-            new WidgetRowViewModel(this, w.Id, WidgetNames.GetValueOrDefault(w.Id, w.Id), w.Enabled)));
+            new WidgetRowViewModel(this, w.Id, ResolveWidgetDisplayName(w.Id, extraWidgetNames), w.Enabled)));
 
         WorldClocks = new ObservableCollection<string>(settings.WorldClockTimeZoneIds);
 
@@ -147,7 +152,13 @@ public sealed class SettingsViewModel : ObservableObject
             }
         });
         RestartToUpdateCommand = new RelayCommand(() => this.updateService?.ApplyAndRestart());
+        ManageLicenseCommand = new RelayCommand(() => this.licenseProvider?.ManageLicenseAction?.Invoke());
     }
+
+    private static string ResolveWidgetDisplayName(string id, IReadOnlyDictionary<string, string>? extraWidgetNames) =>
+        WidgetNames.TryGetValue(id, out var builtIn) ? builtIn
+        : extraWidgetNames is not null && extraWidgetNames.TryGetValue(id, out var custom) ? custom
+        : id;
 
     public void Detach()
     {
@@ -415,12 +426,18 @@ public sealed class SettingsViewModel : ObservableObject
     public IRelayCommand ShowWelcomeCommand { get; }
     public IAsyncRelayCommand CheckUpdatesCommand { get; }
     public IRelayCommand RestartToUpdateCommand { get; }
+    public IRelayCommand ManageLicenseCommand { get; }
 
     public string AppVersionText => $"v{updateService?.CurrentVersion ?? "1.0.0"}";
     public string UpdateStatusText => updateService?.StatusText ?? "Portable / dev build";
     public bool CanCheckForUpdates => updateService is { IsUpdateSupported: true } && updateService.State is not (UpdateState.Checking or UpdateState.Downloading or UpdateState.UpdateReady);
     public bool IsUpdateReady => updateService?.State == UpdateState.UpdateReady;
     public bool ShowCheckUpdatesButton => updateService is { IsUpdateSupported: true } && !IsUpdateReady;
+
+    public bool HasLicenseSection => licenseProvider is not null;
+    public string LicensePlanName => licenseProvider?.PlanDisplayName ?? "";
+    public string LicenseStatusSummary => licenseProvider?.StatusSummary ?? "";
+    public bool HasManageLicenseAction => licenseProvider?.ManageLicenseAction is not null;
 
     private string? statusLineError;
     public string? StatusLineError { get => statusLineError; private set => SetProperty(ref statusLineError, value); }

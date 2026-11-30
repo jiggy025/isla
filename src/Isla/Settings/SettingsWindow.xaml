@@ -513,6 +513,20 @@
                                         <TextBlock Text="{Binding UpdateStatusText}" Style="{StaticResource Hint}" />
                                     </StackPanel>
                                 </DockPanel>
+
+                                <StackPanel Visibility="{Binding HasLicenseSection, Converter={StaticResource BoolToVis}}">
+                                    <Border Style="{StaticResource CardDivider}" />
+                                    <DockPanel>
+                                        <Button DockPanel.Dock="Right" Style="{StaticResource DarkButton}"
+                                                Content="Manage" Command="{Binding ManageLicenseCommand}"
+                                                Visibility="{Binding HasManageLicenseAction, Converter={StaticResource BoolToVis}}"
+                                                VerticalAlignment="Center" />
+                                        <StackPanel Margin="0,0,14,0">
+                                            <TextBlock Text="{Binding LicensePlanName}" Style="{StaticResource RowTitle}" />
+                                            <TextBlock Text="{Binding LicenseStatusSummary}" Style="{StaticResource Hint}" />
+                                        </StackPanel>
+                                    </DockPanel>
+                                </StackPanel>
                             </StackPanel>
                         </Border>
 

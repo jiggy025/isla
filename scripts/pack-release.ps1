@@ -10,6 +10,7 @@
 param(
     [string]$Version = "1.0.0",
     [string]$OutputDir = "releases",
+    [string]$ModulesDir = "",
     [switch]$IncludeStoreMsix,
     [string]$StorePackageName = "Jiggy.Isla",
     [string]$StorePublisher = "CN=Isla",
@@ -88,6 +89,16 @@ try {
 
     if (-not (Test-Path (Join-Path $publishDir "Isla.exe"))) { throw "Published Isla.exe missing." }
     if (-not (Test-Path (Join-Path $publishDir "Isla.Hook.exe"))) { throw "Published Isla.Hook.exe missing." }
+
+    if (-not [string]::IsNullOrWhiteSpace($ModulesDir)) {
+        if (-not (Test-Path $ModulesDir)) {
+            throw "ModulesDir '$ModulesDir' does not exist."
+        }
+        $stagedModulesDir = Join-Path $publishDir "modules"
+        New-Item -ItemType Directory -Path $stagedModulesDir -Force | Out-Null
+        Write-Host "==> Bundling external modules from '$ModulesDir'..." -ForegroundColor Cyan
+        Copy-Item -Path (Join-Path $ModulesDir "*") -Destination $stagedModulesDir -Recurse -Force
+    }
 
     Write-Host "==> Restoring Velopack CLI tool (vpk)..." -ForegroundColor Cyan
     Push-Location $repoRoot
