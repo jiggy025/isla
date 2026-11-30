@@ -17,7 +17,10 @@ public class IslandViewModelTests
 
     private static FakeWidget W(string id) => new(id, 10, true);
 
-    private sealed class FakeDropWidget(string id = "drop", Func<IReadOnlyList<string>, bool>? canAccept = null)
+    private sealed class FakeDropWidget(
+        string id = "drop",
+        Func<IReadOnlyList<string>, bool>? canAccept = null,
+        int dropPriority = 0)
         : ObservableObject, IWidget, IFileDropTarget
     {
         public List<string> Received { get; } = [];
@@ -25,6 +28,7 @@ public class IslandViewModelTests
         public string Title => id;
         public int Priority => 0;
         public bool IsActive => false;
+        public int DropPriority => dropPriority;
 
         public bool CanAccept(IReadOnlyList<string> paths) => canAccept?.Invoke(paths) ?? paths.Count > 0;
 
@@ -269,6 +273,21 @@ public class IslandViewModelTests
         Assert.Equal(1, vm.Drop([@"C:\app.exe"]));
         Assert.Equal(2, launcher.Received.Count);
         Assert.Empty(shelf.Received);
+    }
+
+    [Fact]
+    public void Drop_prefers_higher_DropPriority_even_when_Launcher_comes_first_in_saved_widget_order()
+    {
+        var launcher = new FakeDropWidget("launcher", dropPriority: 0);
+        var shelf = new FakeDropWidget("shelf", paths => paths.Any(p => !p.StartsWith("https://", StringComparison.OrdinalIgnoreCase)), dropPriority: 100);
+        // Upgraded settings.json puts launcher BEFORE newly-appended shelf:
+        var vm = new IslandViewModel([W("clock"), launcher, shelf]);
+
+        Assert.True(vm.BeginDrag([@"C:\Folder"]));
+        Assert.Same(shelf, vm.SelectedWidget);
+        Assert.Equal(1, vm.Drop([@"C:\Folder"]));
+        Assert.Single(shelf.Received);
+        Assert.Empty(launcher.Received);
     }
 
     [Fact]

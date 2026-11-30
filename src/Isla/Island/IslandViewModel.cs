@@ -195,14 +195,20 @@ public sealed class IslandViewModel : ObservableObject
             return SelectedIndex;
         }
 
+        var bestIndex = -1;
+        var bestPriority = int.MinValue;
         for (var i = 0; i < Widgets.Count; i++)
         {
             if (Widgets[i] is IFileDropTarget dropTarget && (paths is null || dropTarget.CanAccept(paths)))
             {
-                return i;
+                if (bestIndex < 0 || dropTarget.DropPriority > bestPriority)
+                {
+                    bestIndex = i;
+                    bestPriority = dropTarget.DropPriority;
+                }
             }
         }
-        return -1;
+        return bestIndex;
     }
 
     private void SetState(IslandState next)

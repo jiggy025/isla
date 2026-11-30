@@ -87,6 +87,7 @@ public sealed class FileDropShelfWidgetViewModel : ObservableObject, IWidget, IF
     public string Title => "Drop Shelf";
     public int Priority => WidgetPriority.Never;
     public bool IsActive => false;
+    public int DropPriority => 100;
 
     public ObservableCollection<ShelfItemViewModel> Items { get; }
 

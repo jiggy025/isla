@@ -8,6 +8,9 @@ namespace Isla.Widgets;
 /// </summary>
 public interface IFileDropTarget
 {
+    /// <summary>Higher priority wins when dropping onto the collapsed island regardless of widget order.</summary>
+    int DropPriority => 0;
+
     /// <summary>Returns true when this widget can accept at least one of the dragged paths/links.</summary>
     bool CanAccept(IReadOnlyList<string> paths) => paths.Count > 0;
 
