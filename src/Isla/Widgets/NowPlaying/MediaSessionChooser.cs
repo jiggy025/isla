@@ -19,6 +19,36 @@ public sealed class MediaSessionChooser
     /// <summary>The user picked this app: show it until it closes or another app starts playing.</summary>
     public void Pin(string appId) => PinnedId = appId;
 
+    /// <summary>
+    /// Several sessions can share one app id (Edge reports one per tab). Picks one per app:
+    /// Windows' current session, else one that's playing, else the first. Returns their
+    /// indexes in order of each app's first appearance.
+    /// </summary>
+    public static IReadOnlyList<int> PickPerApp(IReadOnlyList<(string AppId, bool IsPlaying, bool IsWindowsCurrent)> sessions)
+    {
+        var picks = new List<int>();
+        var pickFor = new Dictionary<string, int>(StringComparer.Ordinal); // app id -> position in picks
+        for (var i = 0; i < sessions.Count; i++)
+        {
+            var (appId, isPlaying, isCurrent) = sessions[i];
+            if (!pickFor.TryGetValue(appId, out var slot))
+            {
+                pickFor[appId] = picks.Count;
+                picks.Add(i);
+                continue;
+            }
+
+            var held = sessions[picks[slot]];
+            var better = !held.IsWindowsCurrent && (isCurrent || (isPlaying && !held.IsPlaying));
+            if (better)
+            {
+                picks[slot] = i;
+            }
+        }
+
+        return picks;
+    }
+
     /// <param name="sessions">Every app with media, in Windows' order.</param>
     /// <param name="windowsCurrentId">The app Windows itself marks as current, if any.</param>
     /// <returns>The app id to show, or null when there are no sessions.</returns>

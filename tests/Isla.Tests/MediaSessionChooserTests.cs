@@ -70,3 +70,32 @@ public class MediaSessionChooserTests
     [Fact]
     public void No_sessions_is_null() => Assert.Null(chooser.Choose([], null));
 }
+
+public class MediaSessionChooserPerAppTests
+{
+    [Fact]
+    public void Same_app_twice_keeps_windows_current_then_playing_then_first()
+    {
+        // Edge reports one session per tab, all "MSEdge".
+        Assert.Equal([1], MediaSessionChooser.PickPerApp([("MSEdge", false, false), ("MSEdge", false, true)]));
+        Assert.Equal([1], MediaSessionChooser.PickPerApp([("MSEdge", false, false), ("MSEdge", true, false)]));
+        Assert.Equal([0], MediaSessionChooser.PickPerApp([("MSEdge", false, false), ("MSEdge", false, false)]));
+    }
+
+    [Fact]
+    public void One_entry_per_app_in_order_of_first_appearance() =>
+        Assert.Equal([1, 2], MediaSessionChooser.PickPerApp(
+            [("MSEdge", false, false), ("Spotify.exe", false, false), ("MSEdge", true, false)]).Order());
+}
+
+public class MediaPlaybackStatusTests
+{
+    [Theory]
+    [InlineData(Windows.Media.Control.GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing, true)]
+    [InlineData(Windows.Media.Control.GlobalSystemMediaTransportControlsSessionPlaybackStatus.Changing, true)] // between videos / ads
+    [InlineData(Windows.Media.Control.GlobalSystemMediaTransportControlsSessionPlaybackStatus.Paused, false)]
+    [InlineData(Windows.Media.Control.GlobalSystemMediaTransportControlsSessionPlaybackStatus.Stopped, false)]
+    public void Changing_counts_as_playing_for_the_chooser(
+        Windows.Media.Control.GlobalSystemMediaTransportControlsSessionPlaybackStatus status, bool expected) =>
+        Assert.Equal(expected, WindowsMediaSource.CountsAsPlaying(status));
+}

@@ -31,13 +31,14 @@ public sealed class WindowsMediaSource : IMediaSource, IDisposable
     // Several apps can have media at once. We listen to play/pause on every one of them
     // (to notice another app starting) and let the chooser decide which one we show.
     private readonly MediaSessionChooser chooser = new();
-    private readonly Dictionary<string, GlobalSystemMediaTransportControlsSession> watched = new(StringComparer.Ordinal);
+    private readonly HashSet<GlobalSystemMediaTransportControlsSession> watched = [];   // every session, not every app
+    private readonly Dictionary<GlobalSystemMediaTransportControlsSession, bool> lastKnownPlaying = [];
     private IReadOnlyList<MediaPlayerInfo> latestPlayers = []; // written under sessionLock
     private int refreshVersion; // only the newest refresh may publish / cache its result
 
     // Album art cached together with the track it belongs to: one immutable
     // object swapped as a whole, so a reader can never see track A with art B.
-    private sealed record CachedArt(string Title, string Artist, byte[]? Bytes);
+    private sealed record CachedArt(string AppId, string Title, string Artist, byte[]? Bytes);
     private CachedArt? cachedArt;
 
     private WindowsMediaSource(GlobalSystemMediaTransportControlsSessionManager? manager, SynchronizationContext? uiContext, ErrorLog log)
@@ -99,12 +100,16 @@ public sealed class WindowsMediaSource : IMediaSource, IDisposable
     /// <summary>The user picked this app in the switcher: show it until it closes or another app starts playing.</summary>
     public void Select(string appId)
     {
-        lock (sessionLock)
+        // Off the UI thread: Recheck makes cross-process Windows calls and may wait for the lock.
+        _ = Task.Run(() =>
         {
-            chooser.Pin(appId);
-        }
-        Recheck();
-        _ = RefreshAsync(readArt: true);
+            lock (sessionLock)
+            {
+                chooser.Pin(appId);
+            }
+            Recheck();
+            return RefreshAsync(readArt: true);
+        });
     }
 
     public void Dispose()
@@ -116,7 +121,7 @@ public sealed class WindowsMediaSource : IMediaSource, IDisposable
         }
         lock (sessionLock)
         {
-            foreach (var s in watched.Values)
+            foreach (var s in watched)
             {
                 try { s.PlaybackInfoChanged -= OnAnyPlaybackChanged; } catch (Exception) { }
             }
@@ -176,18 +181,23 @@ public sealed class WindowsMediaSource : IMediaSource, IDisposable
     }
 
     // Generic signature so it can serve both CurrentSessionChanged and SessionsChanged.
-    private void OnSessionsChanged<TArgs>(GlobalSystemMediaTransportControlsSessionManager sender, TArgs args)
-    {
-        Recheck();
-        _ = RefreshAsync(readArt: true); // "_ =" : fire and forget on purpose; RefreshAsync never throws
-    }
+    // Event handlers hand the work to the thread pool and return at once: Recheck takes our
+    // lock and calls back into Windows' media service, and an event thread waiting on our lock
+    // while we wait on Windows could deadlock.
+    private void OnSessionsChanged<TArgs>(GlobalSystemMediaTransportControlsSessionManager sender, TArgs args) =>
+        _ = Task.Run(() =>
+        {
+            Recheck();
+            return RefreshAsync(readArt: true); // "_ =" : fire and forget on purpose; never throws
+        });
 
-    // Any app played or paused: maybe another app should be shown now.
-    private void OnAnyPlaybackChanged(GlobalSystemMediaTransportControlsSession sender, PlaybackInfoChangedEventArgs args)
-    {
-        var switched = Recheck();
-        _ = RefreshAsync(readArt: switched); // a different app: read its art; same app: reuse it
-    }
+    // Any session played or paused: maybe another app should be shown now.
+    private void OnAnyPlaybackChanged(GlobalSystemMediaTransportControlsSession sender, PlaybackInfoChangedEventArgs args) =>
+        _ = Task.Run(() =>
+        {
+            var switched = Recheck();
+            return RefreshAsync(readArt: switched); // a different app: read its art; same app: reuse it
+        });
 
     /// <summary>
     /// Re-syncs the play/pause listeners with Windows' list of sessions, asks the chooser
@@ -211,35 +221,39 @@ public sealed class WindowsMediaSource : IMediaSource, IDisposable
             return false;
         }
 
+        var windowsCurrent = SafeGetCurrentSession();
+
         lock (sessionLock)
         {
-            // One entry per app, in Windows' order.
-            var present = new List<(string Id, GlobalSystemMediaTransportControlsSession Session)>();
+            // Every session with an id (an app can have several, e.g. one per Edge tab).
+            var all = new List<(string Id, GlobalSystemMediaTransportControlsSession Session, bool IsPlaying)>();
             foreach (var s in sessions)
             {
                 var id = SafeId(s);
-                if (id.Length > 0 && !present.Exists(p => p.Id == id))
+                if (id.Length > 0)
                 {
-                    present.Add((id, s));
+                    all.Add((id, s, IsPlayingSafe(s)));
                 }
             }
 
-            foreach (var (id, old) in watched.ToList())
+            // Listen to play/pause on every session (keyed by the session itself, not its app id).
+            foreach (var old in watched.ToList())
             {
-                if (!present.Exists(p => p.Id == id && ReferenceEquals(p.Session, old)))
+                if (!all.Exists(a => ReferenceEquals(a.Session, old)))
                 {
                     try { old.PlaybackInfoChanged -= OnAnyPlaybackChanged; } catch (Exception) { }
-                    watched.Remove(id);
+                    watched.Remove(old);
+                    lastKnownPlaying.Remove(old);
                 }
             }
-            foreach (var (id, s) in present)
+            foreach (var a in all)
             {
-                if (!watched.ContainsKey(id))
+                if (!watched.Contains(a.Session))
                 {
                     try
                     {
-                        s.PlaybackInfoChanged += OnAnyPlaybackChanged;
-                        watched[id] = s;
+                        a.Session.PlaybackInfoChanged += OnAnyPlaybackChanged;
+                        watched.Add(a.Session);
                     }
                     catch (Exception ex)
                     {
@@ -248,8 +262,13 @@ public sealed class WindowsMediaSource : IMediaSource, IDisposable
                 }
             }
 
-            var states = present.Select(p => new MediaSessionState(p.Id, IsPlayingSafe(p.Session))).ToList();
-            var chosenId = chooser.Choose(states, SafeId(SafeGetCurrentSession()));
+            // One session per app, in Windows' order: its current one, else a playing one, else the first.
+            var picks = MediaSessionChooser.PickPerApp(
+                all.Select(a => (a.Id, a.IsPlaying, ReferenceEquals(a.Session, windowsCurrent))).ToList());
+            var present = picks.Select(i => all[i]).ToList();
+
+            var states = present.Select(p => new MediaSessionState(p.Id, p.IsPlaying)).ToList();
+            var chosenId = chooser.Choose(states, SafeId(windowsCurrent));
             latestPlayers = states.Select(st => new MediaPlayerInfo(st.AppId, AppNames.FromAppId(st.AppId), st.IsPlaying)).ToList();
 
             var next = present.FirstOrDefault(p => p.Id == chosenId).Session;
@@ -275,15 +294,27 @@ public sealed class WindowsMediaSource : IMediaSource, IDisposable
         }
     }
 
-    private static bool IsPlayingSafe(GlobalSystemMediaTransportControlsSession s)
+    /// <summary>
+    /// "Changing" (browsers between videos or during an ad switch) counts as playing, so the
+    /// shown app doesn't jump away and back every time a new video loads.
+    /// </summary>
+    public static bool CountsAsPlaying(GlobalSystemMediaTransportControlsSessionPlaybackStatus status) =>
+        status is GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing
+            or GlobalSystemMediaTransportControlsSessionPlaybackStatus.Changing;
+
+    // Call under sessionLock. A failed read keeps the last known state: guessing "paused" would
+    // look like the app just started playing on the next successful read.
+    private bool IsPlayingSafe(GlobalSystemMediaTransportControlsSession s)
     {
         try
         {
-            return s.GetPlaybackInfo()?.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
+            var playing = s.GetPlaybackInfo() is { } info && CountsAsPlaying(info.PlaybackStatus);
+            lastKnownPlaying[s] = playing;
+            return playing;
         }
         catch (Exception)
         {
-            return false;
+            return lastKnownPlaying.GetValueOrDefault(s);
         }
     }
 
@@ -374,7 +405,8 @@ public sealed class WindowsMediaSource : IMediaSource, IDisposable
             // says the art changed; otherwise read it (the slow part).
             var cached = cachedArt;
             byte[]? thumbnail;
-            if (!readArt && cached is not null && cached.Title == title && cached.Artist == artist)
+            var appId = SafeId(s);
+            if (!readArt && cached is not null && cached.AppId == appId && cached.Title == title && cached.Artist == artist)
             {
                 thumbnail = cached.Bytes;
             }
@@ -383,7 +415,7 @@ public sealed class WindowsMediaSource : IMediaSource, IDisposable
                 thumbnail = await ReadThumbnailAsync(props?.Thumbnail);
                 if (version == 0 || version == Volatile.Read(ref refreshVersion))
                 {
-                    cachedArt = new CachedArt(title, artist, thumbnail); // newest read only
+                    cachedArt = new CachedArt(appId, title, artist, thumbnail); // newest read only
                 }
             }
 
