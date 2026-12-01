@@ -448,15 +448,17 @@ public partial class App : Application
 
     private void OnPlacementCommitted(object? sender, IslandPlacementCommitEventArgs e)
     {
+        var previousMonitorDeviceName = currentMonitor?.DeviceName;
         currentMonitor = e.Monitor;
         settings.Shape = e.Shape;
-        settings.MonitorDeviceName = e.Monitor.IsPrimary && settings.MonitorDeviceName is null
-            ? null
-            : e.Monitor.DeviceName;
+        settings.MonitorDeviceName = IslandDragRules.ResolveCommittedMonitorDeviceName(
+            settings.MonitorDeviceName,
+            previousMonitorDeviceName,
+            e.Monitor);
         settings.FloatingCenterXDip = e.FloatingAnchorDip?.X;
         settings.FloatingTopDip = e.FloatingAnchorDip?.Y;
         settingsService.Save(settings);
-        settingsViewModel?.SyncFromSettings();
+        settingsViewModel?.SyncFromSettings(MonitorService.GetMonitors());
     }
 
     /// <summary>
@@ -814,7 +816,11 @@ public partial class App : Application
     }
 
     // SystemEvents fire on a background thread: hop to the UI thread first.
-    private void OnDisplaySettingsChanged(object? sender, EventArgs e) => Dispatcher.BeginInvoke(Replace);
+    private void OnDisplaySettingsChanged(object? sender, EventArgs e) => Dispatcher.BeginInvoke(() =>
+    {
+        Replace();
+        settingsViewModel?.SyncFromSettings(MonitorService.GetMonitors());
+    });
 
     private void OnTimeChanged(object? sender, EventArgs e) => Dispatcher.BeginInvoke(RefreshClock);
 

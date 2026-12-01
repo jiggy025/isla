@@ -178,6 +178,23 @@ public static class IslandDragRules
     /// <summary>Returns the physical Win32 virtual-key code for the user's primary mouse button.</summary>
     public static int PrimaryMouseButtonVirtualKey(bool buttonsSwapped) =>
         buttonsSwapped ? 0x02 : 0x01;
+
+    /// <summary>
+    /// Decides what <c>MonitorDeviceName</c> to save after a drag finishes.
+    /// Keeps <c>null</c> ("Primary monitor") only when the user stayed on the same primary monitor;
+    /// dragging onto any other monitor saves that monitor's device name explicitly.
+    /// </summary>
+    public static string? ResolveCommittedMonitorDeviceName(
+        string? savedDeviceName,
+        string? previousMonitorDeviceName,
+        MonitorInfo committedMonitor)
+    {
+        var stayedOnSameMonitor = previousMonitorDeviceName is null
+            || string.Equals(previousMonitorDeviceName, committedMonitor.DeviceName, StringComparison.OrdinalIgnoreCase);
+        return committedMonitor.IsPrimary && savedDeviceName is null && stayedOnSameMonitor
+            ? null
+            : committedMonitor.DeviceName;
+    }
 }
 
 /// <summary>When to tuck the island away again after it was brought back or became idle.</summary>

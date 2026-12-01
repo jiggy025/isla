@@ -630,7 +630,27 @@ public partial class IslandWindow : Window
             return;
         }
 
-        var targetMonitor = IslandDragRules.FindMonitorAtPoint(dragMonitors, cursorPx.X, cursorPx.Y, monitor);
+        var (targetMonitor, targetScale, targetXPx, targetYPx) = UpdateFreeDragTarget(cursorPx, applyFloatingVisual: true);
+
+        if (!SystemParameters.ClientAreaAnimation)
+        {
+            ApplyShapeVisual(isSnappedToNotch ? IslandShape.Notch : IslandShape.Floating);
+            physics.SnapTo(targetXPx, targetYPx);
+            ResetLiquidVisuals();
+            MoveWindowRawPx(targetXPx, targetYPx);
+            return;
+        }
+
+        physics.Step(targetXPx, targetYPx, targetScale, dt);
+        MoveWindowRawPx((int)Math.Round(physics.PosX), (int)Math.Round(physics.PosY));
+        ApplySpringTransforms(targetMonitor, targetScale, isSnappedToNotch);
+    }
+
+    private (MonitorInfo TargetMonitor, double TargetScale, int TargetXPx, int TargetYPx) UpdateFreeDragTarget(
+        NativeMethods.POINT cursorPx,
+        bool applyFloatingVisual)
+    {
+        var targetMonitor = IslandDragRules.FindMonitorAtPoint(dragMonitors, cursorPx.X, cursorPx.Y, monitor!);
         var targetScale = targetMonitor.DpiScale > 0 ? targetMonitor.DpiScale : 1.0;
 
         var pillCenterXDip = (cursorPx.X - targetMonitor.BoundsPx.X) / targetScale - grabOffsetFromPillCenterXDip;
@@ -663,7 +683,10 @@ public partial class IslandWindow : Window
         {
             isSnappedToNotch = false;
             dockMergeTriggered = false;
-            ApplyShapeVisual(IslandShape.Floating);
+            if (applyFloatingVisual)
+            {
+                ApplyShapeVisual(IslandShape.Floating);
+            }
             var clamped = IslandLayout.ClampFloatingAnchor(
                 targetMonitor.BoundsDip,
                 new Point(pillCenterXDip, pillTopDip),
@@ -673,18 +696,7 @@ public partial class IslandWindow : Window
             (targetXPx, targetYPx) = IslandLayout.WindowPositionPx(targetMonitor, IslandShape.Floating, vm.State, clamped);
         }
 
-        if (!SystemParameters.ClientAreaAnimation)
-        {
-            ApplyShapeVisual(isSnappedToNotch ? IslandShape.Notch : IslandShape.Floating);
-            physics.SnapTo(targetXPx, targetYPx);
-            ResetLiquidVisuals();
-            MoveWindowRawPx(targetXPx, targetYPx);
-            return;
-        }
-
-        physics.Step(targetXPx, targetYPx, targetScale, dt);
-        MoveWindowRawPx((int)Math.Round(physics.PosX), (int)Math.Round(physics.PosY));
-        ApplySpringTransforms(targetMonitor, targetScale, isSnappedToNotch);
+        return (targetMonitor, targetScale, targetXPx, targetYPx);
     }
 
     private void ApplySpringTransforms(MonitorInfo targetMonitor, double targetScale, bool dockingToNotch)
@@ -837,6 +849,12 @@ public partial class IslandWindow : Window
 
         if (dragMode == DragMode.FreeDragging)
         {
+            if (monitor is not null && dragMonitors.Count > 0)
+            {
+                // Resolve the release cursor position so a quick flick across monitors before the next render frame still commits the monitor under the cursor.
+                UpdateFreeDragTarget(cursorPx, applyFloatingVisual: false);
+            }
+
             var committedShape = isSnappedToNotch ? IslandShape.Notch : IslandShape.Floating;
             var committedMonitor = monitor;
             var committedAnchor = committedShape == IslandShape.Floating ? floatingAnchor : null;

@@ -128,14 +128,8 @@ public sealed class SettingsViewModel : ObservableObject
         backgroundHex = settings.BackgroundColor;
         textHex = settings.TextColor ?? "";
 
-        var options = new List<MonitorOption> { new(null, "Primary monitor") };
-        foreach (var m in monitors)
-        {
-            var number = new string(m.DeviceName.Where(char.IsDigit).ToArray());
-            options.Add(new MonitorOption(m.DeviceName, $"Display {number} ({m.BoundsPx.Width}×{m.BoundsPx.Height})"));
-        }
-        Monitors = options;
-        selectedMonitor = options.FirstOrDefault(o => o.DeviceName == settings.MonitorDeviceName) ?? options[0];
+        Monitors = new ObservableCollection<MonitorOption>(BuildMonitorOptions(monitors));
+        selectedMonitor = FindMonitorOption(Monitors, settings.MonitorDeviceName);
 
         Widgets = new ObservableCollection<WidgetRowViewModel>(settings.Widgets.Select(w =>
             new WidgetRowViewModel(this, w.Id, ResolveWidgetDisplayName(w.Id, extraWidgetNames), w.Enabled)));
@@ -274,7 +268,9 @@ public sealed class SettingsViewModel : ObservableObject
 
     // ---------- Display ----------
 
-    public IReadOnlyList<MonitorOption> Monitors { get; }
+    private bool syncingFromSettings;
+
+    public ObservableCollection<MonitorOption> Monitors { get; }
 
     private MonitorOption selectedMonitor;
     public MonitorOption SelectedMonitor
@@ -282,7 +278,7 @@ public sealed class SettingsViewModel : ObservableObject
         get => selectedMonitor;
         set
         {
-            if (value is not null && SetProperty(ref selectedMonitor, value))
+            if (value is not null && SetProperty(ref selectedMonitor, value) && !syncingFromSettings)
             {
                 Change(true, () =>
                 {
@@ -294,26 +290,68 @@ public sealed class SettingsViewModel : ObservableObject
         }
     }
 
-    /// <summary>Refreshes Shape, SelectedMonitor, and widget toggles after changes made from the island.</summary>
-    public void SyncFromSettings()
+    /// <summary>Refreshes Shape, monitor options/selection, and widget toggles after changes made from the island.</summary>
+    public void SyncFromSettings(IReadOnlyList<MonitorInfo>? monitors = null)
     {
-        OnPropertyChanged(nameof(Shape));
-        var match = Monitors.FirstOrDefault(o => o.DeviceName == settings.MonitorDeviceName) ?? Monitors[0];
-        if (!Equals(selectedMonitor, match))
+        syncingFromSettings = true;
+        try
         {
-            selectedMonitor = match;
-            OnPropertyChanged(nameof(SelectedMonitor));
-        }
+            OnPropertyChanged(nameof(Shape));
 
-        foreach (var row in Widgets)
-        {
-            var setting = settings.Widgets.FirstOrDefault(w => w.Id == row.Id);
-            if (setting is not null)
+            if (monitors is not null)
             {
-                row.SyncEnabled(setting.Enabled);
+                var nextOptions = BuildMonitorOptions(monitors);
+                if (!Monitors.SequenceEqual(nextOptions))
+                {
+                    Monitors.Clear();
+                    foreach (var option in nextOptions)
+                    {
+                        Monitors.Add(option);
+                    }
+                }
+            }
+
+            var match = FindMonitorOption(Monitors, settings.MonitorDeviceName);
+            if (!Equals(selectedMonitor, match))
+            {
+                selectedMonitor = match;
+                OnPropertyChanged(nameof(SelectedMonitor));
+            }
+            else if (monitors is not null)
+            {
+                // Re-assert selection in case the ComboBox cleared SelectedItem while Monitors rebuilt.
+                OnPropertyChanged(nameof(SelectedMonitor));
+            }
+
+            foreach (var row in Widgets)
+            {
+                var setting = settings.Widgets.FirstOrDefault(w => w.Id == row.Id);
+                if (setting is not null)
+                {
+                    row.SyncEnabled(setting.Enabled);
+                }
             }
         }
+        finally
+        {
+            syncingFromSettings = false;
+        }
     }
+
+    private static List<MonitorOption> BuildMonitorOptions(IReadOnlyList<MonitorInfo> monitors)
+    {
+        var options = new List<MonitorOption> { new(null, "Primary monitor") };
+        foreach (var m in monitors)
+        {
+            var number = new string(m.DeviceName.Where(char.IsDigit).ToArray());
+            options.Add(new MonitorOption(m.DeviceName, $"Display {number} ({m.BoundsPx.Width}×{m.BoundsPx.Height})"));
+        }
+        return options;
+    }
+
+    private static MonitorOption FindMonitorOption(IReadOnlyList<MonitorOption> options, string? deviceName) =>
+        options.FirstOrDefault(o => string.Equals(o.DeviceName, deviceName, StringComparison.OrdinalIgnoreCase))
+        ?? options[0];
 
     // ---------- Widgets ----------
 

@@ -333,6 +333,38 @@ public class SettingsViewModelTests
         Assert.Equal(0, applies);
     }
 
+    [Fact]
+    public void Monitor_match_ignores_case_on_init_and_sync()
+    {
+        settings.MonitorDeviceName = @"\\.\display1";
+        var vm = Make();
+
+        Assert.Equal(@"\\.\DISPLAY1", vm.SelectedMonitor.DeviceName);
+
+        settings.MonitorDeviceName = @"\\.\display2";
+        vm.SyncFromSettings();
+
+        Assert.Equal(@"\\.\DISPLAY2", vm.SelectedMonitor.DeviceName);
+        Assert.Equal(0, applies);
+    }
+
+    [Fact]
+    public void SyncFromSettings_refreshes_monitor_list_when_new_monitor_appears_while_open()
+    {
+        // Settings opened while only Display 2 was reported.
+        var vm = new SettingsViewModel(settings, startup, [Display2], _ => applies++);
+        Assert.Equal("Primary monitor", vm.SelectedMonitor.Label);
+
+        // Second monitor is now connected and the island was dragged onto it.
+        settings.MonitorDeviceName = Display1.DeviceName;
+        vm.SyncFromSettings([Display2, Display1]);
+
+        Assert.Equal(3, vm.Monitors.Count);
+        Assert.Equal(Display1.DeviceName, vm.SelectedMonitor.DeviceName);
+        Assert.Equal("Display 1 (2560×1440)", vm.SelectedMonitor.Label);
+        Assert.Equal(0, applies);
+    }
+
     private sealed class FakeStatusLine : IAiStatusLineController
     {
         public HashSet<string> InstalledClis { get; } = new(StringComparer.OrdinalIgnoreCase);

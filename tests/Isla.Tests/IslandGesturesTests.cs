@@ -165,4 +165,30 @@ public class IslandGesturesTests
         Assert.True(HoverPolicy.ShouldArmAutoHide(IslandState.Collapsed, seconds: 3, shape: IslandShape.Notch));
         Assert.True(HoverPolicy.ShouldHideAgain(IslandState.Collapsed, mouseOver: false, TimeSpan.FromSeconds(3), seconds: 3, shape: IslandShape.Notch));
     }
+
+    [Fact]
+    public void ResolveCommittedMonitorDeviceName_saves_target_when_dragged_to_another_monitor()
+    {
+        var primary2 = new MonitorInfo(@"\\.\DISPLAY2", new Int32Rect(0, 0, 1920, 1080), true, 1.0);
+        var secondary1 = new MonitorInfo(@"\\.\DISPLAY1", new Int32Rect(1920, 0, 1920, 1080), false, 1.0);
+
+        // Dragging from Primary (saved as null) onto Secondary saves Secondary's device name.
+        Assert.Equal(
+            @"\\.\DISPLAY1",
+            IslandDragRules.ResolveCommittedMonitorDeviceName(null, primary2.DeviceName, secondary1));
+
+        // Dragging within Primary while saved as null keeps null ("Primary monitor").
+        Assert.Null(
+            IslandDragRules.ResolveCommittedMonitorDeviceName(null, primary2.DeviceName, primary2));
+
+        // Dragging from Secondary onto Primary when saved was null still records Primary explicitly.
+        Assert.Equal(
+            @"\\.\DISPLAY2",
+            IslandDragRules.ResolveCommittedMonitorDeviceName(null, secondary1.DeviceName, primary2));
+
+        // Dragging from Secondary onto Primary when saved was Secondary records Primary.
+        Assert.Equal(
+            @"\\.\DISPLAY2",
+            IslandDragRules.ResolveCommittedMonitorDeviceName(secondary1.DeviceName, secondary1.DeviceName, primary2));
+    }
 }
