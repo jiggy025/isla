@@ -307,6 +307,81 @@ public sealed class AiUsageProvidersTests : IDisposable
         Assert.Contains(calls, c => c.Args == "auth login");
     }
 
+    // ---- Faster refresh: don't re-run `claude auth status` on every click ----
+
+    private const string UsageScreen =
+        "Current session\n12% used\nResets 5:20pm (Asia/Shanghai)\n" +
+        "Current week (all models)\n100% used\nResets Dec 1, 3:59am (Asia/Shanghai)\n";
+
+    private (ProcessAiLimitsCliProber Prober, List<string> AuthCalls, Func<int> UsageCalls) MakeClaudeProber(
+        Func<DateTimeOffset> clock, Func<string> usageOutput)
+    {
+        var controller = new FakeStatusLineController();
+        controller.InstalledClis.Add("claude");
+        controller.Connected.Add("claude");
+        var authCalls = new List<string>();
+        var usageCalls = 0;
+        var prober = new ProcessAiLimitsCliProber(
+            controller,
+            runProcess: (_, args, _, _) =>
+            {
+                authCalls.Add(args);
+                return Task.FromResult((0, "{\"loggedIn\":true,\"subscriptionType\":\"pro\"}"));
+            },
+            runClaudeUsageConPty: (_, _, _) =>
+            {
+                usageCalls++;
+                return Task.FromResult(usageOutput());
+            },
+            cachePath: Path.Combine(tempDir, $"cache-{Guid.NewGuid():N}.json"),
+            utcNow: clock);
+        return (prober, authCalls, () => usageCalls);
+    }
+
+    [Fact]
+    public async Task Repeat_claude_refresh_skips_auth_status_when_already_signed_in()
+    {
+        var now = new DateTimeOffset(2026, 11, 29, 4, 20, 0, TimeSpan.Zero);
+        var (prober, authCalls, usageCalls) = MakeClaudeProber(() => now, () => UsageScreen);
+
+        Assert.True(await prober.ProbeAsync("claude", force: true));
+        now = now.AddMinutes(1);
+        Assert.True(await prober.ProbeAsync("claude", force: true));
+
+        Assert.Single(authCalls);         // checked once, then remembered
+        Assert.Equal(2, usageCalls());    // usage still read both times
+        Assert.True(prober.IsAuthLoggedIn("claude"));
+    }
+
+    [Fact]
+    public async Task Failed_usage_capture_rechecks_sign_in_next_time()
+    {
+        var now = new DateTimeOffset(2026, 11, 29, 4, 20, 0, TimeSpan.Zero);
+        var output = UsageScreen;
+        var (prober, authCalls, _) = MakeClaudeProber(() => now, () => output);
+
+        await prober.ProbeAsync("claude", force: true);
+        output = "Please run /login";      // e.g. the login expired
+        await prober.ProbeAsync("claude", force: true);
+        output = UsageScreen;
+        await prober.ProbeAsync("claude", force: true);
+
+        Assert.Equal(2, authCalls.Count); // the failed capture forced a fresh check
+    }
+
+    [Fact]
+    public async Task Sign_in_is_rechecked_after_30_minutes()
+    {
+        var now = new DateTimeOffset(2026, 11, 29, 4, 20, 0, TimeSpan.Zero);
+        var (prober, authCalls, _) = MakeClaudeProber(() => now, () => UsageScreen);
+
+        await prober.ProbeAsync("claude", force: true);
+        now = now.AddMinutes(31);
+        await prober.ProbeAsync("claude", force: true);
+
+        Assert.Equal(2, authCalls.Count);
+    }
+
     [Fact]
     public void ClaudeUsageOutputParser_parses_real_conpty_usage_screen_with_timezone_and_redraws()
     {

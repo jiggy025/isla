@@ -44,6 +44,16 @@ public sealed class ProcessAiLimitsCliProber : IAiLimitsCliProber
     private const int ClaudeUsageConPtyTimeoutMs = 16_000;
     private const int ClaudeSignInTimeoutMs = 120_000;
 
+    /// <summary>How long a successful "signed in" check is trusted before asking Claude again.</summary>
+    private static readonly TimeSpan ClaudeAuthRecheckInterval = TimeSpan.FromMinutes(30);
+
+    /// <summary>A successful Claude sign-in check: the plan tier it reported, and when.</summary>
+    private sealed record ClaudeAuthCheck(string? PlanTier, DateTimeOffset CheckedAt);
+
+    // Null = unknown, so the next probe runs `claude auth status`. Replaced as a whole object
+    // (records are immutable), and volatile so every probe thread sees the latest one.
+    private volatile ClaudeAuthCheck? claudeAuth;
+
     private readonly IAiStatusLineController controller;
     private readonly ProcessRunner runProcess;
     private readonly ClaudeUsageConPtyRunner runClaudeUsageConPty;
@@ -120,11 +130,23 @@ public sealed class ProcessAiLimitsCliProber : IAiLimitsCliProber
             else if (isClaude)
             {
                 // 1. Zero-prompt `claude auth status` verifies sign-in and subscription tier.
-                var (_, stdout) = await runProcess(exePath, "auth status", ClaudeAuthTimeoutMs, ct).ConfigureAwait(false);
-                var (loggedIn, planTier) = ParseClaudeAuthStatus(stdout);
-                if (loggedIn.HasValue)
+                //    It costs ~1 s, so a recent "signed in" answer is reused instead of asking
+                //    again on every refresh (see ClaudeAuthRecheckInterval).
+                bool? loggedIn;
+                string? planTier;
+                if (claudeAuth is { } known && utcNow() - known.CheckedAt < ClaudeAuthRecheckInterval)
                 {
-                    authLoggedIn[providerId] = loggedIn.Value;
+                    (loggedIn, planTier) = (true, known.PlanTier);
+                }
+                else
+                {
+                    var (_, stdout) = await runProcess(exePath, "auth status", ClaudeAuthTimeoutMs, ct).ConfigureAwait(false);
+                    (loggedIn, planTier) = ParseClaudeAuthStatus(stdout);
+                    if (loggedIn.HasValue)
+                    {
+                        authLoggedIn[providerId] = loggedIn.Value;
+                    }
+                    claudeAuth = loggedIn == true ? new ClaudeAuthCheck(planTier, utcNow()) : null;
                 }
 
                 // 2. When signed in, run hidden ConPTY `/usage` (zero tokens, $0.00 cost) to fetch live 5h & weekly limits.
@@ -135,6 +157,12 @@ public sealed class ProcessAiLimitsCliProber : IAiLimitsCliProber
                         && snapshot is not null)
                     {
                         AiLimitsCacheStore.Upsert(cachePath, snapshot);
+                    }
+                    else
+                    {
+                        // No usage screen (expired login, CLI change...): forget the cached
+                        // sign-in so the next refresh checks it properly again.
+                        claudeAuth = null;
                     }
                 }
             }
