@@ -1,4 +1,6 @@
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
 using Isla.Interop;
 using Isla.Island;
 
@@ -190,5 +192,58 @@ public class IslandGesturesTests
         Assert.Equal(
             @"\\.\DISPLAY2",
             IslandDragRules.ResolveCommittedMonitorDeviceName(secondary1.DeviceName, secondary1.DeviceName, primary2));
+    }
+
+    [Theory]
+    [InlineData(IslandState.Expanded, Key.Left, ModifierKeys.None, false, false, PageKeyAction.PreviousPage)]
+    [InlineData(IslandState.Expanded, Key.Right, ModifierKeys.None, false, false, PageKeyAction.NextPage)]
+    [InlineData(IslandState.Expanded, Key.Up, ModifierKeys.None, false, false, PageKeyAction.None)]
+    [InlineData(IslandState.Collapsed, Key.Right, ModifierKeys.None, false, false, PageKeyAction.None)]
+    [InlineData(IslandState.Peek, Key.Left, ModifierKeys.None, false, false, PageKeyAction.None)]
+    [InlineData(IslandState.Hidden, Key.Right, ModifierKeys.None, false, false, PageKeyAction.None)]
+    [InlineData(IslandState.Expanded, Key.Right, ModifierKeys.Control, false, false, PageKeyAction.None)]
+    [InlineData(IslandState.Expanded, Key.Left, ModifierKeys.None, true, false, PageKeyAction.None)]
+    [InlineData(IslandState.Expanded, Key.Right, ModifierKeys.None, false, true, PageKeyAction.None)]
+    public void ClassifyPageKey_switches_pages_only_when_expanded_unmodified_and_outside_inputs(
+        IslandState state,
+        Key key,
+        ModifierKeys modifiers,
+        bool inputFocused,
+        bool dragging,
+        PageKeyAction expected)
+    {
+        Assert.Equal(
+            expected,
+            IslandKeyboardRules.ClassifyPageKey(state, key, modifiers, inputFocused, dragging));
+    }
+
+    [Fact]
+    public void IsTextOrRangeInput_protects_text_boxes_and_sliders_but_not_buttons()
+    {
+        Exception? failure = null;
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                Assert.True(IslandKeyboardRules.IsTextOrRangeInput(new TextBox()));
+                Assert.True(IslandKeyboardRules.IsTextOrRangeInput(new RichTextBox()));
+                Assert.True(IslandKeyboardRules.IsTextOrRangeInput(new PasswordBox()));
+                Assert.True(IslandKeyboardRules.IsTextOrRangeInput(new Slider()));
+                Assert.False(IslandKeyboardRules.IsTextOrRangeInput(new Button()));
+                Assert.False(IslandKeyboardRules.IsTextOrRangeInput(new TextBlock()));
+                Assert.False(IslandKeyboardRules.IsTextOrRangeInput(null));
+            }
+            catch (Exception ex)
+            {
+                failure = ex;
+            }
+        });
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        thread.Join();
+        if (failure is not null)
+        {
+            throw failure;
+        }
     }
 }

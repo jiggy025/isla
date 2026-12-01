@@ -70,6 +70,7 @@ public partial class IslandWindow : Window
                 vm.CollapseCommand.Execute(null);
             }
         };
+        PreviewKeyDown += OnPreviewKeyDown;
         KeyDown += OnKeyDown;
         Closed += (_, _) => StopDragLoop();
         // The pill, hidden bump, and expanded header share the drag/gesture handlers.
@@ -1120,6 +1121,29 @@ public partial class IslandWindow : Window
                 : LogicalTreeHelper.GetParent(element);
         }
         return false;
+    }
+
+    private void OnPreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        var inputFocused = IslandKeyboardRules.IsTextOrRangeInput(e.OriginalSource as DependencyObject)
+            || IslandKeyboardRules.IsTextOrRangeInput(Keyboard.FocusedElement as DependencyObject);
+        var action = IslandKeyboardRules.ClassifyPageKey(
+            vm.State,
+            e.Key,
+            Keyboard.Modifiers,
+            inputFocused,
+            IsActiveDrag);
+
+        if (action == PageKeyAction.PreviousPage)
+        {
+            vm.PreviousWidgetCommand.Execute(null);
+            e.Handled = true;
+        }
+        else if (action == PageKeyAction.NextPage)
+        {
+            vm.NextWidgetCommand.Execute(null);
+            e.Handled = true;
+        }
     }
 
     private void OnKeyDown(object sender, KeyEventArgs e)

@@ -1,3 +1,8 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media;
 using Isla.Interop;
 
 namespace Isla.Island;
@@ -228,4 +233,51 @@ public static class HoverPolicy
     /// mouse on it, and not mid-drag (you're moving it).
     /// </summary>
     public static bool ShouldEndPeek(bool mouseOver, bool dragging) => !mouseOver && !dragging;
+}
+
+public enum PageKeyAction
+{
+    None,
+    PreviousPage,
+    NextPage,
+}
+
+/// <summary>Pure keyboard rules for switching expanded pages with Left/Right arrow keys.</summary>
+public static class IslandKeyboardRules
+{
+    public static PageKeyAction ClassifyPageKey(
+        IslandState state,
+        Key key,
+        ModifierKeys modifiers,
+        bool isInputControlFocused,
+        bool isDragging = false)
+    {
+        if (state != IslandState.Expanded || isDragging || isInputControlFocused || modifiers != ModifierKeys.None)
+        {
+            return PageKeyAction.None;
+        }
+
+        return key switch
+        {
+            Key.Left => PageKeyAction.PreviousPage,
+            Key.Right => PageKeyAction.NextPage,
+            _ => PageKeyAction.None,
+        };
+    }
+
+    /// <summary>True when <paramref name="element"/> is or lives inside a text box, password box, or slider.</summary>
+    public static bool IsTextOrRangeInput(DependencyObject? element)
+    {
+        while (element is not null)
+        {
+            if (element is TextBoxBase or PasswordBox or RangeBase)
+            {
+                return true;
+            }
+            element = element is Visual or System.Windows.Media.Media3D.Visual3D
+                ? VisualTreeHelper.GetParent(element)
+                : LogicalTreeHelper.GetParent(element);
+        }
+        return false;
+    }
 }
