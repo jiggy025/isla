@@ -86,7 +86,7 @@
 
                                     <StackPanel VerticalAlignment="Center">
                                         <TextBlock Text="{Binding Preview}" FontSize="12" Foreground="{DynamicResource IslaForeground}" TextTrimming="CharacterEllipsis" />
-                                        <TextBlock Text="{Binding CopiedAt, Converter={StaticResource TimeAgo}}" FontSize="9" Foreground="{DynamicResource IslaForeground}" Opacity="0.45" />
+                                        <TextBlock Text="{Binding AgeText}" FontSize="9" Foreground="{DynamicResource IslaForeground}" Opacity="0.45" />
                                     </StackPanel>
                                 </DockPanel>
                             </Button>

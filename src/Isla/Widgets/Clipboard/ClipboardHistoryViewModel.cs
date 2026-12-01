@@ -82,6 +82,7 @@ public sealed class ClipboardHistoryViewModel : ObservableObject, IWidget
         if (existing is not null)
         {
             existing.CopiedAt = clock.Now;
+            existing.RefreshAge(clock.Now);
             if (!existing.IsPinned)
             {
                 Items.Move(Items.IndexOf(existing), PinnedCount); // to the top of the unpinned part
@@ -97,6 +98,19 @@ public sealed class ClipboardHistoryViewModel : ObservableObject, IWidget
                && (Items.Count - PinnedCount > MaxUnpinned || UnpinnedBytes() > MaxTotalBytes))
         {
             Items.RemoveAt(Items.Count - 1);
+        }
+    }
+
+    /// <summary>
+    /// Re-words every "x ago" label for the current time. App calls this on a
+    /// timer while there are items; time passing alone doesn't update the screen.
+    /// </summary>
+    public void RefreshAges()
+    {
+        var now = clock.Now;
+        foreach (var item in Items)
+        {
+            item.RefreshAge(now);
         }
     }
 

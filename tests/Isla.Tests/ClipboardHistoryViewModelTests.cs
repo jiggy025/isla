@@ -251,4 +251,46 @@ public class ClipboardHistoryViewModelTests
         Assert.Empty(vm.Items);
         Assert.Empty(pins.Pins);
     }
+
+    [Fact]
+    public void Age_labels_move_on_when_refreshed()
+    {
+        var vm = Make();
+        clipboard.Copy("hello");
+        Assert.Equal("just now", vm.Items[0].AgeText);
+
+        clock.Now += TimeSpan.FromMinutes(5);
+        Assert.Equal("just now", vm.Items[0].AgeText); // nothing changes on its own...
+
+        vm.RefreshAges();
+        Assert.Equal("5m ago", vm.Items[0].AgeText); // ...until the refresh tick
+    }
+
+    [Fact]
+    public void Refreshing_ages_tells_the_screen()
+    {
+        var vm = Make();
+        clipboard.Copy("hello");
+        var changed = new List<string?>();
+        vm.Items[0].PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+        clock.Now += TimeSpan.FromMinutes(2);
+        vm.RefreshAges();
+
+        Assert.Contains(nameof(ClipItemViewModel.AgeText), changed);
+    }
+
+    [Fact]
+    public void Copying_again_resets_the_age()
+    {
+        var vm = Make();
+        clipboard.Copy("hello");
+        clock.Now += TimeSpan.FromHours(2);
+        vm.RefreshAges();
+        Assert.Equal("2h ago", vm.Items[0].AgeText);
+
+        clipboard.Copy("hello");
+
+        Assert.Equal("just now", vm.Items[0].AgeText);
+    }
 }

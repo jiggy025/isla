@@ -26,6 +26,16 @@ public sealed class ClipItemViewModel : ObservableObject
     private DateTimeOffset copiedAtValue;
     public DateTimeOffset CopiedAt { get => copiedAtValue; set => SetProperty(ref copiedAtValue, value); }
 
+    private string ageText = "just now";
+    /// <summary>
+    /// "5m ago" etc. A stored property (not a converter on <see cref="CopiedAt"/>)
+    /// because time passing changes nothing WPF can see: <see cref="RefreshAge"/>
+    /// recomputes it and raises PropertyChanged, which makes the screen update.
+    /// </summary>
+    public string AgeText { get => ageText; private set => SetProperty(ref ageText, value); }
+
+    public void RefreshAge(DateTimeOffset now) => AgeText = TimeAgo.Format(CopiedAt, now);
+
     private bool isPinned;
     public bool IsPinned { get => isPinned; set => SetProperty(ref isPinned, value); }
 

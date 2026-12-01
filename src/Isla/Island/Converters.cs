@@ -23,15 +23,10 @@ public sealed class TimeAgoConverter : IValueConverter
 {
     public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
     {
-        if (value is not DateTimeOffset when)
-        {
-            return "";
-        }
-        var ago = DateTimeOffset.Now - when;
-        return ago.TotalMinutes < 1 ? "just now"
-            : ago.TotalHours < 1 ? $"{(int)ago.TotalMinutes}m ago"
-            : ago.TotalDays < 1 ? $"{(int)ago.TotalHours}h ago"
-            : $"{(int)ago.TotalDays}d ago";
+        // Note: only re-runs when the bound value changes, so the text doesn't age by
+        // itself. Lists that stay on screen should bind a refreshed text instead
+        // (see ClipItemViewModel.AgeText).
+        return value is DateTimeOffset when ? Widgets.TimeAgo.Format(when, DateTimeOffset.Now) : "";
     }
 
     public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) =>

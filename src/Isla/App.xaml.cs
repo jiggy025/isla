@@ -158,6 +158,7 @@ public partial class App : Application
 
         StartTimerTicks(timer);
         StartNotesAutosave(notes);
+        StartClipboardAgeTicks(clipboard);
 
         // ---- Stage 4 widgets ----
         notificationSource = WindowsNotificationSource.CreateUnstarted(shellLauncher, errorLog);
@@ -716,6 +717,22 @@ public partial class App : Application
                 saver.Start();
             }
         };
+    }
+
+    /// <summary>
+    /// Re-words the clipboard's "x ago" labels every 30 s (labels count whole
+    /// minutes, so they're never more than half a minute behind), only while
+    /// there are items to label.
+    /// </summary>
+    private static void StartClipboardAgeTicks(ClipboardHistoryViewModel clipboardHistory)
+    {
+        var ticker = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
+        ticker.Tick += (_, _) => clipboardHistory.RefreshAges();
+        clipboardHistory.Items.CollectionChanged += (_, _) =>
+        {
+            ticker.IsEnabled = clipboardHistory.Items.Count > 0; // no ticking (no CPU) with an empty list
+        };
+        ticker.IsEnabled = clipboardHistory.Items.Count > 0; // saved pins are already in the list
     }
 
     /// <summary>Prunes finished/stale Claude sessions every minute, only while any sessions exist.</summary>
