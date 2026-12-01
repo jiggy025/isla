@@ -300,7 +300,7 @@ public partial class App : Application
             ShowOnboarding();
         }
 
-        appUpdateService = AppUpdateService.CreateDefault();
+        appUpdateService = AppUpdateService.CreateDefault(log: errorLog);
         if (appUpdateService.IsUpdateSupported)
         {
             _ = CheckUpdatesAfterStartupAsync(appUpdateService);

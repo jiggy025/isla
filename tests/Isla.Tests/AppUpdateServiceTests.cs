@@ -97,4 +97,40 @@ public class AppUpdateServiceTests
         await failingSvc.CheckAndDownloadAsync();
         Assert.Equal(UpdateState.Failed, failingSvc.State);
     }
+
+    [Fact]
+    public async Task Failed_update_check_writes_exception_to_error_log_and_keeps_status_text()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), "IslaUpdateLogTests", Guid.NewGuid().ToString("N"));
+        try
+        {
+            var log = new ErrorLog(tempDir);
+            var svc = new AppUpdateService(
+                currentVersion: "1.0.8",
+                hasPackageIdentity: false,
+                isVelopackInstalled: true,
+                checkForUpdateAsync: () => throw new HttpRequestException("404 Not Found"),
+                downloadUpdateAsync: () => Task.CompletedTask,
+                applyAndRestart: () => { },
+                log: log);
+
+            await svc.CheckAndDownloadAsync();
+
+            Assert.Equal(UpdateState.Failed, svc.State);
+            Assert.Equal("Couldn't check for updates right now", svc.StatusText);
+
+            var logPath = Path.Combine(tempDir, "error.log");
+            Assert.True(File.Exists(logPath));
+            var logText = File.ReadAllText(logPath);
+            Assert.Contains("HttpRequestException", logText);
+            Assert.Contains("404 Not Found", logText);
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
+    }
 }

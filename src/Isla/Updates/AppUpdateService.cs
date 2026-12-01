@@ -42,6 +42,7 @@ public sealed class AppUpdateService : ObservableObject, IAppUpdateService
     private readonly Func<Task<string?>> checkForUpdateAsync;
     private readonly Func<Task> downloadUpdateAsync;
     private readonly Action applyAndRestart;
+    private readonly ErrorLog? log;
     private int checkInFlight;
 
     public AppUpdateService(
@@ -50,12 +51,14 @@ public sealed class AppUpdateService : ObservableObject, IAppUpdateService
         bool isVelopackInstalled,
         Func<Task<string?>> checkForUpdateAsync,
         Func<Task> downloadUpdateAsync,
-        Action applyAndRestart)
+        Action applyAndRestart,
+        ErrorLog? log = null)
     {
         CurrentVersion = string.IsNullOrWhiteSpace(currentVersion) ? "1.0.0" : currentVersion;
         this.checkForUpdateAsync = checkForUpdateAsync;
         this.downloadUpdateAsync = downloadUpdateAsync;
         this.applyAndRestart = applyAndRestart;
+        this.log = log;
 
         if (hasPackageIdentity)
         {
@@ -77,7 +80,7 @@ public sealed class AppUpdateService : ObservableObject, IAppUpdateService
         }
     }
 
-    public static AppUpdateService CreateDefault(string githubRepoUrl = DefaultGitHubRepoUrl)
+    public static AppUpdateService CreateDefault(string githubRepoUrl = DefaultGitHubRepoUrl, ErrorLog? log = null)
     {
         var hasIdentity = PackageIdentity.HasIdentity;
         var fallbackVersion = ResolveAssemblyVersion();
@@ -90,7 +93,8 @@ public sealed class AppUpdateService : ObservableObject, IAppUpdateService
                 isVelopackInstalled: false,
                 checkForUpdateAsync: () => Task.FromResult<string?>(null),
                 downloadUpdateAsync: () => Task.CompletedTask,
-                applyAndRestart: () => { });
+                applyAndRestart: () => { },
+                log: log);
         }
 
         try
@@ -121,17 +125,20 @@ public sealed class AppUpdateService : ObservableObject, IAppUpdateService
                     {
                         mgr.ApplyUpdatesAndRestart(pending);
                     }
-                });
+                },
+                log: log);
         }
-        catch
+        catch (Exception ex)
         {
+            log?.Append(ex);
             return new AppUpdateService(
                 fallbackVersion,
                 hasPackageIdentity: false,
                 isVelopackInstalled: false,
                 checkForUpdateAsync: () => Task.FromResult<string?>(null),
                 downloadUpdateAsync: () => Task.CompletedTask,
-                applyAndRestart: () => { });
+                applyAndRestart: () => { },
+                log: log);
         }
     }
 
@@ -181,8 +188,9 @@ public sealed class AppUpdateService : ObservableObject, IAppUpdateService
             State = UpdateState.UpdateReady;
             StatusText = $"v{nextVersion} ready — restart to update";
         }
-        catch
+        catch (Exception ex)
         {
+            log?.Append(ex);
             State = UpdateState.Failed;
             StatusText = "Couldn't check for updates right now";
         }
