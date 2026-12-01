@@ -316,4 +316,34 @@ public class FocusTimerViewModelTests
         Assert.Equal(TimerPhase.Idle, vm.Phase);
         Assert.Equal("10:00", vm.RemainingText);
     }
+
+    [Fact]
+    public void RefreshSettings_updates_idle_timer_without_touching_running_or_paused_timer()
+    {
+        var timerSettings = new TimerSettings { WorkMinutes = 25 };
+        var vm = new FocusTimerViewModel(clock, sound, timerSettings, () => alertsOn);
+        Assert.Equal("25:00", vm.RemainingText);
+
+        timerSettings.WorkMinutes = 1;
+        vm.RefreshSettings();
+        Assert.Equal(TimerPhase.Idle, vm.Phase);
+        Assert.Equal("1:00", vm.RemainingText);
+
+        // Running timer must not be reset.
+        vm.StartCommand.Execute(null);
+        Advance(vm, TimeSpan.FromSeconds(10));
+        timerSettings.WorkMinutes = 15;
+        vm.RefreshSettings();
+        Assert.Equal(TimerPhase.Work, vm.Phase);
+        Assert.True(vm.IsRunning);
+        Assert.Equal("0:50", vm.RemainingText);
+
+        // Paused timer must not be reset either.
+        vm.PauseCommand.Execute(null);
+        timerSettings.WorkMinutes = 40;
+        vm.RefreshSettings();
+        Assert.Equal(TimerPhase.Work, vm.Phase);
+        Assert.False(vm.IsRunning);
+        Assert.Equal("0:50", vm.RemainingText);
+    }
 }

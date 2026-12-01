@@ -49,6 +49,7 @@ public partial class App : Application
     private NAudioSoundPlayer? soundPlayer;
     private Win32ClipboardWatcher? clipboardWatcher;
     private CoreAudioMixer? audioMixer;
+    private FocusTimerViewModel? timer;
     private NotesWidgetViewModel? notes;
     private SettingsService settingsService = new(SettingsService.DefaultFolder);
     private IslandViewModel? island;
@@ -141,7 +142,7 @@ public partial class App : Application
         // ---- Stage 3a widgets ----
 
         soundPlayer = new NAudioSoundPlayer(errorLog);
-        var timer = new FocusTimerViewModel(systemClock, soundPlayer, settings.Timer, () => settings.AlertSound);
+        timer = new FocusTimerViewModel(systemClock, soundPlayer, settings.Timer, () => settings.AlertSound);
 
         notes = new NotesWidgetViewModel(new FileNotesStore(folder), errorLog);
 
@@ -484,6 +485,7 @@ public partial class App : Application
                 s.Widgets.Where(w => w.Enabled).Select(w => w.Id).ToList(),
                 aiSessionAlerts && generalShown ? [WidgetIds.Claude] : []);
             clock.SetWorldClocks(s.WorldClockTimeZoneIds);
+            timer?.RefreshSettings();
             window.ApplyBehaviour(s.HoverToShow, s.HideAgainSeconds);
 
             // A hidden Clipboard widget also stops recording copies.

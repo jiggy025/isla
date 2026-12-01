@@ -143,6 +143,15 @@ public sealed class FocusTimerViewModel : ObservableObject, IWidget, IPeekSource
         UpdateTexts();
     }
 
+    /// <summary>Updates the shown length when Timer settings change while idle.</summary>
+    public void RefreshSettings()
+    {
+        if (Phase == TimerPhase.Idle)
+        {
+            Reset();
+        }
+    }
+
     private void Start()
     {
         if (IsRunning)
