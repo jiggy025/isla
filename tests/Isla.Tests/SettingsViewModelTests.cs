@@ -240,6 +240,21 @@ public class SettingsViewModelTests
     }
 
     [Fact]
+    public void Ai_session_alerts_toggle_writes_setting_and_applies()
+    {
+        var vm = Make();
+        Assert.True(vm.AiSessionAlerts); // on until the user turns it off
+
+        vm.AiSessionAlerts = false;
+
+        Assert.False(settings.AiSessionAlerts);
+        Assert.Equal(1, applies);
+
+        vm.AiSessionAlerts = false; // no change, no extra apply
+        Assert.Equal(1, applies);
+    }
+
+    [Fact]
     public void Widget_rows_label_clock_as_general_clock_and_apps()
     {
         var vm = Make();

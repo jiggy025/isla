@@ -86,7 +86,6 @@ public sealed class SettingsViewModel : ObservableObject
         [WidgetIds.Shelf] = "File Drop Shelf",
         [WidgetIds.Launcher] = "Launcher",
         [WidgetIds.Inbox] = "Inbox",
-        [WidgetIds.Claude] = "AI Sessions",
         [WidgetIds.AiLimits] = "AI Limits",
     };
 
@@ -404,7 +403,17 @@ public sealed class SettingsViewModel : ObservableObject
         set => SetMinutes(value, 12, v => settings.Timer.RoundsBeforeLongBreak = v, settings.Timer.RoundsBeforeLongBreak);
     }
 
-    // ---------- AI Limits ----------
+    // ---------- AI ----------
+
+    /// <summary>
+    /// Pill, peek and chime when an AI session needs you. Sessions are always listed in
+    /// General; this only controls the interruptions. Unset means on (see SettingsService).
+    /// </summary>
+    public bool AiSessionAlerts
+    {
+        get => settings.AiSessionAlerts ?? true;
+        set => Change(AiSessionAlerts != value, () => settings.AiSessionAlerts = value);
+    }
 
     public bool AiLimitPeeksEnabled
     {

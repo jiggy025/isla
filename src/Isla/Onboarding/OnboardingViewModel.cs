@@ -113,11 +113,13 @@ public sealed class OnboardingViewModel : ObservableObject
     {
         foreach (var w in settings.Widgets)
         {
-            if (w.Id is WidgetIds.Claude or WidgetIds.AiLimits)
+            if (w.Id is WidgetIds.AiLimits)
             {
                 w.Enabled = IncludeAiTools;
             }
         }
+
+        settings.AiSessionAlerts = IncludeAiTools;
 
         settings.OnboardingCompleted = true;
         OnPropertyChanged(nameof(OnboardingCompleted));

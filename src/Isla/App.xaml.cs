@@ -242,6 +242,15 @@ public partial class App : Application
 
         IWidget[] builtInWidgets = [general, media, timer, notes, clipboard, volume, shelf, launcher, inbox, claude, aiLimits];
         island = new IslandViewModel([.. builtInWidgets, .. moduleHost.AllWidgets]);
+        // The AI sessions widget has no page: clicking its pill or peek opens General
+        // (PagelessTargetId) and we show the list of the agent that needs you.
+        island.PagelessWidgetOpened += (_, widget) =>
+        {
+            if (widget == claude && claude.FocusAgentKey is { } agentKey)
+            {
+                general.OpenAgentList(agentKey);
+            }
+        };
         island.StateChanged += (_, _) =>
         {
             SyncGeneralExpanded();
@@ -465,7 +474,10 @@ public partial class App : Application
         {
             window.ApplyShape(s.Shape);
             Replace(); // monitor choice
-            island.SetVisibleWidgets(s.Widgets.Where(w => w.Enabled).Select(w => w.Id).ToList());
+            var aiSessionAlerts = s.AiSessionAlerts ?? true;
+            island.SetVisibleWidgets(
+                s.Widgets.Where(w => w.Enabled).Select(w => w.Id).ToList(),
+                aiSessionAlerts ? [WidgetIds.Claude] : []);
             clock.SetWorldClocks(s.WorldClockTimeZoneIds);
             window.ApplyBehaviour(s.HoverToShow, s.HideAgainSeconds);
 
@@ -475,14 +487,14 @@ public partial class App : Application
                 clipboard.IsCapturing = s.Widgets.Any(w => w.Id == WidgetIds.Clipboard && w.Enabled);
             }
 
-            // Hidden Inbox / Claude widgets also suppress peeks (and Claude alert chimes).
+            // A hidden Inbox widget suppresses its peeks; AI session alerts have their own switch.
             if (inbox is not null)
             {
                 inbox.IsPeekingEnabled = s.Widgets.Any(w => w.Id == WidgetIds.Inbox && w.Enabled);
             }
             if (claude is not null)
             {
-                claude.IsAlertingEnabled = s.Widgets.Any(w => w.Id == WidgetIds.Claude && w.Enabled);
+                claude.IsAlertingEnabled = aiSessionAlerts;
             }
             if (aiLimits is not null)
             {

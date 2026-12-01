@@ -660,9 +660,21 @@
                             </StackPanel>
                         </Border>
 
-                        <TextBlock Text="AI LIMITS" Style="{StaticResource GroupTitle}" />
+                        <TextBlock Text="AI" Style="{StaticResource GroupTitle}" />
                         <Border Style="{StaticResource SettingsCard}">
                             <StackPanel>
+                                <DockPanel>
+                                    <CheckBox DockPanel.Dock="Right" Style="{StaticResource IslaToggle}"
+                                              IsChecked="{Binding AiSessionAlerts}" />
+                                    <StackPanel Margin="0,0,14,0">
+                                        <TextBlock Text="Alert me when an AI session needs me" Style="{StaticResource RowTitle}" />
+                                        <TextBlock Text="Pill, peek and sound. Sessions are always listed in General."
+                                                   Style="{StaticResource Hint}" />
+                                    </StackPanel>
+                                </DockPanel>
+
+                                <Border Style="{StaticResource CardDivider}" />
+
                                 <DockPanel>
                                     <CheckBox DockPanel.Dock="Right" Style="{StaticResource IslaToggle}"
                                               IsChecked="{Binding AiLimitPeeksEnabled}" />

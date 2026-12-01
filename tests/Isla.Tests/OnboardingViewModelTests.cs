@@ -50,6 +50,7 @@ public class OnboardingViewModelTests
         Assert.Same(settings, completedSettings);
         Assert.True(settings.OnboardingCompleted);
         Assert.False(settings.Widgets.Single(w => w.Id == WidgetIds.AiLimits).Enabled);
+        Assert.False(settings.AiSessionAlerts); // Everyday profile: no AI session alerts
         Assert.True(settings.Widgets.Single(w => w.Id == WidgetIds.Clock).Enabled);
         Assert.True(settings.Widgets.Single(w => w.Id == WidgetIds.Media).Enabled);
     }
@@ -74,5 +75,6 @@ public class OnboardingViewModelTests
 
         Assert.True(settings.OnboardingCompleted);
         Assert.True(settings.Widgets.Single(w => w.Id == WidgetIds.AiLimits).Enabled);
+        Assert.True(settings.AiSessionAlerts);
     }
 }
