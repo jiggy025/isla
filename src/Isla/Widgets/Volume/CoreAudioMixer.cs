@@ -188,24 +188,61 @@ public sealed class CoreAudioMixer : IAudioMixer, IDisposable
         }
 
         string? exe = null;
-        var name = session.DisplayName;
+        string? processName = null;
+        var displayName = session.DisplayName;
         try
         {
             using var process = Process.GetProcessById((int)session.GetProcessID);
-            if (string.IsNullOrWhiteSpace(name) || name.StartsWith('@'))
-            {
-                // "@%SystemRoot%\..." style names are resource ids, not readable names.
-                name = process.ProcessName.Length > 0
-                    ? char.ToUpperInvariant(process.ProcessName[0]) + process.ProcessName[1..]
-                    : "App";
-            }
+            processName = process.ProcessName;
             exe = process.MainModule?.FileName; // can be denied for elevated apps
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
         {
             // Process gone or not accessible: keep what we have.
         }
-        return (string.IsNullOrWhiteSpace(name) ? "App" : name, exe);
+
+        var fileDescription = string.IsNullOrWhiteSpace(displayName) || displayName.StartsWith('@')
+            ? TryReadFileDescription(exe)
+            : null;
+        return (ResolveAppName(displayName, fileDescription, processName), exe);
+    }
+
+    public static string ResolveAppName(string? displayName, string? fileDescription, string? processName)
+    {
+        if (!string.IsNullOrWhiteSpace(displayName) && !displayName.StartsWith('@'))
+        {
+            return displayName.Trim();
+        }
+
+        // "@%SystemRoot%\..." style names are resource ids, not readable names.
+        if (!string.IsNullOrWhiteSpace(fileDescription))
+        {
+            return fileDescription.Trim();
+        }
+
+        if (!string.IsNullOrWhiteSpace(processName))
+        {
+            return char.ToUpperInvariant(processName[0]) + processName[1..];
+        }
+
+        return "App";
+    }
+
+    private static string? TryReadFileDescription(string? exePath)
+    {
+        if (string.IsNullOrWhiteSpace(exePath))
+        {
+            return null;
+        }
+
+        try
+        {
+            return FileVersionInfo.GetVersionInfo(exePath).FileDescription;
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or UnauthorizedAccessException or ArgumentException or IOException)
+        {
+            return null;
+        }
     }
 
     private void Post(Action action)

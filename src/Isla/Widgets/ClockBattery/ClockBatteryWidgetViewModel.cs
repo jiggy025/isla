@@ -94,7 +94,7 @@ public sealed class ClockBatteryWidgetViewModel : ObservableObject, IWidget
 
     // Newer Windows/ICU data puts a narrow no-break space (U+202F) before AM/PM.
     // Swap it for a normal space so text is predictable everywhere.
-    private static string FormatTime(DateTimeOffset t) =>
+    internal static string FormatTime(DateTimeOffset t) =>
         t.ToString("t", CultureInfo.CurrentCulture).Replace(' ', ' ');
 
     private static string FormatRemaining(TimeSpan r)

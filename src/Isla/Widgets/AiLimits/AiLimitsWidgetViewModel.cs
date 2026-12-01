@@ -374,7 +374,7 @@ public sealed class AiLimitsWidgetViewModel : ObservableObject, IWidget, IPeekSo
             }
         }
 
-        LastUpdatedText = $"Updated {now:HH:mm}";
+        LastUpdatedText = $"Updated {ClockBatteryWidgetViewModel.FormatTime(now)}";
 
         AiLimitPeekInfo? pendingPeek = null;
         foreach (var s in snapshots)

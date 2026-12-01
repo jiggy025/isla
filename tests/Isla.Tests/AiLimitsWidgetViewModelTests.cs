@@ -1,3 +1,4 @@
+using System.Globalization;
 using Isla.Settings;
 using Isla.Widgets;
 using Isla.Widgets.AiLimits;
@@ -321,5 +322,26 @@ public class AiLimitsWidgetViewModelTests
         vm.Refresh();
 
         Assert.Equal(0, peeks);
+    }
+
+    [Fact]
+    public void LastUpdatedText_matches_clock_short_time_format()
+    {
+        var originalCulture = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = new CultureInfo("en-US");
+            var clock = new FakeClock(new DateTimeOffset(2026, 12, 1, 14, 45, 0, TimeSpan.FromHours(8)));
+            var provider = new FakeProvider("claude", [Snap("claude", "Claude", fiveHourUsedPct: 20, weeklyUsedPct: 10)]);
+            var vm = new AiLimitsWidgetViewModel([provider], clock);
+
+            vm.Refresh();
+
+            Assert.Equal("Updated 2:45 PM", vm.LastUpdatedText);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = originalCulture;
+        }
     }
 }

@@ -187,4 +187,21 @@ public class VolumeMixerViewModelTests
 
         Assert.Equal("VLC", vm.Apps.Single().Name);
     }
+
+    [Theory]
+    [InlineData(null, "Microsoft Edge", "msedge", "Microsoft Edge")]
+    [InlineData("@%SystemRoot%\\System32\\AudioSrv.Dll,-202", "Microsoft Edge", "msedge", "Microsoft Edge")]
+    [InlineData("   ", "  Spotify  ", "Spotify", "Spotify")]
+    [InlineData(null, "", "msedge", "Msedge")]
+    [InlineData(null, null, "spotify", "Spotify")]
+    [InlineData("VLC media player", "Other", "vlc", "VLC media player")]
+    [InlineData(null, null, "", "App")]
+    public void CoreAudioMixer_prefers_file_description_over_process_name(
+        string? displayName,
+        string? fileDescription,
+        string? processName,
+        string expected)
+    {
+        Assert.Equal(expected, CoreAudioMixer.ResolveAppName(displayName, fileDescription, processName));
+    }
 }
