@@ -21,4 +21,12 @@ public interface IWidget : INotifyPropertyChanged
 
     /// <summary>True when this widget has something worth showing in the collapsed pill.</summary>
     bool IsActive { get; }
+
+    /// <summary>
+    /// False for widgets that only drive the collapsed pill and peeks, with no page of
+    /// their own (e.g. the AI sessions alerts, whose sessions are listed in General).
+    /// This is a "default interface member": every widget gets <c>true</c> without
+    /// having to write it, and only page-less widgets override it.
+    /// </summary>
+    bool HasPage => true;
 }

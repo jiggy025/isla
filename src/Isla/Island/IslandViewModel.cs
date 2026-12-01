@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Isla.Settings;
 using Isla.Widgets;
 
 namespace Isla.Island;
@@ -16,7 +17,12 @@ public sealed class IslandViewModel : ObservableObject
     public IslandViewModel(IEnumerable<IWidget> widgets)
     {
         AllWidgets = widgets.ToList();
-        Widgets = new ObservableCollection<IWidget>(AllWidgets);
+        Widgets = new ObservableCollection<IWidget>(AllWidgets.Where(w => w.HasPage));
+        // Until settings say otherwise, page-less widgets may alert (today's behaviour).
+        foreach (var w in AllWidgets.Where(w => !w.HasPage))
+        {
+            alertOnly.Add(w);
+        }
         foreach (var w in AllWidgets)
         {
             // Observer pattern: when a widget's IsActive/Priority changes,
@@ -50,23 +56,52 @@ public sealed class IslandViewModel : ObservableObject
     /// <summary>Every widget Isla has, shown or not.</summary>
     public IReadOnlyList<IWidget> AllWidgets { get; }
 
+    // Page-less widgets currently allowed to take the pill and to peek.
+    private readonly HashSet<IWidget> alertOnly = [];
+
+    /// <summary>
+    /// The page opened when you click the pill or a peek owned by a page-less widget
+    /// (General, where AI sessions are listed). Falls back to the first page.
+    /// </summary>
+    public string PagelessTargetId { get; set; } = WidgetIds.Clock;
+
+    /// <summary>
+    /// Raised after the island opened because of a page-less widget, so App can tell the
+    /// target page what to show (e.g. General opens that agent's session list).
+    /// </summary>
+    public event EventHandler<IWidget>? PagelessWidgetOpened;
+
     /// <summary>The widgets currently shown, in the user's order (see <see cref="SetVisibleWidgets"/>).</summary>
     public ObservableCollection<IWidget> Widgets { get; }
 
     /// <summary>
-    /// Shows only these widgets, in this order (ids as in IWidget.Id; unknown ids
-    /// are skipped). Keeps the selected page if it's still shown.
+    /// Shows only these widgets as pages, in this order (ids as in IWidget.Id; unknown
+    /// ids and page-less widgets are skipped). Keeps the selected page if it's still shown.
     /// </summary>
-    public void SetVisibleWidgets(IReadOnlyList<string> orderedIds)
+    /// <param name="alertOnlyIds">Page-less widgets allowed to take the collapsed pill and
+    /// to peek (e.g. AI session alerts when switched on). Null keeps the current set.</param>
+    public void SetVisibleWidgets(IReadOnlyList<string> orderedIds, IReadOnlyList<string>? alertOnlyIds = null)
     {
         var selected = SelectedWidget;
         Widgets.Clear();
         foreach (var id in orderedIds)
         {
             var widget = AllWidgets.FirstOrDefault(w => w.Id == id);
-            if (widget is not null && !Widgets.Contains(widget))
+            if (widget is not null && widget.HasPage && !Widgets.Contains(widget))
             {
                 Widgets.Add(widget);
+            }
+        }
+
+        if (alertOnlyIds is not null)
+        {
+            alertOnly.Clear();
+            foreach (var widget in AllWidgets)
+            {
+                if (!widget.HasPage && alertOnlyIds.Contains(widget.Id))
+                {
+                    alertOnly.Add(widget);
+                }
             }
         }
 
@@ -119,7 +154,8 @@ public sealed class IslandViewModel : ObservableObject
     /// </summary>
     public void Peek(IWidget widget)
     {
-        if (State is not (IslandState.Collapsed or IslandState.Peek) || !Widgets.Contains(widget))
+        if (State is not (IslandState.Collapsed or IslandState.Peek)
+            || !(Widgets.Contains(widget) || alertOnly.Contains(widget)))
         {
             return; // open, hidden, or the widget is switched off in settings
         }
@@ -140,6 +176,17 @@ public sealed class IslandViewModel : ObservableObject
 
     private void Expand()
     {
+        // The pill or peek belongs to a page-less widget: open its target page instead.
+        var source = State == IslandState.Peek ? PeekWidget : State == IslandState.Collapsed ? CollapsedWidget : null;
+        if (source is { HasPage: false })
+        {
+            var target = Widgets.FirstOrDefault(w => w.Id == PagelessTargetId);
+            SelectedIndex = target is null ? 0 : Widgets.IndexOf(target);
+            SetState(IslandState.Expanded);
+            PagelessWidgetOpened?.Invoke(this, source);
+            return;
+        }
+
         if (State == IslandState.Peek && PeekWidget is not null)
         {
             // Clicking a peek opens the island on what it was showing.
@@ -243,7 +290,8 @@ public sealed class IslandViewModel : ObservableObject
     private void RecomputeCollapsedWidget()
     {
         IWidget? best = null;
-        foreach (var w in Widgets)
+        // Pages first, then alert-only widgets, so on a tie a page keeps the pill.
+        foreach (var w in Widgets.Concat(alertOnly))
         {
             // Strictly greater, so on a tie the earlier widget keeps the pill.
             if (w.IsActive && (best is null || w.Priority > best.Priority))

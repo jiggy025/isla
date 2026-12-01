@@ -148,6 +148,103 @@ public class IslandViewModelTests
 
     // ---- Stage 3b: chosen, ordered widgets ----
 
+    // ---- Page-less, alert-only widgets (AI sessions merged into General) ----
+
+    /// <summary>Like the AI sessions engine: no page, top priority, can peek.</summary>
+    private sealed class FakePagelessWidget : ObservableObject, IWidget, IPeekSource
+    {
+        private bool active;
+        public event EventHandler? PeekRequested;
+        public string Id => "claude";
+        public string Title => "AI sessions";
+        public int Priority => 100;
+        public bool HasPage => false;
+        public bool IsActive { get => active; set => SetProperty(ref active, value); }
+        public void RaisePeek() => PeekRequested?.Invoke(this, EventArgs.Empty);
+    }
+
+    private static (IslandViewModel Vm, FakePagelessWidget Ai) MakeWithPageless(bool alertsOn = true, params string[] pages)
+    {
+        var ai = new FakePagelessWidget();
+        var vm = new IslandViewModel([W("clock"), W("media"), ai]);
+        vm.SetVisibleWidgets(pages.Length > 0 ? pages : ["clock", "media", "claude"], alertsOn ? ["claude"] : []);
+        return (vm, ai);
+    }
+
+    [Fact]
+    public void Pageless_widget_never_becomes_a_page()
+    {
+        var (vm, _) = MakeWithPageless();
+
+        Assert.Equal(["clock", "media"], vm.Widgets.Select(w => w.Id)); // listed as a page, still no page
+    }
+
+    [Fact]
+    public void Alert_only_widget_takes_the_pill_by_priority()
+    {
+        var (vm, ai) = MakeWithPageless();
+
+        ai.IsActive = true;
+
+        Assert.Same(ai, vm.CollapsedWidget);
+    }
+
+    [Fact]
+    public void Alert_only_widget_is_ignored_when_not_enabled()
+    {
+        var (vm, ai) = MakeWithPageless(alertsOn: false);
+
+        ai.IsActive = true;
+        ai.RaisePeek();
+
+        Assert.NotSame(ai, vm.CollapsedWidget);
+        Assert.Equal(IslandState.Collapsed, vm.State);
+    }
+
+    [Fact]
+    public void Alert_only_widget_can_peek()
+    {
+        var (vm, ai) = MakeWithPageless();
+
+        ai.RaisePeek();
+
+        Assert.Equal(IslandState.Peek, vm.State);
+        Assert.Same(ai, vm.PeekWidget);
+    }
+
+    [Fact]
+    public void Opening_pageless_widget_selects_general_and_raises_event()
+    {
+        var (vm, ai) = MakeWithPageless(true, "media", "clock");
+        var opened = new List<IWidget>();
+        vm.PagelessWidgetOpened += (_, w) => opened.Add(w);
+
+        ai.IsActive = true;                  // pill shows "needs you"
+        vm.ExpandCommand.Execute(null);      // click the pill
+
+        Assert.Equal(IslandState.Expanded, vm.State);
+        Assert.Equal("clock", vm.SelectedWidget?.Id);
+        Assert.Equal([ai], opened);
+
+        vm.CollapseCommand.Execute(null);
+        ai.RaisePeek();
+        vm.ExpandCommand.Execute(null);      // click the peek
+        Assert.Equal("clock", vm.SelectedWidget?.Id);
+        Assert.Equal(2, opened.Count);
+    }
+
+    [Fact]
+    public void Opening_pageless_widget_falls_back_to_first_page_without_general()
+    {
+        var (vm, ai) = MakeWithPageless(true, "media");
+
+        ai.IsActive = true;
+        vm.ExpandCommand.Execute(null);
+
+        Assert.Equal(IslandState.Expanded, vm.State);
+        Assert.Equal("media", vm.SelectedWidget?.Id);
+    }
+
     [Fact]
     public void SetVisibleWidgets_orders_and_hides()
     {
