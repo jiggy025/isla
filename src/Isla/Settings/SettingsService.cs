@@ -120,6 +120,11 @@ public sealed class SettingsService
         t.RoundsBeforeLongBreak = Math.Clamp(t.RoundsBeforeLongBreak, 1, 12);
         s.Timer = t;
 
+        // Migration: files from before the AI Sessions page was merged into General have no
+        // AiSessionAlerts. Carry over the old page toggle (off stays off), default on.
+        // Must run before NormalizeWidgets, which drops the old "claude" page entry.
+        s.AiSessionAlerts ??= s.Widgets?.FirstOrDefault(w => w?.Id == WidgetIds.Claude)?.Enabled ?? true;
+
         s.Widgets = NormalizeWidgets(s.Widgets, moduleWidgets);
         s.GeneralApps = NormalizeGeneralApps(s.GeneralApps);
         s.AiLimits = NormalizeAiLimits(s.AiLimits);

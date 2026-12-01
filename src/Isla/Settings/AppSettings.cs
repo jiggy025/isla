@@ -34,6 +34,13 @@ public sealed class AppSettings
     /// <summary>Play a short sound for urgent events (timer finished...). Spec 5.4.</summary>
     public bool AlertSound { get; set; } = true;
 
+    /// <summary>
+    /// Pill + peek + chime when an AI session needs you (the AI Sessions page itself was
+    /// merged into General). Null only in settings files written before that change;
+    /// <see cref="SettingsService"/> fills it in from the old page toggle when loading.
+    /// </summary>
+    public bool? AiSessionAlerts { get; set; }
+
     /// <summary>Every widget, in display order, each on or off.</summary>
     public List<WidgetSetting> Widgets { get; set; } = WidgetIds.DefaultOrder.Select(id => new WidgetSetting { Id = id }).ToList();
 
@@ -94,7 +101,9 @@ public static class WidgetIds
     public const string Claude = "claude";
     public const string AiLimits = "ai-limits";
 
-    public static IReadOnlyList<string> DefaultOrder { get; } = [Clock, Media, Timer, Notes, Clipboard, Volume, Shelf, Launcher, Inbox, Claude, AiLimits];
+    // Claude (AI sessions) is no longer a page: it only drives the pill/peek alerts,
+    // controlled by AppSettings.AiSessionAlerts. Its id stays for the widget and old files.
+    public static IReadOnlyList<string> DefaultOrder { get; } = [Clock, Media, Timer, Notes, Clipboard, Volume, Shelf, Launcher, Inbox, AiLimits];
 }
 
 /// <summary>Pomodoro lengths. Minutes are clamped to 1..180 when loaded.</summary>

@@ -49,7 +49,6 @@ public class OnboardingViewModelTests
         Assert.True(completedEventFired);
         Assert.Same(settings, completedSettings);
         Assert.True(settings.OnboardingCompleted);
-        Assert.False(settings.Widgets.Single(w => w.Id == WidgetIds.Claude).Enabled);
         Assert.False(settings.Widgets.Single(w => w.Id == WidgetIds.AiLimits).Enabled);
         Assert.True(settings.Widgets.Single(w => w.Id == WidgetIds.Clock).Enabled);
         Assert.True(settings.Widgets.Single(w => w.Id == WidgetIds.Media).Enabled);
@@ -74,7 +73,6 @@ public class OnboardingViewModelTests
         vm.FinishCommand.Execute(null);
 
         Assert.True(settings.OnboardingCompleted);
-        Assert.True(settings.Widgets.Single(w => w.Id == WidgetIds.Claude).Enabled);
         Assert.True(settings.Widgets.Single(w => w.Id == WidgetIds.AiLimits).Enabled);
     }
 }

@@ -119,6 +119,45 @@ public sealed class SettingsServiceTests : IDisposable
         Assert.Equal(12, t.RoundsBeforeLongBreak);
     }
 
+    // ---- AI Sessions page merged into General: alerts setting + migration ----
+
+    [Fact]
+    public void New_settings_have_ai_session_alerts_on_and_no_claude_page()
+    {
+        var s = new SettingsService(tempDir).Load();
+
+        Assert.True(s.AiSessionAlerts);
+        Assert.DoesNotContain(s.Widgets, w => w.Id == WidgetIds.Claude);
+    }
+
+    [Fact]
+    public void Old_disabled_claude_page_migrates_to_alerts_off()
+    {
+        File.WriteAllText(SettingsFile, "{ \"Widgets\": [ {\"Id\":\"claude\",\"Enabled\":false} ] }");
+
+        var s = new SettingsService(tempDir).Load();
+
+        Assert.False(s.AiSessionAlerts);
+        Assert.DoesNotContain(s.Widgets, w => w.Id == WidgetIds.Claude);
+    }
+
+    [Fact]
+    public void Old_enabled_claude_page_migrates_to_alerts_on()
+    {
+        File.WriteAllText(SettingsFile, "{ \"Widgets\": [ {\"Id\":\"claude\",\"Enabled\":true} ] }");
+
+        Assert.True(new SettingsService(tempDir).Load().AiSessionAlerts);
+    }
+
+    [Fact]
+    public void Explicit_alerts_value_wins_over_old_page_entry()
+    {
+        File.WriteAllText(SettingsFile,
+            "{ \"AiSessionAlerts\": false, \"Widgets\": [ {\"Id\":\"claude\",\"Enabled\":true} ] }");
+
+        Assert.False(new SettingsService(tempDir).Load().AiSessionAlerts);
+    }
+
     [Fact]
     public void Load_defaults_widgets_colours_and_behaviour()
     {
@@ -141,7 +180,7 @@ public sealed class SettingsServiceTests : IDisposable
 
         var w = new SettingsService(tempDir).Load().Widgets;
 
-        Assert.Equal(["timer", "clock", "media", "notes", "clipboard", "volume", "shelf", "launcher", "inbox", "claude", "ai-limits"], w.Select(x => x.Id));
+        Assert.Equal(["timer", "clock", "media", "notes", "clipboard", "volume", "shelf", "launcher", "inbox", "ai-limits"], w.Select(x => x.Id));
         Assert.False(w[0].Enabled);
         Assert.All(w.Skip(1), x => Assert.True(x.Enabled));
     }
