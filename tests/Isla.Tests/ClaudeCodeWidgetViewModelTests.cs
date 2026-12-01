@@ -51,6 +51,39 @@ public class ClaudeCodeWidgetViewModelTests
         string agent = "claude") =>
         new(sessionId, cwd, eventName, notificationType, toolName, message, clock.Now, agent);
 
+    // ---- Page-less: sessions are listed in General; this widget only alerts ----
+
+    [Fact]
+    public void Claude_widget_has_no_page() =>
+        Assert.False(((IWidget)Make()).HasPage);
+
+    [Fact]
+    public void FocusAgentKey_prefers_newest_needs_you_session()
+    {
+        var vm = Make();
+
+        source.Emit(Evt("s1", "UserPromptSubmit", agent: "antigravity"));
+        clock.Now = clock.Now.AddMinutes(1);
+        source.Emit(Evt("s2", "PermissionRequest", toolName: "Edit", agent: "claude"));
+        clock.Now = clock.Now.AddMinutes(1);
+        source.Emit(Evt("s3", "UserPromptSubmit", agent: "antigravity")); // newer, but only working
+
+        Assert.Equal(vm.Sessions.Single(s => s.SessionId == "s2").AgentKey, vm.FocusAgentKey);
+    }
+
+    [Fact]
+    public void FocusAgentKey_falls_back_to_newest_session_then_null()
+    {
+        var vm = Make();
+        Assert.Null(vm.FocusAgentKey);
+
+        source.Emit(Evt("s1", "UserPromptSubmit", agent: "claude"));
+        clock.Now = clock.Now.AddMinutes(1);
+        source.Emit(Evt("s2", "UserPromptSubmit", agent: "antigravity"));
+
+        Assert.Equal(vm.Sessions.Single(s => s.SessionId == "s2").AgentKey, vm.FocusAgentKey);
+    }
+
     [Fact]
     public void Prompt_and_stop_move_session_through_working_and_done_without_claiming_pill()
     {
@@ -370,7 +403,7 @@ public class ClaudeCodeWidgetViewModelTests
     }
 
     [Fact]
-    public void WidgetTemplates_registers_claude_collapsed_peek_and_expanded_templates()
+    public void WidgetTemplates_registers_claude_collapsed_and_peek_but_no_page_template()
     {
         var templatesPath = Path.GetFullPath(Path.Combine(
             Path.GetDirectoryName(CallerPath())!, "..", "..", "src", "Isla", "Island", "WidgetTemplates.xaml"));
@@ -383,7 +416,7 @@ public class ClaudeCodeWidgetViewModelTests
 
         Assert.Contains($"{nameof(ClaudeCodeWidgetViewModel)}.Collapsed", keys);
         Assert.Contains($"{nameof(ClaudeCodeWidgetViewModel)}.Peek", keys);
-        Assert.Contains($"{nameof(ClaudeCodeWidgetViewModel)}.Expanded", keys);
+        Assert.DoesNotContain($"{nameof(ClaudeCodeWidgetViewModel)}.Expanded", keys); // page-less: listed in General
     }
 
     [Fact]

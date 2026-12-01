@@ -46,6 +46,20 @@ public sealed class ClaudeCodeWidgetViewModel : ObservableObject, IWidget, IPeek
     public string Title => "AI Sessions";
     public int Priority => WidgetPriority.ClaudeNeedsYou;
 
+    /// <summary>
+    /// No page of its own: sessions are listed in General's per-app tiles. This widget
+    /// still owns the "needs you" pill, the peek and the chime.
+    /// </summary>
+    public bool HasPage => false;
+
+    /// <summary>
+    /// Which agent's list General should open when you click this widget's pill or peek:
+    /// the agent of the newest session that needs you, else of the newest session.
+    /// </summary>
+    public string? FocusAgentKey =>
+        (Sessions.Where(s => s.IsNeedsYou).MaxBy(s => s.UpdatedAt)
+         ?? Sessions.MaxBy(s => s.UpdatedAt))?.AgentKey;
+
     public event EventHandler? PeekRequested;
 
     public ObservableCollection<ClaudeSessionViewModel> Sessions { get; } = [];
