@@ -85,7 +85,16 @@ public sealed class FocusTimerViewModel : ObservableObject, IWidget, IPeekSource
         get => countdownMinutes;
         set
         {
-            if (SetProperty(ref countdownMinutes, Math.Clamp(value, 1, 180)) && Phase == TimerPhase.Idle)
+            if (!SetProperty(ref countdownMinutes, Math.Clamp(value, 1, 180)) || Mode != TimerMode.Countdown)
+            {
+                return;
+            }
+
+            if (Phase == TimerPhase.Countdown && IsRunning)
+            {
+                EnterPhase(TimerPhase.Countdown, running: true); // restart at the newly picked preset
+            }
+            else
             {
                 Reset(); // show the new length straight away
             }

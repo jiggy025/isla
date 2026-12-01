@@ -272,4 +272,48 @@ public class FocusTimerViewModelTests
         Assert.False(vm.IsRunning);
         Assert.Equal("25:00", vm.RemainingText); // default countdown is 25 min
     }
+
+    [Fact]
+    public void Changing_countdown_preset_while_running_restarts_at_new_length()
+    {
+        var vm = Make();
+        vm.Mode = TimerMode.Countdown;
+        vm.CountdownMinutes = 5;
+        vm.StartCommand.Execute(null);
+        Advance(vm, TimeSpan.FromMinutes(1));
+        Assert.Equal("4:00", vm.RemainingText);
+
+        vm.CountdownMinutes = 60;
+
+        Assert.Equal(TimerPhase.Countdown, vm.Phase);
+        Assert.True(vm.IsRunning);
+        Assert.True(vm.IsActive);
+        Assert.Equal("1:00:00", vm.RemainingText);
+        Assert.Equal("Timer 1:00:00", vm.CollapsedText);
+        Assert.Equal(0, vm.Progress, 3);
+    }
+
+    [Fact]
+    public void Changing_countdown_preset_while_paused_or_done_resets_to_new_length()
+    {
+        var vm = Make();
+        vm.Mode = TimerMode.Countdown;
+        vm.CountdownMinutes = 5;
+        vm.StartCommand.Execute(null);
+        Advance(vm, TimeSpan.FromMinutes(1));
+        vm.PauseCommand.Execute(null);
+
+        vm.CountdownMinutes = 15;
+        Assert.Equal(TimerPhase.Idle, vm.Phase);
+        Assert.False(vm.IsRunning);
+        Assert.Equal("15:00", vm.RemainingText);
+
+        vm.StartCommand.Execute(null);
+        Advance(vm, TimeSpan.FromMinutes(15));
+        Assert.Equal(TimerPhase.Done, vm.Phase);
+
+        vm.CountdownMinutes = 10;
+        Assert.Equal(TimerPhase.Idle, vm.Phase);
+        Assert.Equal("10:00", vm.RemainingText);
+    }
 }
