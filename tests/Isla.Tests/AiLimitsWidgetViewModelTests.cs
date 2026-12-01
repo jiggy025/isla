@@ -141,6 +141,108 @@ public class AiLimitsWidgetViewModelTests
             Task.FromResult(true);
     }
 
+    // ---- Refresh responsiveness (laggy refresh fix) ----
+
+    /// <summary>A prober whose probes only finish when the test completes them.</summary>
+    private sealed class ControllableProber : IAiLimitsCliProber
+    {
+        public Dictionary<string, TaskCompletionSource<bool>> Pending { get; } = new();
+        public bool? IsAuthLoggedIn(string providerId) => null;
+
+        public Task<bool> ProbeAsync(string providerId, bool force = false, CancellationToken ct = default)
+        {
+            var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            Pending[providerId] = tcs;
+            return tcs.Task;
+        }
+
+        public Task<bool> SignInAsync(string providerId, CancellationToken ct = default) => Task.FromResult(true);
+    }
+
+    /// <summary>A provider whose next read blocks until the test opens the gate.</summary>
+    private sealed class GatedProvider(string id, List<AiProviderSnapshot> snapshots) : IAiUsageProvider
+    {
+        public string ProviderId => id;
+        public List<AiProviderSnapshot> Snapshots { get; set; } = snapshots;
+        public ManualResetEventSlim Gate { get; } = new(initialState: true);
+
+        public IReadOnlyList<AiProviderSnapshot> ReadSnapshots(DateTimeOffset now)
+        {
+            var captured = Snapshots; // what was on disk when the read started
+            Gate.Wait(TimeSpan.FromSeconds(5));
+            return captured;
+        }
+    }
+
+    private static async Task WaitUntil(Func<bool> condition)
+    {
+        for (var i = 0; i < 200 && !condition(); i++)
+        {
+            await Task.Delay(10);
+        }
+        Assert.True(condition(), "condition not reached within 2 s");
+    }
+
+    [Fact]
+    public async Task IsRefreshing_is_true_while_probes_run_and_false_after()
+    {
+        var clock = new FakeClock(new DateTimeOffset(2026, 11, 29, 10, 0, 0, TimeSpan.Zero));
+        var provider = new FakeProvider("claude", [Snap("claude", "Claude", 10, 20)]);
+        var prober = new ControllableProber();
+        var vm = new AiLimitsWidgetViewModel([provider], clock, prober);
+
+        var refresh = vm.RefreshCommand.ExecuteAsync(null);
+        await WaitUntil(() => prober.Pending.ContainsKey("claude"));
+        Assert.True(vm.IsRefreshing); // spinner shows immediately, while the CLI runs
+
+        prober.Pending["claude"].SetResult(true);
+        await refresh;
+        Assert.False(vm.IsRefreshing);
+    }
+
+    [Fact]
+    public async Task Each_provider_updates_as_soon_as_its_own_probe_finishes()
+    {
+        var clock = new FakeClock(new DateTimeOffset(2026, 11, 29, 10, 0, 0, TimeSpan.Zero));
+        var claude = new FakeProvider("claude", [Snap("claude", "Claude", 10, 20)]);
+        var agy = new FakeProvider("antigravity", [Snap("antigravity", "Antigravity", 30, 40)]);
+        var prober = new ControllableProber();
+        var vm = new AiLimitsWidgetViewModel([claude, agy], clock, prober);
+
+        var refresh = vm.RefreshCommand.ExecuteAsync(null);
+        await WaitUntil(() => prober.Pending.Count == 2);
+
+        // Claude's probe finishes first and wrote new numbers; Antigravity is still running.
+        claude.Snapshots = [Snap("claude", "Claude", 55, 66)];
+        prober.Pending["claude"].SetResult(true);
+
+        await WaitUntil(() => vm.Providers.First(p => p.ProviderId == "claude").FiveHourValueText == "55%");
+        Assert.True(vm.IsRefreshing); // still waiting on Antigravity
+
+        prober.Pending["antigravity"].SetResult(true);
+        await refresh;
+        Assert.False(vm.IsRefreshing);
+    }
+
+    [Fact]
+    public async Task Refresh_requested_while_another_runs_is_not_dropped()
+    {
+        var clock = new FakeClock(new DateTimeOffset(2026, 11, 29, 10, 0, 0, TimeSpan.Zero));
+        var provider = new GatedProvider("claude", [Snap("claude", "Claude", 10, 20)]);
+        var vm = new AiLimitsWidgetViewModel([provider], clock);
+        vm.Refresh();
+
+        provider.Gate.Reset();
+        var first = vm.RefreshAsync();          // starts reading the OLD numbers, then blocks
+        await Task.Delay(50);
+        provider.Snapshots = [Snap("claude", "Claude", 77, 88)];
+        var second = vm.RefreshAsync();         // new data arrived meanwhile
+        provider.Gate.Set();
+        await Task.WhenAll(first, second);
+
+        Assert.Equal("77%", vm.Providers[0].FiveHourValueText); // the second request wasn't lost
+    }
+
     [Fact]
     public async Task Background_probe_gate_skips_passive_probes_but_manual_refresh_still_forces_probe()
     {

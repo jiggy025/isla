@@ -174,7 +174,10 @@ public sealed class AiLimitsWidgetViewModel : ObservableObject, IWidget, IPeekSo
     private readonly Func<string, AiProviderActionKind, Task>? onProviderAction;
     private readonly HashSet<string> seenAlerts = new(StringComparer.Ordinal);
     private bool initialized;
-    private int refreshInFlight;
+    private readonly object refreshLock = new();
+    private bool refreshRunning;
+    private bool refreshRerun;
+    private Task refreshTask = Task.CompletedTask;
 
     public AiLimitsWidgetViewModel(
         IReadOnlyList<IAiUsageProvider> providers,
@@ -220,29 +223,61 @@ public sealed class AiLimitsWidgetViewModel : ObservableObject, IWidget, IPeekSo
         ApplySnapshots(snapshots, now);
     }
 
-    /// <summary>Polls providers off the UI thread so disk reads never hitch animations, then applies results on caller context.</summary>
-    public async Task RefreshAsync()
+    /// <summary>
+    /// Polls providers off the UI thread so disk reads never hitch animations, then applies results on caller context.
+    /// <para>
+    /// Requests that arrive while a read is running are not dropped: they set <c>refreshRerun</c>,
+    /// and the running loop reads once more before finishing ("coalescing": many requests
+    /// during one read collapse into one extra read). Without this, a provider whose probe
+    /// finished mid-read would never show its new numbers.
+    /// </para>
+    /// </summary>
+    public Task RefreshAsync()
     {
-        if (Interlocked.Exchange(ref refreshInFlight, 1) == 1)
+        lock (refreshLock)
         {
-            return;
-        }
+            if (refreshRunning)
+            {
+                refreshRerun = true;
+                return refreshTask;
+            }
 
-        try
+            refreshRunning = true;
+            refreshTask = RunRefreshLoopAsync();
+            return refreshTask;
+        }
+    }
+
+    private async Task RunRefreshLoopAsync()
+    {
+        while (true)
         {
             var now = clock.Now;
             var snapshots = await Task.Run(() => CollectSnapshots(now));
             ApplySnapshots(snapshots, now);
-        }
-        finally
-        {
-            Volatile.Write(ref refreshInFlight, 0);
+
+            lock (refreshLock)
+            {
+                if (!refreshRerun)
+                {
+                    refreshRunning = false;
+                    return;
+                }
+                refreshRerun = false;
+            }
         }
     }
 
+    private bool isRefreshing;
+    private int probesRunning;
+
+    /// <summary>True while a refresh is waiting on CLI probes (the refresh icon spins).</summary>
+    public bool IsRefreshing { get => isRefreshing; private set => SetProperty(ref isRefreshing, value); }
+
     /// <summary>
     /// Refreshes local caches immediately, then silently probes connected CLIs (such as
-    /// <c>agy.exe models</c>) off the UI thread and refreshes again if any probe ran.
+    /// <c>agy.exe models</c>) off the UI thread. Each provider's numbers are re-read as soon
+    /// as ITS probe finishes, so a fast provider doesn't wait for a slow one.
     /// </summary>
     public async Task ProbeAndRefreshAsync(bool force = false, CancellationToken ct = default)
     {
@@ -252,11 +287,29 @@ public sealed class AiLimitsWidgetViewModel : ObservableObject, IWidget, IPeekSo
             return;
         }
 
-        var probeTasks = providers.Select(p => cliProber.ProbeAsync(p.ProviderId, force, ct)).ToArray();
-        var results = await Task.WhenAll(probeTasks);
-        if (results.Any(ran => ran))
+        // A counter (not a bool) so overlapping refreshes don't stop the spinner early.
+        if (Interlocked.Increment(ref probesRunning) == 1)
         {
-            await RefreshAsync();
+            IsRefreshing = true;
+        }
+
+        try
+        {
+            var probeTasks = providers.Select(async p =>
+            {
+                if (await cliProber.ProbeAsync(p.ProviderId, force, ct))
+                {
+                    await RefreshAsync();
+                }
+            });
+            await Task.WhenAll(probeTasks);
+        }
+        finally
+        {
+            if (Interlocked.Decrement(ref probesRunning) == 0)
+            {
+                IsRefreshing = false;
+            }
         }
     }
 
