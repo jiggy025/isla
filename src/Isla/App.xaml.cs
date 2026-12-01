@@ -175,6 +175,7 @@ public partial class App : Application
                 {
                     row.Enabled = false;
                     ApplySettings(settings, save: true);
+                    settingsViewModel?.SyncFromSettings();
                 }
             },
             clock: systemClock);

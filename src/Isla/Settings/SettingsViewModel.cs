@@ -66,6 +66,8 @@ public sealed class WidgetRowViewModel : ObservableObject
             }
         }
     }
+
+    internal void SyncEnabled(bool value) => SetProperty(ref enabled, value, nameof(Enabled));
 }
 
 /// <summary>
@@ -292,7 +294,7 @@ public sealed class SettingsViewModel : ObservableObject
         }
     }
 
-    /// <summary>Refreshes Shape and SelectedMonitor after the user drags the island directly.</summary>
+    /// <summary>Refreshes Shape, SelectedMonitor, and widget toggles after changes made from the island.</summary>
     public void SyncFromSettings()
     {
         OnPropertyChanged(nameof(Shape));
@@ -301,6 +303,15 @@ public sealed class SettingsViewModel : ObservableObject
         {
             selectedMonitor = match;
             OnPropertyChanged(nameof(SelectedMonitor));
+        }
+
+        foreach (var row in Widgets)
+        {
+            var setting = settings.Widgets.FirstOrDefault(w => w.Id == row.Id);
+            if (setting is not null)
+            {
+                row.SyncEnabled(setting.Enabled);
+            }
         }
     }
 

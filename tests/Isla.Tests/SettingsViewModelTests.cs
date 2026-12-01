@@ -315,6 +315,24 @@ public class SettingsViewModelTests
         Assert.Equal(0, applies);
     }
 
+    [Fact]
+    public void SyncFromSettings_refreshes_widget_enabled_toggles_without_reapplying()
+    {
+        var vm = Make();
+        var inboxRow = vm.Widgets.Single(w => w.Id == WidgetIds.Inbox);
+        Assert.True(inboxRow.Enabled);
+
+        var rowChanged = new List<string?>();
+        inboxRow.PropertyChanged += (_, e) => rowChanged.Add(e.PropertyName);
+
+        settings.Widgets.Single(w => w.Id == WidgetIds.Inbox).Enabled = false;
+        vm.SyncFromSettings();
+
+        Assert.False(inboxRow.Enabled);
+        Assert.Contains(nameof(WidgetRowViewModel.Enabled), rowChanged);
+        Assert.Equal(0, applies);
+    }
+
     private sealed class FakeStatusLine : IAiStatusLineController
     {
         public HashSet<string> InstalledClis { get; } = new(StringComparer.OrdinalIgnoreCase);
