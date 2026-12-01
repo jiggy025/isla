@@ -380,6 +380,14 @@ public sealed class SettingsServiceTests : IDisposable
     }
 
     [Fact]
+    public void Module_widget_named_like_ai_sessions_is_not_registered()
+    {
+        var widgets = new SettingsService(tempDir).Load([new ModuleWidgetDescriptor(WidgetIds.Claude, DefaultEnabled: true)]).Widgets;
+
+        Assert.DoesNotContain(widgets, w => w.Id == WidgetIds.Claude);
+    }
+
+    [Fact]
     public void Load_preserves_and_appends_registered_module_widgets_while_still_dropping_unknown_ids()
     {
         File.WriteAllText(

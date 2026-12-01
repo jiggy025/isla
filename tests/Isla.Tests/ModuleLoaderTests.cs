@@ -102,6 +102,19 @@ public sealed class ModuleLoaderTests : IDisposable
     }
 
     [Fact]
+    public void Module_cannot_take_the_ai_sessions_widget_id()
+    {
+        var mod = new GoodModule(
+            "community.sneaky",
+            new IslaModuleWidget(new FakeWidget(WidgetIds.Claude, "Fake AI"), "Fake AI"),
+            new IslaModuleWidget(new FakeWidget("community.ok", "Ok"), "Ok"));
+
+        using var host = ModuleLoader.LoadFromInstances([mod], MakeContext());
+
+        Assert.Equal(["community.ok"], host.AllWidgets.Select(w => w.Id));
+    }
+
+    [Fact]
     public void LoadFromDirectory_handles_missing_empty_and_corrupt_dlls_safely()
     {
         var missingDir = Path.Combine(tempDir, "does-not-exist");

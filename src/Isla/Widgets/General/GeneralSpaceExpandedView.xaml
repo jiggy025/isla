@@ -155,9 +155,9 @@
                                 </Button.Template>
 
                                 <Grid>
-                                    <!-- Watched App Tile -->
+                                    <!-- App tile (watched or temporary) -->
                                     <StackPanel VerticalAlignment="Center"
-                                                Visibility="{Binding IsWatchedTile, Converter={StaticResource BoolToVis}}">
+                                                Visibility="{Binding IsAddTile, Converter={StaticResource InverseBoolToVis}}">
                                         <Grid Width="34" Height="28" HorizontalAlignment="Center">
                                             <Image Source="{Binding Icon}"
                                                    Width="24" Height="24"

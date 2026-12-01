@@ -61,6 +61,10 @@ public sealed class GeneralSpaceViewModel : ObservableObject, IWidget
     private readonly HashSet<string> unreadFinishedSessionKeys = new(StringComparer.Ordinal);
     private readonly HashSet<ClaudeSessionViewModel> observedClaudeSessions = [];
 
+    // Agents the user just removed from General: no temporary tile for them until their
+    // current sessions end, or "Remove" would look like it did nothing.
+    private readonly HashSet<string> removedAgentKeys = new(StringComparer.Ordinal);
+
     public GeneralSpaceViewModel(
         ClockBatteryWidgetViewModel clock,
         IRecentAppsTracker recentApps,
@@ -372,6 +376,8 @@ public sealed class GeneralSpaceViewModel : ObservableObject, IWidget
         {
             return;
         }
+
+        removedAgentKeys.Add(tile.CanonicalKey);
 
         if (PeekingTile is not null && string.Equals(PeekingTile.CanonicalKey, tile.CanonicalKey, StringComparison.Ordinal))
         {
@@ -692,6 +698,9 @@ public sealed class GeneralSpaceViewModel : ObservableObject, IWidget
     /// </summary>
     private int AddTemporaryAgentDrafts(Dictionary<string, TileDraft> drafts)
     {
+        // A removed agent with nothing left to list may get a temporary tile again later.
+        removedAgentKeys.RemoveWhere(key => !claude.Sessions.Any(s => s.AgentKey == key && IsListable(s)));
+
         var freeSlots = MaxTiles - watchedApps.Count;
         if (freeSlots <= 0)
         {
@@ -701,7 +710,10 @@ public sealed class GeneralSpaceViewModel : ObservableObject, IWidget
         var added = 0;
         foreach (var session in claude.Sessions.Where(IsListable).OrderByDescending(s => s.UpdatedAt))
         {
-            if (added >= freeSlots || drafts.ContainsKey(session.AgentKey) || session.AgentKey.Length == 0)
+            if (added >= freeSlots
+                || drafts.ContainsKey(session.AgentKey)
+                || removedAgentKeys.Contains(session.AgentKey)
+                || session.AgentKey.Length == 0)
             {
                 continue;
             }
@@ -796,7 +808,8 @@ public sealed class GeneralSpaceViewModel : ObservableObject, IWidget
         DateTimeOffset sortTimestamp = DateTimeOffset.MinValue;
         for (var i = 0; i < peekItems.Count; i++)
         {
-            if (peekItems[i].Timestamp > sortTimestamp)
+            // Only badge items order badged tiles; a busy working session mustn't make its tile jump around.
+            if (!peekItems[i].IsWorking && peekItems[i].Timestamp > sortTimestamp)
             {
                 sortTimestamp = peekItems[i].Timestamp;
             }

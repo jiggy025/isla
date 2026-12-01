@@ -462,6 +462,24 @@ public sealed class GeneralSpaceViewModelTests : IDisposable
     }
 
     [Fact]
+    public void Removed_agent_does_not_come_back_as_temporary_tile_until_its_sessions_end()
+    {
+        var (vm, _, claude) = CreateSut(Watch("claude", "Claude"));
+        claudeSource.Emit(MakeClaudeEvent("s1", "UserPromptSubmit"));
+
+        vm.RemoveWatchedAppCommand.Execute(vm.Tiles.Single(t => t.CanonicalKey == "claude"));
+
+        Assert.DoesNotContain(vm.Tiles, t => t.CanonicalKey == "claude");
+
+        // Once that agent has nothing listed, a later session may show a temporary tile again.
+        claude.DismissCommand.Execute(claude.Sessions.Single());
+        clock.Now += TimeSpan.FromSeconds(5);
+        claudeSource.Emit(MakeClaudeEvent("s2", "UserPromptSubmit"));
+
+        Assert.True(vm.Tiles.Single(t => t.CanonicalKey == "claude").IsTemporary);
+    }
+
+    [Fact]
     public void Temporary_tile_disappears_when_sessions_are_cleared()
     {
         var (vm, _, claude) = CreateSut();

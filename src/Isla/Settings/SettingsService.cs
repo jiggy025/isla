@@ -161,7 +161,8 @@ public sealed class SettingsService
         {
             foreach (var mod in moduleWidgets)
             {
-                if (mod is not null && !string.IsNullOrWhiteSpace(mod.Id) && allowed.Add(mod.Id))
+                if (mod is not null && !string.IsNullOrWhiteSpace(mod.Id)
+                    && !WidgetIds.Reserved.Contains(mod.Id) && allowed.Add(mod.Id))
                 {
                     validModules.Add(mod);
                 }

@@ -221,7 +221,7 @@ public static class ModuleLoader
     {
         var loaded = new List<LoadedModule>();
         var seenModules = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var reservedWidgetIds = new HashSet<string>(WidgetIds.DefaultOrder, StringComparer.Ordinal);
+        var reservedWidgetIds = new HashSet<string>(WidgetIds.Reserved, StringComparer.Ordinal);
 
         foreach (var (module, assemblyPath) in entries)
         {

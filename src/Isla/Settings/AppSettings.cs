@@ -104,6 +104,12 @@ public static class WidgetIds
     // Claude (AI sessions) is no longer a page: it only drives the pill/peek alerts,
     // controlled by AppSettings.AiSessionAlerts. Its id stays for the widget and old files.
     public static IReadOnlyList<string> DefaultOrder { get; } = [Clock, Media, Timer, Notes, Clipboard, Volume, Shelf, Launcher, Inbox, AiLimits];
+
+    /// <summary>
+    /// Ids a module may never use: every page above plus the page-less AI sessions widget.
+    /// (Declared after DefaultOrder on purpose: static initializers run top to bottom.)
+    /// </summary>
+    public static IReadOnlyList<string> Reserved { get; } = [.. DefaultOrder, Claude];
 }
 
 /// <summary>Pomodoro lengths. Minutes are clamped to 1..180 when loaded.</summary>

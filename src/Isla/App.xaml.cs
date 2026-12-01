@@ -246,7 +246,7 @@ public partial class App : Application
         // (PagelessTargetId) and we show the list of the agent that needs you.
         island.PagelessWidgetOpened += (_, widget) =>
         {
-            if (widget == claude && claude.FocusAgentKey is { } agentKey)
+            if (widget == claude && island.SelectedWidget == general && claude.FocusAgentKey is { } agentKey)
             {
                 general.OpenAgentList(agentKey);
             }
@@ -475,9 +475,11 @@ public partial class App : Application
             window.ApplyShape(s.Shape);
             Replace(); // monitor choice
             var aiSessionAlerts = s.AiSessionAlerts ?? true;
+            // The AI pill and peek open General's session list, so they need General shown.
+            var generalShown = s.Widgets.Any(w => w.Id == WidgetIds.Clock && w.Enabled);
             island.SetVisibleWidgets(
                 s.Widgets.Where(w => w.Enabled).Select(w => w.Id).ToList(),
-                aiSessionAlerts ? [WidgetIds.Claude] : []);
+                aiSessionAlerts && generalShown ? [WidgetIds.Claude] : []);
             clock.SetWorldClocks(s.WorldClockTimeZoneIds);
             window.ApplyBehaviour(s.HoverToShow, s.HideAgainSeconds);
 
