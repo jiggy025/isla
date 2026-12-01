@@ -43,6 +43,15 @@ public sealed class NotificationRowViewModel : ObservableObject
     public string Body { get; }
     public DateTimeOffset CreatedAt { get; }
     public ImageSource? Icon { get; }
+    private string ageText = "";
+    /// <summary>
+    /// "5m ago" etc. Stored (not a converter on <see cref="CreatedAt"/>) so that
+    /// <see cref="RefreshAge"/> can raise PropertyChanged as time passes.
+    /// </summary>
+    public string AgeText { get => ageText; private set => SetProperty(ref ageText, value); }
+
+    public void RefreshAge(DateTimeOffset now) => AgeText = TimeAgo.Format(CreatedAt, now);
+
     public bool HasBody => !string.IsNullOrWhiteSpace(Body);
     public bool HasIcon => Icon is not null;
 }

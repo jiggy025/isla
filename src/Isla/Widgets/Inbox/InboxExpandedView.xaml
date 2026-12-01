@@ -173,7 +173,7 @@
                                                 <DockPanel>
                                                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal"
                                                                 VerticalAlignment="Center" Margin="6,0,0,0">
-                                                        <TextBlock Text="{Binding CreatedAt, Converter={StaticResource TimeAgo}}"
+                                                        <TextBlock Text="{Binding AgeText}"
                                                                    FontSize="10" Foreground="{DynamicResource IslaForeground}" Opacity="0.45"
                                                                    VerticalAlignment="Center" Margin="0,0,4,0" />
                                                         <Button Style="{StaticResource IslaIconButton}"

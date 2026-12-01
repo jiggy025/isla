@@ -83,15 +83,60 @@ public class InboxWidgetViewModelTests
     private int privacySettingsClicks;
     private int peeks;
 
-    private InboxWidgetViewModel Make(Func<byte[], ImageSource?>? decodeIcon = null)
+    private sealed class FakeClock(DateTimeOffset now) : Isla.Widgets.ClockBattery.IClock
+    {
+        public DateTimeOffset Now { get; set; } = now;
+    }
+
+    private InboxWidgetViewModel Make(Func<byte[], ImageSource?>? decodeIcon = null, FakeClock? clock = null)
     {
         var vm = new InboxWidgetViewModel(
             source,
             dnd,
             decodeIcon ?? (_ => DummyIcon),
-            () => privacySettingsClicks++);
+            () => privacySettingsClicks++,
+            clock: clock);
         vm.PeekRequested += (_, _) => peeks++;
         return vm;
+    }
+
+    [Fact]
+    public void Rows_show_their_real_age_from_the_start()
+    {
+        // Windows hands over toasts that may already be old when Isla starts.
+        source.Items.Add(MakeItem(1, "Mail", "mail", 0));
+        var vm = Make(clock: new FakeClock(BaseTime.AddMinutes(12)));
+
+        Assert.Equal("12m ago", vm.Groups[0].Items[0].AgeText);
+    }
+
+    [Fact]
+    public void Age_labels_move_on_when_refreshed()
+    {
+        var clock = new FakeClock(BaseTime);
+        source.Items.Add(MakeItem(1, "Mail", "mail", 0));
+        var vm = Make(clock: clock);
+        var row = vm.Groups[0].Items[0];
+        Assert.Equal("just now", row.AgeText);
+        var changed = new List<string?>();
+        row.PropertyChanged += (_, e) => changed.Add(e.PropertyName);
+
+        clock.Now = BaseTime.AddHours(3);
+        vm.RefreshAges();
+
+        Assert.Equal("3h ago", row.AgeText);
+        Assert.Contains(nameof(NotificationRowViewModel.AgeText), changed); // the screen hears about it
+    }
+
+    [Fact]
+    public void Newly_added_toasts_get_an_age_too()
+    {
+        var clock = new FakeClock(BaseTime.AddMinutes(2));
+        var vm = Make(clock: clock);
+
+        source.RaiseAdded(MakeItem(7, "Chat", "chat", 0), updateCurrentAndRaiseChanged: false);
+
+        Assert.Equal("2m ago", vm.Groups[0].Items[0].AgeText);
     }
 
     [Fact]

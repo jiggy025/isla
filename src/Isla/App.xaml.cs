@@ -175,7 +175,9 @@ public partial class App : Application
                     row.Enabled = false;
                     ApplySettings(settings, save: true);
                 }
-            });
+            },
+            clock: systemClock);
+        StartInboxAgeTicks(inbox);
 
         claudePipe = new ClaudePipeServer(ClaudePipeServer.DefaultPipeName, errorLog);
         claude = new ClaudeCodeWidgetViewModel(claudePipe, systemClock, soundPlayer, () => settings.AlertSound);
@@ -733,6 +735,21 @@ public partial class App : Application
             ticker.IsEnabled = clipboardHistory.Items.Count > 0; // no ticking (no CPU) with an empty list
         };
         ticker.IsEnabled = clipboardHistory.Items.Count > 0; // saved pins are already in the list
+    }
+
+    /// <summary>Same as <see cref="StartClipboardAgeTicks"/>, for the Inbox, only while it has notifications.</summary>
+    private static void StartInboxAgeTicks(InboxWidgetViewModel inboxWidget)
+    {
+        var ticker = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
+        ticker.Tick += (_, _) => inboxWidget.RefreshAges();
+        inboxWidget.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(InboxWidgetViewModel.TotalCount))
+            {
+                ticker.IsEnabled = inboxWidget.TotalCount > 0; // no ticking (no CPU) with an empty inbox
+            }
+        };
+        ticker.IsEnabled = inboxWidget.TotalCount > 0;
     }
 
     /// <summary>Prunes finished/stale Claude sessions every minute, only while any sessions exist.</summary>

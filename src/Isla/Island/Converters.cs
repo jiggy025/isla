@@ -18,21 +18,6 @@ public sealed class EnumEqualsConverter : IValueConverter
         value is true && parameter is string name ? Enum.Parse(targetType, name) : Binding.DoNothing;
 }
 
-/// <summary>"just now", "5m ago", "2h ago", "3d ago" for a DateTimeOffset.</summary>
-public sealed class TimeAgoConverter : IValueConverter
-{
-    public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
-    {
-        // Note: only re-runs when the bound value changes, so the text doesn't age by
-        // itself. Lists that stay on screen should bind a refreshed text instead
-        // (see ClipItemViewModel.AgeText).
-        return value is DateTimeOffset when ? Widgets.TimeAgo.Format(when, DateTimeOffset.Now) : "";
-    }
-
-    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture) =>
-        throw new NotSupportedException();
-}
-
 /// <summary>Null or empty → Collapsed, otherwise Visible (for optional error lines).</summary>
 public sealed class NullToCollapsedConverter : IValueConverter
 {

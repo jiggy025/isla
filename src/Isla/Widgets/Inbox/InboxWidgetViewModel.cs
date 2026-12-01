@@ -4,6 +4,7 @@ using System.Windows.Media;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Isla.Settings;
+using Isla.Widgets.ClockBattery;
 
 namespace Isla.Widgets.Inbox;
 
@@ -22,15 +23,19 @@ public sealed class InboxWidgetViewModel : ObservableObject, IWidget, IPeekSourc
     private readonly IDoNotDisturbProvider dnd;
     private readonly Func<byte[], ImageSource?> decodeIcon;
     private readonly Action? hideWidget;
+    private readonly IClock clock;
     private readonly ConditionalWeakTable<byte[], IconBox> iconCache = new();
 
+    /// <param name="clock">"What time is it" for the "x ago" labels; tests pass a fake one.</param>
     public InboxWidgetViewModel(
         INotificationSource source,
         IDoNotDisturbProvider dnd,
         Func<byte[], ImageSource?> decodeIcon,
         Action openPrivacySettings,
-        Action? hideWidget = null)
+        Action? hideWidget = null,
+        IClock? clock = null)
     {
+        this.clock = clock ?? new SystemClock();
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(dnd);
         ArgumentNullException.ThrowIfNull(decodeIcon);
@@ -252,8 +257,28 @@ public sealed class InboxWidgetViewModel : ObservableObject, IWidget, IPeekSourc
         RefreshFromSource();
     }
 
-    private NotificationRowViewModel CreateRow(NotificationItem item) =>
-        new(item, DecodeIcon(item.AppIconBytes));
+    private NotificationRowViewModel CreateRow(NotificationItem item)
+    {
+        var row = new NotificationRowViewModel(item, DecodeIcon(item.AppIconBytes));
+        row.RefreshAge(clock.Now); // toasts can already be old when they reach us
+        return row;
+    }
+
+    /// <summary>
+    /// Re-words every "x ago" label for the current time. App calls this on a
+    /// timer while there are notifications; time passing alone doesn't update the screen.
+    /// </summary>
+    public void RefreshAges()
+    {
+        var now = clock.Now;
+        foreach (var group in Groups)
+        {
+            foreach (var row in group.Items)
+            {
+                row.RefreshAge(now);
+            }
+        }
+    }
 
     private ImageSource? DecodeIcon(byte[]? bytes)
     {

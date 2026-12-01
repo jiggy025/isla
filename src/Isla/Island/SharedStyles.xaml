@@ -14,7 +14,6 @@
     <BooleanToVisibilityConverter x:Key="BoolToVis" />
     <island:InverseBoolToVisibilityConverter x:Key="InverseBoolToVis" />
     <island:EnumEqualsConverter x:Key="EnumEquals" />
-    <island:TimeAgoConverter x:Key="TimeAgo" />
     <island:NullToCollapsedConverter x:Key="NullToCollapsed" />
     <island:SecondsOrOffConverter x:Key="SecondsOrOff" />
 

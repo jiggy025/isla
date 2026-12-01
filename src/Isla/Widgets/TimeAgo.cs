@@ -2,7 +2,10 @@ namespace Isla.Widgets;
 
 /// <summary>
 /// "just now", "5m ago", "2h ago", "3d ago". A pure function of (when, now), so
-/// the wording is unit-tested and shared by the converter and view models.
+/// the wording is unit-tested and shared by the Clipboard and Inbox rows.
+/// Don't use it from a value converter: a converter only re-runs when its bound
+/// value changes, so the label would never age. Store it in a view-model property
+/// and refresh it on a timer instead (see ClipItemViewModel.AgeText).
 /// </summary>
 public static class TimeAgo
 {
