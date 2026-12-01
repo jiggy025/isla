@@ -1062,7 +1062,7 @@ public partial class IslandWindow : Window
         if (HoverPolicy.ShouldHideAgain(vm.State, Pill.IsMouseOver, DateTime.Now - restoredAt, hideAgainSeconds, shape))
         {
             hideAgainTimer.Stop();
-            vm.HideForNowCommand.Execute(null);
+            vm.AutoHideCommand.Execute(null); // idle tuck, not "Hide for now": peeks still show
         }
     }
 

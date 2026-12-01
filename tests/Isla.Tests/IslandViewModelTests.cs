@@ -78,6 +78,74 @@ public class IslandViewModelTests
     }
 
     [Fact]
+    public void Peek_from_auto_hidden_shows_then_tucks_away_again()
+    {
+        var vm = new IslandViewModel([W("clock"), W("media")]);
+        var media = vm.Widgets[1];
+        vm.AutoHideCommand.Execute(null);
+        Assert.Equal(IslandState.Hidden, vm.State);
+
+        vm.Peek(media);
+        Assert.Equal(IslandState.Peek, vm.State);
+        Assert.Same(media, vm.PeekWidget);
+
+        vm.EndPeek();
+        Assert.Equal(IslandState.Hidden, vm.State); // back where it was, not left out as a pill
+    }
+
+    [Fact]
+    public void Peek_after_restoring_and_hiding_for_now_is_ignored()
+    {
+        var vm = new IslandViewModel([W("clock"), W("media")]);
+        vm.AutoHideCommand.Execute(null);
+        vm.RestoreCommand.Execute(null);
+        vm.HideForNowCommand.Execute(null); // the user asked for quiet this time
+
+        vm.Peek(vm.Widgets[1]);
+
+        Assert.Equal(IslandState.Hidden, vm.State);
+    }
+
+    [Fact]
+    public void Hiding_for_now_during_an_auto_hidden_peek_stays_quiet()
+    {
+        var vm = new IslandViewModel([W("clock"), W("media")]);
+        vm.AutoHideCommand.Execute(null);
+        vm.Peek(vm.Widgets[1]);
+
+        vm.HideForNowCommand.Execute(null); // e.g. pulled the peek up into the edge
+        vm.Peek(vm.Widgets[1]);
+
+        Assert.Equal(IslandState.Hidden, vm.State);
+    }
+
+    [Fact]
+    public void Clicking_an_auto_hidden_peek_opens_it_and_closing_gives_the_pill()
+    {
+        var vm = new IslandViewModel([W("clock"), W("media")]);
+        vm.AutoHideCommand.Execute(null);
+        vm.Peek(vm.Widgets[1]);
+
+        vm.ExpandCommand.Execute(null);
+        Assert.Equal(IslandState.Expanded, vm.State);
+        Assert.Equal("media", vm.SelectedWidget?.Id);
+
+        vm.CollapseCommand.Execute(null);
+        Assert.Equal(IslandState.Collapsed, vm.State); // the idle timer tucks it again later
+    }
+
+    [Fact]
+    public void Auto_hide_while_open_is_ignored()
+    {
+        var vm = new IslandViewModel([W("a")]);
+        vm.ExpandCommand.Execute(null);
+
+        vm.AutoHideCommand.Execute(null);
+
+        Assert.Equal(IslandState.Expanded, vm.State);
+    }
+
+    [Fact]
     public void Expand_during_peek_opens_on_the_peeked_widget()
     {
         var vm = new IslandViewModel([W("a"), W("b")]);

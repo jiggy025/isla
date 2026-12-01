@@ -45,7 +45,19 @@ public sealed class IslandViewModel : ObservableObject
                 SetState(IslandState.Collapsed);
             }
         });
-        HideForNowCommand = new RelayCommand(() => SetState(IslandState.Hidden));
+        HideForNowCommand = new RelayCommand(() =>
+        {
+            hiddenByIdle = false; // the user asked for quiet: no peeks until they bring it back
+            SetState(IslandState.Hidden);
+        });
+        AutoHideCommand = new RelayCommand(() =>
+        {
+            if (State == IslandState.Collapsed)
+            {
+                hiddenByIdle = true; // only tucked away to save space: peeks may still show
+                SetState(IslandState.Hidden);
+            }
+        });
         RestoreCommand = new RelayCommand(() => { if (State == IslandState.Hidden) SetState(IslandState.Collapsed); });
         NextWidgetCommand = new RelayCommand(() => Move(+1));
         PreviousWidgetCommand = new RelayCommand(() => Move(-1));
@@ -113,8 +125,23 @@ public sealed class IslandViewModel : ObservableObject
 
     public IRelayCommand ExpandCommand { get; }
     public IRelayCommand CollapseCommand { get; }
+    /// <summary>"Hide for now" (menu or pull-up): the user wants quiet, so peeks are ignored.</summary>
     public IRelayCommand HideForNowCommand { get; }
+
+    /// <summary>
+    /// The idle "auto-hide after" timer tucks the pill away. Looks the same as
+    /// <see cref="HideForNowCommand"/>, but the user didn't ask for quiet, so peeks still show.
+    /// </summary>
+    public IRelayCommand AutoHideCommand { get; }
+
     public IRelayCommand RestoreCommand { get; }
+
+    // True while Hidden only because of the idle timer (not "Hide for now").
+    private bool hiddenByIdle;
+
+    // True while a peek is showing that grew out of the auto-hidden bump,
+    // so EndPeek tucks it away again instead of leaving a pill out.
+    private bool peekFromHidden;
     public IRelayCommand NextWidgetCommand { get; }
     public IRelayCommand PreviousWidgetCommand { get; }
 
@@ -149,28 +176,37 @@ public sealed class IslandViewModel : ObservableObject
 
     /// <summary>
     /// Briefly grow to show <paramref name="widget"/>. Ignored while the user has
-    /// the island open (don't yank their view) or hidden (they asked for quiet).
+    /// the island open (don't yank their view) or chose "Hide for now" (they asked
+    /// for quiet). Peeks DO show when the idle timer merely tucked the pill away.
     /// The window ends the peek after a few seconds by calling <see cref="EndPeek"/>.
     /// </summary>
     public void Peek(IWidget widget)
     {
-        if (State is not (IslandState.Collapsed or IslandState.Peek)
+        var autoHidden = State == IslandState.Hidden && hiddenByIdle;
+        if (!(State is IslandState.Collapsed or IslandState.Peek || autoHidden)
             || !(Widgets.Contains(widget) || alertOnly.Contains(widget)))
         {
-            return; // open, hidden, or the widget is switched off in settings
+            return; // open, hidden for now, or the widget is switched off in settings
         }
 
+        if (State != IslandState.Peek)
+        {
+            peekFromHidden = autoHidden; // a peek that restarts keeps where it came from
+        }
         PeekWidget = widget;
         State = IslandState.Peek;
         StateChanged?.Invoke(this, IslandState.Peek); // raised even when already peeking: restarts the timer
     }
 
-    /// <summary>Peek time is over: shrink back, unless the user opened it meanwhile.</summary>
+    /// <summary>
+    /// Peek time is over: shrink back to where it came from (the pill, or the tucked
+    /// bump if the idle timer had hidden it), unless the user opened it meanwhile.
+    /// </summary>
     public void EndPeek()
     {
         if (State == IslandState.Peek)
         {
-            SetState(IslandState.Collapsed);
+            SetState(peekFromHidden ? IslandState.Hidden : IslandState.Collapsed);
         }
     }
 
