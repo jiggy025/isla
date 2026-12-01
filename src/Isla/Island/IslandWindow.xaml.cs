@@ -112,6 +112,13 @@ public partial class IslandWindow : Window
         dropCloseTimer.Tick += (_, _) => EndDrag();
         peekTimer.Tick += (_, _) =>
         {
+            if (!HoverPolicy.ShouldEndPeek(Pill.IsMouseOver, dragging: dragMode != DragMode.Idle))
+            {
+                // You're reading it: keep it open, and check again shortly. Once you
+                // move away it shrinks after this short linger, not a fresh 3 s.
+                peekTimer.Interval = HoverPolicy.PeekLingerAfterHover;
+                return;
+            }
             peekTimer.Stop();
             vm.EndPeek();
         };
@@ -131,8 +138,8 @@ public partial class IslandWindow : Window
 
     private bool openedByDrag;
 
-    // How long a peek stays open (spec: a brief grow, then back).
-    private readonly System.Windows.Threading.DispatcherTimer peekTimer = new() { Interval = TimeSpan.FromSeconds(3) };
+    // How long a peek stays open (spec: a brief grow, then back). Held open while hovered.
+    private readonly System.Windows.Threading.DispatcherTimer peekTimer = new() { Interval = HoverPolicy.PeekDuration };
 
     private void OnPillDragOver(object sender, DragEventArgs e)
     {
@@ -349,6 +356,7 @@ public partial class IslandWindow : Window
         peekTimer.Stop();
         if (state == IslandState.Peek)
         {
+            peekTimer.Interval = HoverPolicy.PeekDuration; // a new peek gets the full time again
             peekTimer.Start();
         }
 

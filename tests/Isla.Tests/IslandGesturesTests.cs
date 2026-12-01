@@ -47,6 +47,18 @@ public class IslandGesturesTests
     }
 
     [Fact]
+    public void Peek_stays_open_while_hovered_or_dragged()
+    {
+        Assert.True(HoverPolicy.ShouldEndPeek(mouseOver: false, dragging: false));
+        Assert.False(HoverPolicy.ShouldEndPeek(mouseOver: true, dragging: false));
+        Assert.False(HoverPolicy.ShouldEndPeek(mouseOver: false, dragging: true));
+    }
+
+    [Fact]
+    public void Peek_lingers_briefly_after_the_mouse_leaves() =>
+        Assert.True(HoverPolicy.PeekLingerAfterHover < HoverPolicy.PeekDuration);
+
+    [Fact]
     public void Hide_again_off_when_zero() =>
         Assert.False(HoverPolicy.ShouldHideAgain(IslandState.Collapsed, mouseOver: false, TimeSpan.FromHours(1), seconds: 0));
 

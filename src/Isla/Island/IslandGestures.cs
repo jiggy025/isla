@@ -199,4 +199,16 @@ public static class HoverPolicy
         && state == IslandState.Collapsed // not while you have it open, peeking, or floating
         && !mouseOver
         && sinceRestore >= TimeSpan.FromSeconds(seconds);
+
+    /// <summary>How long a peek shows on its own (spec: a brief grow, then back).</summary>
+    public static readonly TimeSpan PeekDuration = TimeSpan.FromSeconds(3);
+
+    /// <summary>After you hover a peek and move away, it waits this long before shrinking.</summary>
+    public static readonly TimeSpan PeekLingerAfterHover = TimeSpan.FromSeconds(1);
+
+    /// <summary>
+    /// True when a peek may shrink back now. Not while you're reading it with the
+    /// mouse on it, and not mid-drag (you're moving it).
+    /// </summary>
+    public static bool ShouldEndPeek(bool mouseOver, bool dragging) => !mouseOver && !dragging;
 }
