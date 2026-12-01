@@ -68,6 +68,13 @@ Jiggy asked for a recommendation and went with **A**.
   with the session's detail line underneath when it isn't redundant.
 - **Working rows don't count toward the red badge** (the badge still means
   "something for you to look at").
+- **Temporary tiles** *(added during planning)*: General only builds tiles for the apps
+  you picked (max 6), so an agent you never added would have nowhere to show its
+  sessions. While an agent has any listed session, General shows a temporary tile for
+  it. It's not saved to settings, it doesn't use one of the 6 slots, and it disappears
+  once its list is empty.
+- A tile opens its list whenever it has **any** listed session, including only working
+  ones (today it only opens on a red badge).
 - Each AI session row gets **Open**, which jumps to that session's window
   (`IRecentAppsTracker.FindBestClaudeHostWindow(projectName)`, already used by
   the tile's Open). The tile-level Open stays.
