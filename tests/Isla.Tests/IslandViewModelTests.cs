@@ -504,6 +504,31 @@ public class IslandViewModelTests
     }
 
     [Fact]
+    public void SelectWidgetCommand_jumps_to_widget_and_ignores_unknown_or_null()
+    {
+        var a = W("a");
+        var b = W("b");
+        var c = W("c");
+        var hidden = W("hidden");
+        var vm = new IslandViewModel([a, b, c, hidden]);
+        vm.SetVisibleWidgets(["a", "b", "c"]);
+
+        vm.SelectWidgetCommand.Execute(c);
+        Assert.Same(c, vm.SelectedWidget);
+        Assert.Equal(2, vm.SelectedIndex);
+
+        vm.SelectWidgetCommand.Execute(a);
+        Assert.Same(a, vm.SelectedWidget);
+        Assert.Equal(0, vm.SelectedIndex);
+
+        vm.SelectWidgetCommand.Execute(hidden);
+        Assert.Same(a, vm.SelectedWidget);
+
+        vm.SelectWidgetCommand.Execute(null);
+        Assert.Same(a, vm.SelectedWidget);
+    }
+
+    [Fact]
     public void State_transitions_raise_StateChanged()
     {
         var vm = new IslandViewModel([W("a")]);

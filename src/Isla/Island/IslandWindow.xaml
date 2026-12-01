@@ -74,15 +74,30 @@
                                 </ItemsControl.ItemsPanel>
                                 <ItemsControl.ItemTemplate>
                                     <DataTemplate>
-                                        <Ellipse Width="6" Height="6" Margin="3,0" Fill="{DynamicResource IslaForeground}">
-                                            <Ellipse.Opacity>
-                                                <MultiBinding Converter="{StaticResource DotOpacity}">
-                                                    <Binding />
-                                                    <Binding Path="DataContext.SelectedWidget"
-                                                             RelativeSource="{RelativeSource AncestorType=Window}" />
-                                                </MultiBinding>
-                                            </Ellipse.Opacity>
-                                        </Ellipse>
+                                        <Button Width="12" Height="18"
+                                                Cursor="Hand"
+                                                Focusable="False"
+                                                FocusVisualStyle="{x:Null}"
+                                                ToolTip="{Binding Title}"
+                                                Command="{Binding DataContext.SelectWidgetCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                CommandParameter="{Binding}">
+                                            <Button.Template>
+                                                <ControlTemplate TargetType="Button">
+                                                    <Border Background="Transparent">
+                                                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                    </Border>
+                                                </ControlTemplate>
+                                            </Button.Template>
+                                            <Ellipse Width="6" Height="6" Fill="{DynamicResource IslaForeground}">
+                                                <Ellipse.Opacity>
+                                                    <MultiBinding Converter="{StaticResource DotOpacity}">
+                                                        <Binding />
+                                                        <Binding Path="DataContext.SelectedWidget"
+                                                                 RelativeSource="{RelativeSource AncestorType=Window}" />
+                                                    </MultiBinding>
+                                                </Ellipse.Opacity>
+                                            </Ellipse>
+                                        </Button>
                                     </DataTemplate>
                                 </ItemsControl.ItemTemplate>
                             </ItemsControl>

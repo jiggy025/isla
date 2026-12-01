@@ -61,6 +61,7 @@ public sealed class IslandViewModel : ObservableObject
         RestoreCommand = new RelayCommand(() => { if (State == IslandState.Hidden) SetState(IslandState.Collapsed); });
         NextWidgetCommand = new RelayCommand(() => Move(+1));
         PreviousWidgetCommand = new RelayCommand(() => Move(-1));
+        SelectWidgetCommand = new RelayCommand<IWidget>(SelectWidget);
 
         RecomputeCollapsedWidget();
     }
@@ -144,6 +145,7 @@ public sealed class IslandViewModel : ObservableObject
     private bool peekFromHidden;
     public IRelayCommand NextWidgetCommand { get; }
     public IRelayCommand PreviousWidgetCommand { get; }
+    public IRelayCommand<IWidget> SelectWidgetCommand { get; }
 
     /// <summary>Raised after every real state change; the window animates on it.</summary>
     public event EventHandler<IslandState>? StateChanged;
@@ -313,6 +315,19 @@ public sealed class IslandViewModel : ObservableObject
         }
         // "+ Count" before "%" keeps the result positive when going left from 0.
         SelectedIndex = (SelectedIndex + delta + Widgets.Count) % Widgets.Count;
+    }
+
+    private void SelectWidget(IWidget? widget)
+    {
+        if (widget is null)
+        {
+            return;
+        }
+        var index = Widgets.IndexOf(widget);
+        if (index >= 0)
+        {
+            SelectedIndex = index;
+        }
     }
 
     private void OnWidgetPropertyChanged(object? sender, PropertyChangedEventArgs e)
