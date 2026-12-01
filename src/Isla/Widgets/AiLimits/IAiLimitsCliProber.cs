@@ -720,11 +720,25 @@ internal static class ClaudeConPtyRunner
             {
             }
 
+            // Turn every hook off for the probe (see ClaudeProbeLaunch for why).
+            var probeSettingsPath = Path.Combine(probeDir, "probe-settings.json");
+            try
+            {
+                if (!File.Exists(probeSettingsPath) || File.ReadAllText(probeSettingsPath) != ClaudeProbeLaunch.ProbeSettingsJson)
+                {
+                    File.WriteAllText(probeSettingsPath, ClaudeProbeLaunch.ProbeSettingsJson);
+                }
+            }
+            catch
+            {
+            }
+
             hJob = CreateKillOnCloseJob();
             envBlock = BuildUnicodeEnvironmentBlock();
-            var cmdLine = File.Exists(emptyMcpPath)
-                ? $"\"{claudeExePath}\" --strict-mcp-config --mcp-config \"{emptyMcpPath}\""
-                : $"\"{claudeExePath}\"";
+            var cmdLine = ClaudeProbeLaunch.BuildCommandLine(
+                claudeExePath,
+                File.Exists(emptyMcpPath) ? emptyMcpPath : null,
+                File.Exists(probeSettingsPath) ? probeSettingsPath : null);
             if (!CreateProcessW(
                 null,
                 cmdLine,
@@ -926,10 +940,7 @@ internal static class ClaudeConPtyRunner
             }
         }
 
-        // Ensure VT arrow keys work cleanly in Ink/ConPTY and remove non-interactive overrides.
-        env["TERM"] = "xterm-256color";
-        env.Remove("CI");
-        env.Remove("CLAUDECODE");
+        ClaudeProbeLaunch.ApplyProbeEnvironment(env);
 
         var sb = new StringBuilder();
         foreach (var (k, v) in env)
