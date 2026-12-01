@@ -265,7 +265,8 @@ public sealed class WindowsMediaSource : IMediaSource, IDisposable
                 CanNext: controls?.IsNextEnabled ?? false,
                 CanPrevious: controls?.IsPreviousEnabled ?? false,
                 CanSeek: controls?.IsPlaybackPositionEnabled ?? false,
-                Thumbnail: thumbnail);
+                Thumbnail: thumbnail,
+                AppId: s.SourceAppUserModelId ?? "");
         }
         catch (Exception ex)
         {

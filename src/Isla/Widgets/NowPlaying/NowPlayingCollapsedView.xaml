@@ -30,10 +30,13 @@
                 <RectangleGeometry Rect="0,0,20,20" RadiusX="5" RadiusY="5" />
             </Border.Clip>
             <Grid>
-                <TextBlock Text="&#xE8D6;" FontFamily="Segoe MDL2 Assets" FontSize="10"
+                <TextBlock Text="&#xE8D6;" FontFamily="Segoe MDL2 Assets" Visibility="{Binding ShowPlaceholder, Converter={StaticResource BoolToVis}}" FontSize="10"
                            Foreground="{DynamicResource IslaForeground}" Opacity="0.5"
                            HorizontalAlignment="Center" VerticalAlignment="Center" />
                 <Image Source="{Binding Art}" Stretch="UniformToFill" />
+                <!-- No artwork: the playing app's own icon (e.g. Edge for a Facebook video). -->
+                <Image Source="{Binding AppIcon}" Stretch="Uniform" Margin="2"
+                       Visibility="{Binding ShowAppIcon, Converter={StaticResource BoolToVis}}" />
             </Grid>
         </Border>
 

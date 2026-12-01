@@ -25,15 +25,18 @@
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
 
-            <!-- Album art (music-note glyph shows through when there's none). -->
+            <!-- Album art; without it the app icon, else a music-note glyph. -->
             <Border Width="108" Height="108" CornerRadius="14" Background="{DynamicResource IslaSubtle}" VerticalAlignment="Center">
                 <Border.Clip>
                     <RectangleGeometry Rect="0,0,108,108" RadiusX="14" RadiusY="14" />
                 </Border.Clip>
                 <Grid>
-                    <TextBlock Text="&#xE8D6;" FontFamily="Segoe MDL2 Assets" FontSize="36" Opacity="0.4"
+                    <TextBlock Text="&#xE8D6;" FontFamily="Segoe MDL2 Assets" Visibility="{Binding ShowPlaceholder, Converter={StaticResource BoolToVis}}" FontSize="36" Opacity="0.4"
                                HorizontalAlignment="Center" VerticalAlignment="Center" />
                     <Image Source="{Binding Art}" Stretch="UniformToFill" />
+                    <!-- No artwork: the playing app's own icon (e.g. Edge for a Facebook video). -->
+                    <Image Source="{Binding AppIcon}" Stretch="Uniform" Margin="26"
+                           Visibility="{Binding ShowAppIcon, Converter={StaticResource BoolToVis}}" />
                 </Grid>
             </Border>
 

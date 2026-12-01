@@ -19,6 +19,9 @@ public sealed class NowPlayingWidgetViewModel : ObservableObject, IWidget, IPeek
     private readonly Func<byte[], ImageSource?> imageFor;
     private readonly IAudioSpectrumSource spectrumSource;
     private readonly Func<ImageSource?, Color, Brush?> accentBrushFor;
+    private readonly Func<string, MediaAppInfo?> appInfoFor;
+    // Memoization: the lookup talks to the Windows shell, so ask once per app id.
+    private readonly Dictionary<string, MediaAppInfo?> appInfoCache = new(StringComparer.Ordinal);
 
     private MediaSnapshot snapshot;
     private byte[]? lastThumbnail;
@@ -30,8 +33,10 @@ public sealed class NowPlayingWidgetViewModel : ObservableObject, IWidget, IPeek
         IClock clock,
         Func<byte[], ImageSource?>? imageFor = null,
         IAudioSpectrumSource? spectrumSource = null,
-        Func<ImageSource?, Color, Brush?>? accentBrushFor = null)
+        Func<ImageSource?, Color, Brush?>? accentBrushFor = null,
+        Func<string, MediaAppInfo?>? appInfoFor = null)
     {
+        this.appInfoFor = appInfoFor ?? (_ => null);
         this.source = source;
         this.clock = clock;
         this.imageFor = imageFor ?? (_ => null);
@@ -87,7 +92,39 @@ public sealed class NowPlayingWidgetViewModel : ObservableObject, IWidget, IPeek
     public bool IsPlaying { get => isPlaying; private set => SetProperty(ref isPlaying, value); }
 
     private ImageSource? art;
-    public ImageSource? Art { get => art; private set => SetProperty(ref art, value); }
+    public ImageSource? Art
+    {
+        get => art;
+        private set
+        {
+            if (SetProperty(ref art, value))
+            {
+                OnPropertyChanged(nameof(ShowAppIcon));
+                OnPropertyChanged(nameof(ShowPlaceholder));
+            }
+        }
+    }
+
+    private ImageSource? appIcon;
+    /// <summary>The playing app's own icon (e.g. Edge), shown when the media has no artwork.</summary>
+    public ImageSource? AppIcon
+    {
+        get => appIcon;
+        private set
+        {
+            if (SetProperty(ref appIcon, value))
+            {
+                OnPropertyChanged(nameof(ShowAppIcon));
+                OnPropertyChanged(nameof(ShowPlaceholder));
+            }
+        }
+    }
+
+    /// <summary>No album art, but we know the app's icon.</summary>
+    public bool ShowAppIcon => Art is null && AppIcon is not null;
+
+    /// <summary>Neither album art nor an app icon: show the music note.</summary>
+    public bool ShowPlaceholder => Art is null && AppIcon is null;
 
     private Brush? accentBrush;
     /// <summary>Album-art accent brush for the collapsed beat bars, or null to fall back to theme foreground.</summary>
@@ -170,7 +207,9 @@ public sealed class NowPlayingWidgetViewModel : ObservableObject, IWidget, IPeek
         var title = cleanTitle.Length > 0 ? cleanTitle : s.AppName;
         TitleText = s.HasSession ? title : "Nothing playing";
         ArtistText = s.HasSession ? s.Artist : "";
-        AppName = s.AppName;
+        var appInfo = s.HasSession ? AppInfoFor(s.AppId) : null;
+        AppName = appInfo?.DisplayName ?? s.AppName;
+        AppIcon = appInfo?.Icon;
         // The "·" only separates two things: with no artist, just the app.
         SourceLineText = ArtistText.Length > 0 ? $"{ArtistText}  ·  {AppName}" : AppName;
         CollapsedText = s.Artist.Length > 0 ? $"{title} — {s.Artist}" : title;
@@ -199,6 +238,22 @@ public sealed class NowPlayingWidgetViewModel : ObservableObject, IWidget, IPeek
         NextCommand.NotifyCanExecuteChanged();
         PreviousCommand.NotifyCanExecuteChanged();
         SeekCommand.NotifyCanExecuteChanged();
+    }
+
+    private MediaAppInfo? AppInfoFor(string appId)
+    {
+        if (appId.Length == 0)
+        {
+            return null;
+        }
+
+        if (!appInfoCache.TryGetValue(appId, out var info))
+        {
+            info = appInfoFor(appId);
+            appInfoCache[appId] = info; // a null result is cached too: don't keep asking
+        }
+
+        return info;
     }
 
     private void SyncVisualizer()

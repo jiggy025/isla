@@ -129,7 +129,7 @@ public partial class App : Application
         // Connecting to Windows' media API is async; it never throws (see CreateAsync).
         mediaSource = await WindowsMediaSource.CreateAsync(errorLog);
         spectrumSource = new WasapiSpectrumSource(errorLog);
-        media = new NowPlayingWidgetViewModel(mediaSource, systemClock, BytesToImage, spectrumSource);
+        media = new NowPlayingWidgetViewModel(mediaSource, systemClock, BytesToImage, spectrumSource, appInfoFor: ShellMediaAppLookup.Lookup);
         media.PropertyChanged += (_, args) =>
         {
             if (args.PropertyName == nameof(NowPlayingWidgetViewModel.IsPlaying))

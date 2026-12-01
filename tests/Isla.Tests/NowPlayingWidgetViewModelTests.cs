@@ -80,6 +80,66 @@ public class NowPlayingWidgetViewModelTests
         Assert.Equal("Yung Kai  ·  Spotify", Make(Song("Blue", "Yung Kai", playing: true)).SourceLineText);
     }
 
+    private static readonly ImageSource EdgeIcon = new DrawingImage();
+    private static readonly ImageSource AlbumArt = new DrawingImage();
+
+    private NowPlayingWidgetViewModel MakeWithLookup(MediaSnapshot snapshot, Func<string, MediaAppInfo?> lookup)
+    {
+        source = new FakeMediaSource(snapshot);
+        return new NowPlayingWidgetViewModel(source, clock, _ => AlbumArt, appInfoFor: lookup);
+    }
+
+    private static MediaAppInfo? EdgeOnly(string appId) =>
+        appId == "MSEdge" ? new MediaAppInfo("Microsoft Edge", EdgeIcon) : null;
+
+    [Fact]
+    public void App_name_and_icon_come_from_lookup()
+    {
+        var vm = MakeWithLookup(Web("(1) Facebook") with { AppId = "MSEdge" }, EdgeOnly);
+
+        Assert.Equal("Microsoft Edge", vm.AppName);
+        Assert.Equal("Microsoft Edge", vm.SourceLineText);
+        Assert.Same(EdgeIcon, vm.AppIcon);
+        Assert.True(vm.ShowAppIcon);
+        Assert.False(vm.ShowPlaceholder);
+    }
+
+    [Fact]
+    public void Album_art_wins_over_app_icon_and_icon_returns_without_art()
+    {
+        var vm = MakeWithLookup(Web("Video") with { AppId = "MSEdge", Thumbnail = [1, 2, 3] }, EdgeOnly);
+        Assert.Same(AlbumArt, vm.Art);
+        Assert.False(vm.ShowAppIcon);
+        Assert.False(vm.ShowPlaceholder);
+
+        source.Set(Web("(1) Facebook") with { AppId = "MSEdge" });
+        Assert.Null(vm.Art);
+        Assert.True(vm.ShowAppIcon);
+    }
+
+    [Fact]
+    public void Unknown_app_keeps_trimmed_name_and_placeholder()
+    {
+        var vm = MakeWithLookup(Web("(1) Facebook", appName: "Spotify") with { AppId = "Spotify.exe" }, EdgeOnly);
+
+        Assert.Equal("Spotify", vm.AppName);
+        Assert.False(vm.ShowAppIcon);
+        Assert.True(vm.ShowPlaceholder);
+    }
+
+    [Fact]
+    public void Lookup_runs_once_per_app()
+    {
+        var calls = 0;
+        var vm = MakeWithLookup(Web("(1) Facebook") with { AppId = "MSEdge" }, id => { calls++; return EdgeOnly(id); });
+
+        source.Set(Web("(2) Facebook") with { AppId = "MSEdge" });
+        source.Set(Web("Other video") with { AppId = "MSEdge" });
+
+        Assert.Equal(1, calls);
+        Assert.Equal("Microsoft Edge", vm.AppName);
+    }
+
     [Fact]
     public void No_session_is_inactive_and_shows_nothing_playing()
     {

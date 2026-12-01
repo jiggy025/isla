@@ -9,9 +9,12 @@
                 <RectangleGeometry Rect="0,0,44,44" RadiusX="10" RadiusY="10" />
             </Border.Clip>
             <Grid>
-                <TextBlock Text="&#xE8D6;" FontFamily="Segoe MDL2 Assets" FontSize="18"
+                <TextBlock Text="&#xE8D6;" FontFamily="Segoe MDL2 Assets" Visibility="{Binding ShowPlaceholder, Converter={StaticResource BoolToVis}}" FontSize="18"
                            HorizontalAlignment="Center" VerticalAlignment="Center" Opacity="0.6" />
                 <Image Source="{Binding Art}" Stretch="UniformToFill" />
+                <!-- No artwork: the playing app's own icon (e.g. Edge for a Facebook video). -->
+                <Image Source="{Binding AppIcon}" Stretch="Uniform" Margin="9"
+                       Visibility="{Binding ShowAppIcon, Converter={StaticResource BoolToVis}}" />
             </Grid>
         </Border>
         <TextBlock DockPanel.Dock="Right" Text="{Binding AppName}" FontSize="10" Opacity="0.5"

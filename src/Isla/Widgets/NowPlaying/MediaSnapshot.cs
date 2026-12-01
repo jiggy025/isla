@@ -7,6 +7,8 @@ namespace Isla.Widgets.NowPlaying;
 /// <param name="PositionUpdatedAt">When <paramref name="Position"/> was measured.
 /// Apps report position only now and then; we add the elapsed time ourselves.</param>
 /// <param name="Thumbnail">Album art as encoded image bytes (PNG/JPEG), or null.</param>
+/// <param name="AppId">The id Windows reports for the playing app (e.g. "MSEdge", "Spotify.exe"),
+/// used to look up its proper name and icon.</param>
 public sealed record MediaSnapshot(
     bool HasSession,
     string Title,
@@ -20,7 +22,8 @@ public sealed record MediaSnapshot(
     bool CanNext,
     bool CanPrevious,
     bool CanSeek,
-    byte[]? Thumbnail)
+    byte[]? Thumbnail,
+    string AppId = "")
 {
     /// <summary>No media app is reporting anything.</summary>
     public static MediaSnapshot None { get; } = new(
