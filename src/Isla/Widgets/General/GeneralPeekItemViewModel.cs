@@ -16,8 +16,10 @@ public sealed class GeneralPeekItemViewModel : ObservableObject
         string title,
         string body,
         DateTimeOffset timestamp,
-        bool isUrgent)
+        bool isUrgent,
+        bool isWorking = false)
     {
+        IsWorking = isWorking;
         Key = key;
         NotificationId = notificationId;
         ClaudeSession = claudeSession;
@@ -34,6 +36,13 @@ public sealed class GeneralPeekItemViewModel : ObservableObject
     public string Body { get; }
     public DateTimeOffset Timestamp { get; }
     public bool IsUrgent { get; }
+
+    /// <summary>An AI session still working: listed so you can jump to it, but not counted in the badge.</summary>
+    public bool IsWorking { get; }
+
+    /// <summary>List order: needs you (0), working (1), then finished sessions and notifications (2).</summary>
+    public int SortRank => IsUrgent ? 0 : IsWorking ? 1 : 2;
+
     public bool HasBody => !string.IsNullOrWhiteSpace(Body);
 
     internal static GeneralPeekItemViewModel FromNotification(NotificationItem item)
@@ -69,7 +78,8 @@ public sealed class GeneralPeekItemViewModel : ObservableObject
     internal static GeneralPeekItemViewModel FromClaudeSession(ClaudeSessionViewModel session)
     {
         var isUrgent = session.Status == ClaudeSessionStatus.NeedsYou;
-        var statusLabel = isUrgent ? "Needs you" : "Finished";
+        var isWorking = session.Status == ClaudeSessionStatus.Working;
+        var statusLabel = isUrgent ? "Needs you" : isWorking ? "Working" : "Finished";
         var title = $"{session.ProjectName} · {statusLabel}";
         var body = !isUrgent && string.Equals(session.Detail, "Finished", StringComparison.OrdinalIgnoreCase)
             ? string.Empty
@@ -82,6 +92,7 @@ public sealed class GeneralPeekItemViewModel : ObservableObject
             title: title,
             body: body,
             timestamp: session.UpdatedAt,
-            isUrgent: isUrgent);
+            isUrgent: isUrgent,
+            isWorking: isWorking);
     }
 }

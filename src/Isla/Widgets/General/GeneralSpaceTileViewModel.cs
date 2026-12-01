@@ -27,8 +27,10 @@ public sealed class GeneralSpaceTileViewModel : ObservableObject
         DateTimeOffset sortTimestamp,
         IReadOnlyList<GeneralPeekItemViewModel> peekItems,
         string tooltipText,
-        bool isAddTile = false)
+        bool isAddTile = false,
+        bool isTemporary = false)
     {
+        IsTemporary = isTemporary;
         CanonicalKey = canonicalKey;
         DisplayName = displayName;
         Icon = icon;
@@ -42,7 +44,8 @@ public sealed class GeneralSpaceTileViewModel : ObservableObject
         PickedOrder = pickedOrder;
         SortTimestamp = sortTimestamp;
         PeekItems = peekItems;
-        BadgeCount = peekItems.Count;
+        // Working sessions are listed but don't count: the badge means "something to look at".
+        BadgeCount = peekItems.Count(p => !p.IsWorking);
         BadgeText = AppTileMatcher.FormatBadge(BadgeCount);
         TooltipText = tooltipText;
         IsAddTile = isAddTile;
@@ -89,5 +92,16 @@ public sealed class GeneralSpaceTileViewModel : ObservableObject
     public IReadOnlyList<GeneralPeekItemViewModel> PeekItems { get; }
     public string TooltipText { get; }
     public bool IsAddTile { get; }
-    public bool IsWatchedTile => !IsAddTile;
+
+    /// <summary>
+    /// Shown only while an AI agent you haven't added has a session to list; never saved,
+    /// and it disappears once that agent's sessions are gone.
+    /// </summary>
+    public bool IsTemporary { get; }
+
+    /// <summary>True when clicking the tile should open its list (alerts or working sessions).</summary>
+    public bool HasListItems => PeekItems.Count > 0;
+
+    /// <summary>A tile the user added: it gets the right-click menu (remove, hooks).</summary>
+    public bool IsWatchedTile => !IsAddTile && !IsTemporary;
 }

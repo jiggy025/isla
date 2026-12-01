@@ -28,15 +28,16 @@ public sealed class GeneralSpaceViewModel : ObservableObject, IWidget
         public ImageSource? Image { get; } = image;
     }
 
-    private sealed class TileDraft(WatchedAppSetting setting, int pickedOrder)
+    private sealed class TileDraft(WatchedAppSetting setting, int pickedOrder, bool isTemporary = false)
     {
         public WatchedAppSetting Setting { get; } = setting;
         public string CanonicalKey => Setting.Key;
         public int PickedOrder { get; } = pickedOrder;
+        public bool IsTemporary { get; } = isTemporary;
         public RecentAppInfo? RecentApp { get; set; }
         public ImageSource? FallbackRecentIcon { get; set; }
         public List<NotificationItem> Notifications { get; } = [];
-        public List<ClaudeSessionViewModel> AiAlertSessions { get; } = [];
+        public List<ClaudeSessionViewModel> ListedAiSessions { get; } = [];
         public bool HasWorkingAiSession { get; set; }
         public DateTimeOffset LatestWorkingAiAt { get; set; }
     }
@@ -410,7 +411,7 @@ public sealed class GeneralSpaceViewModel : ObservableObject, IWidget
             return;
         }
 
-        if (tile.HasBadge)
+        if (tile.HasListItems)
         {
             PeekingTile = tile;
             return;
@@ -423,6 +424,24 @@ public sealed class GeneralSpaceViewModel : ObservableObject, IWidget
                 : null;
 
         ActivateTarget(targetHwnd, tile.ExecutablePath, tile.AppUserModelId);
+    }
+
+    /// <summary>
+    /// Opens the session list of <paramref name="agentKey"/>'s tile (used when the island's
+    /// AI pill or peek is clicked). Returns false, leaving the grid as it is, when that agent
+    /// has no tile or nothing to list.
+    /// </summary>
+    public bool OpenAgentList(string? agentKey)
+    {
+        var tile = Tiles.FirstOrDefault(t =>
+            !t.IsAddTile && string.Equals(t.CanonicalKey, agentKey, StringComparison.Ordinal));
+        if (tile is not { HasListItems: true })
+        {
+            return false;
+        }
+
+        PeekingTile = tile;
+        return true;
     }
 
     private void OpenPeekingApp()
@@ -604,6 +623,9 @@ public sealed class GeneralSpaceViewModel : ObservableObject, IWidget
             drafts[watched.Key] = new TileDraft(watched, i);
         }
 
+        // Before matching notifications and windows, so a temporary tile gets its icon and window too.
+        var temporaryCount = AddTemporaryAgentDrafts(drafts);
+
         foreach (var item in currentNotifications)
         {
             if (optimisticallyDismissedIds.Contains(item.Id))
@@ -643,7 +665,8 @@ public sealed class GeneralSpaceViewModel : ObservableObject, IWidget
 
         built.Sort(CompareTiles);
 
-        if (watchedApps.Count < MaxTiles)
+        // The grid is 3x2: the Add tile only gets a slot that a temporary tile isn't using.
+        if (watchedApps.Count + temporaryCount < MaxTiles)
         {
             built.Add(GeneralSpaceTileViewModel.CreateAddTile());
         }
@@ -658,9 +681,43 @@ public sealed class GeneralSpaceViewModel : ObservableObject, IWidget
         {
             var refreshed = built.FirstOrDefault(
                 t => !t.IsAddTile && string.Equals(t.CanonicalKey, PeekingTile.CanonicalKey, StringComparison.Ordinal));
-            PeekingTile = refreshed is { HasBadge: true } ? refreshed : null;
+            // Stay open while there is still something listed (e.g. only working sessions left).
+            PeekingTile = refreshed is { HasListItems: true } ? refreshed : null;
         }
     }
+
+    /// <summary>
+    /// Adds a temporary draft for each AI agent that has a listable session but isn't one of
+    /// the user's General apps, newest first, only into free grid slots. Returns how many.
+    /// </summary>
+    private int AddTemporaryAgentDrafts(Dictionary<string, TileDraft> drafts)
+    {
+        var freeSlots = MaxTiles - watchedApps.Count;
+        if (freeSlots <= 0)
+        {
+            return 0;
+        }
+
+        var added = 0;
+        foreach (var session in claude.Sessions.Where(IsListable).OrderByDescending(s => s.UpdatedAt))
+        {
+            if (added >= freeSlots || drafts.ContainsKey(session.AgentKey) || session.AgentKey.Length == 0)
+            {
+                continue;
+            }
+
+            var setting = new WatchedAppSetting { Key = session.AgentKey, DisplayName = session.AgentDisplayName };
+            drafts[session.AgentKey] = new TileDraft(setting, watchedApps.Count + added, isTemporary: true);
+            added++;
+        }
+
+        return added;
+    }
+
+    /// <summary>Sessions shown in a tile's list: needs you, working, or finished and not yet seen.</summary>
+    private bool IsListable(ClaudeSessionViewModel session) =>
+        session.Status is ClaudeSessionStatus.NeedsYou or ClaudeSessionStatus.Working
+        || (session.Status == ClaudeSessionStatus.Done && unreadFinishedSessionKeys.Contains(SessionKey(session)));
 
     private void MergeAiSessions(Dictionary<string, TileDraft> drafts)
     {
@@ -679,11 +736,10 @@ public sealed class GeneralSpaceViewModel : ObservableObject, IWidget
                     draft.LatestWorkingAiAt = session.UpdatedAt;
                 }
             }
-            else if (session.Status == ClaudeSessionStatus.NeedsYou
-                     || (session.Status == ClaudeSessionStatus.Done
-                         && unreadFinishedSessionKeys.Contains(SessionKey(session))))
+
+            if (IsListable(session))
             {
-                draft.AiAlertSessions.Add(session);
+                draft.ListedAiSessions.Add(session);
             }
         }
     }
@@ -693,8 +749,8 @@ public sealed class GeneralSpaceViewModel : ObservableObject, IWidget
         draft.Notifications.Sort((a, b) => b.CreatedAt.CompareTo(a.CreatedAt));
 
         var peekItems = new List<GeneralPeekItemViewModel>(
-            draft.AiAlertSessions.Count + draft.Notifications.Count);
-        foreach (var session in draft.AiAlertSessions)
+            draft.ListedAiSessions.Count + draft.Notifications.Count);
+        foreach (var session in draft.ListedAiSessions)
         {
             peekItems.Add(GeneralPeekItemViewModel.FromClaudeSession(session));
         }
@@ -762,7 +818,8 @@ public sealed class GeneralSpaceViewModel : ObservableObject, IWidget
             pickedOrder: draft.PickedOrder,
             sortTimestamp: sortTimestamp,
             peekItems: peekItems,
-            tooltipText: tooltipText);
+            tooltipText: tooltipText,
+            isTemporary: draft.IsTemporary);
     }
 
     private static string BuildTooltip(TileDraft draft, string displayName, bool supportsHooks, bool hooksConnected)
@@ -823,10 +880,10 @@ public sealed class GeneralSpaceViewModel : ObservableObject, IWidget
 
     private static int ComparePeekItems(GeneralPeekItemViewModel a, GeneralPeekItemViewModel b)
     {
-        var urgentCmp = b.IsUrgent.CompareTo(a.IsUrgent);
-        if (urgentCmp != 0)
+        var rankCmp = a.SortRank.CompareTo(b.SortRank);
+        if (rankCmp != 0)
         {
-            return urgentCmp;
+            return rankCmp;
         }
 
         var timeCmp = b.Timestamp.CompareTo(a.Timestamp);

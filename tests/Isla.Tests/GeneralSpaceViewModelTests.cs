@@ -374,10 +374,135 @@ public sealed class GeneralSpaceViewModelTests : IDisposable
         Assert.Equal(1, vm.Tiles.Single(t => t.CanonicalKey == "claude").BadgeCount);
         Assert.Equal(1, vm.Tiles.Single(t => t.CanonicalKey == "antigravity").BadgeCount);
 
-        // Unpicked Codex session does NOT create a tile in General Space.
+        // An unpicked Codex session gets a temporary tile, never a saved one.
         clock.Now += TimeSpan.FromSeconds(5);
         claudeSource.Emit(MakeClaudeEvent("cx-1", "PermissionRequest", @"D:\work\api", agent: "codex"));
+        Assert.True(vm.Tiles.Single(t => t.CanonicalKey == "codex").IsTemporary);
+        Assert.DoesNotContain(vm.WatchedApps, w => w.Key == "codex");
+    }
+
+    [Fact]
+    public void Working_sessions_are_listed_after_needs_you()
+    {
+        var (vm, _, _) = CreateSut(Watch("claude", "Claude"));
+
+        claudeSource.Emit(MakeClaudeEvent("s-done", "UserPromptSubmit"));
+        clock.Now += TimeSpan.FromSeconds(5);
+        claudeSource.Emit(MakeClaudeEvent("s-done", "Stop"));
+        clock.Now += TimeSpan.FromSeconds(5);
+        claudeSource.Emit(MakeClaudeEvent("s-work", "UserPromptSubmit"));
+        clock.Now += TimeSpan.FromSeconds(5);
+        claudeSource.Emit(MakeClaudeEvent("s-need", "PermissionRequest", toolName: "Bash"));
+
+        var tile = vm.Tiles.Single(t => t.CanonicalKey == "claude");
+        Assert.Equal(["s-need", "s-work", "s-done"], tile.PeekItems.Select(p => p.ClaudeSession!.SessionId));
+        Assert.EndsWith("· Working", tile.PeekItems[1].Title);
+        Assert.False(tile.PeekItems[1].IsUrgent);
+        Assert.Equal(2, tile.BadgeCount); // working sessions are listed but not counted
+    }
+
+    [Fact]
+    public void Working_only_tile_opens_list_without_badge()
+    {
+        var (vm, _, _) = CreateSut(Watch("claude", "Claude"));
+        claudeSource.Emit(MakeClaudeEvent("s1", "UserPromptSubmit"));
+
+        var tile = vm.Tiles.Single(t => t.CanonicalKey == "claude");
+        Assert.False(tile.HasBadge);
+        Assert.True(tile.HasListItems);
+        Assert.True(tile.ShowWorkingDot);
+
+        vm.ClickTileCommand.Execute(tile);
+
+        Assert.Equal("claude", vm.PeekingTile?.CanonicalKey);
+    }
+
+    [Fact]
+    public void Agent_not_in_general_apps_gets_temporary_tile()
+    {
+        var (vm, _, _) = CreateSut(
+            Watch("edge", "Edge"),
+            Watch("antigravity", "Antigravity"),
+            Watch("codex", "Codex"),
+            Watch("discord", "Discord"));
+
+        claudeSource.Emit(MakeClaudeEvent("s1", "UserPromptSubmit", agent: "claude"));
+
+        var temp = vm.Tiles.Single(t => t.CanonicalKey == "claude");
+        Assert.True(temp.IsTemporary);
+        Assert.False(temp.IsWatchedTile); // no "Remove" menu on a tile you never added
+        Assert.Equal("Claude", temp.DisplayName);
+        Assert.All(vm.Tiles.Where(t => t.CanonicalKey != "claude"), t => Assert.False(t.IsTemporary));
+        Assert.Contains(vm.Tiles, t => t.IsAddTile);
+        Assert.Equal(6, vm.Tiles.Count);
+        Assert.DoesNotContain(vm.WatchedApps, w => w.Key == "claude");
+    }
+
+    [Fact]
+    public void Temporary_tile_never_pushes_the_grid_past_six()
+    {
+        // 5 watched + 1 temporary: the temporary tile takes the Add tile's slot.
+        var (five, _, _) = CreateSut(
+            Watch("edge", "Edge"), Watch("antigravity", "Antigravity"), Watch("codex", "Codex"),
+            Watch("discord", "Discord"), Watch("spotify", "Spotify"));
+        claudeSource.Emit(MakeClaudeEvent("s1", "UserPromptSubmit", agent: "claude"));
+        Assert.Equal(6, five.Tiles.Count);
+        Assert.Contains(five.Tiles, t => t.IsTemporary);
+        Assert.DoesNotContain(five.Tiles, t => t.IsAddTile);
+
+        // 6 watched: no room, so no temporary tile (the island pill still alerts).
+        var (six, _, _) = CreateSut(
+            Watch("edge", "Edge"), Watch("antigravity", "Antigravity"), Watch("codex", "Codex"),
+            Watch("discord", "Discord"), Watch("spotify", "Spotify"), Watch("slack", "Slack"));
+        clock.Now += TimeSpan.FromSeconds(5);
+        claudeSource.Emit(MakeClaudeEvent("s2", "UserPromptSubmit", agent: "claude"));
+        Assert.Equal(6, six.Tiles.Count);
+        Assert.DoesNotContain(six.Tiles, t => t.IsTemporary);
+        Assert.False(six.OpenAgentList("claude"));
+    }
+
+    [Fact]
+    public void Temporary_tile_disappears_when_sessions_are_cleared()
+    {
+        var (vm, _, claude) = CreateSut();
+        claudeSource.Emit(MakeClaudeEvent("cx-1", "PermissionRequest", agent: "codex"));
+        Assert.Contains(vm.Tiles, t => t.CanonicalKey == "codex" && t.IsTemporary);
+
+        claude.DismissCommand.Execute(claude.Sessions.Single());
+
         Assert.DoesNotContain(vm.Tiles, t => t.CanonicalKey == "codex");
+        Assert.True(Assert.Single(vm.Tiles).IsAddTile);
+    }
+
+    [Fact]
+    public void OpenAgentList_opens_that_agents_list()
+    {
+        var (vm, _, _) = CreateSut(Watch("antigravity", "Antigravity"), Watch("edge", "Edge"));
+
+        Assert.False(vm.OpenAgentList("antigravity")); // nothing to list yet
+        Assert.Null(vm.PeekingTile);
+
+        claudeSource.Emit(MakeClaudeEvent("ag-1", "UserPromptSubmit", agent: "antigravity"));
+
+        Assert.True(vm.OpenAgentList("antigravity"));
+        Assert.Equal("antigravity", vm.PeekingTile?.CanonicalKey);
+        Assert.False(vm.OpenAgentList("cursor"));
+    }
+
+    [Fact]
+    public void Peeking_tile_stays_open_while_only_working_sessions_remain()
+    {
+        var (vm, _, _) = CreateSut(Watch("claude", "Claude"));
+        claudeSource.Emit(MakeClaudeEvent("s1", "PermissionRequest", toolName: "Bash"));
+        vm.ClickTileCommand.Execute(vm.Tiles.Single(t => t.CanonicalKey == "claude"));
+        Assert.NotNull(vm.PeekingTile);
+
+        clock.Now += TimeSpan.FromSeconds(5);
+        claudeSource.Emit(MakeClaudeEvent("s1", "PostToolUse", toolName: "Bash"));
+
+        Assert.NotNull(vm.PeekingTile);
+        Assert.False(vm.PeekingTile!.HasBadge);
+        Assert.True(vm.PeekingTile.HasListItems);
     }
 
     [Fact]
