@@ -286,6 +286,7 @@ public sealed class ProcessAiLimitsCliProber : IAiLimitsCliProber
             StandardOutputEncoding = Encoding.UTF8,
             StandardErrorEncoding = Encoding.UTF8,
         };
+        HiddenCliEnvironment.Apply(psi.Environment);
 
         using var process = new Process { StartInfo = psi };
         try
