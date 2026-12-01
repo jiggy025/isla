@@ -47,6 +47,39 @@ public class NowPlayingWidgetViewModelTests
             PositionUpdatedAt: clock.Now.AddSeconds(-updatedSecondsAgo),
             CanPlayPause: true, CanNext: true, CanPrevious: true, CanSeek: true, Thumbnail: null);
 
+    private MediaSnapshot Web(string title, string appName = "MSEdge") =>
+        Song(title, "", playing: true) with { AppName = appName };
+
+    [Fact]
+    public void Title_drops_unread_counter_and_falls_back_to_app_when_only_a_counter()
+    {
+        var vm = Make(Web("(1) Facebook"));
+        Assert.Equal("Facebook", vm.TitleText);
+        Assert.Equal("Facebook", vm.CollapsedText);
+
+        source.Set(Web("(3)"));
+        Assert.Equal("MSEdge", vm.TitleText);
+    }
+
+    [Fact]
+    public void Counter_change_is_not_a_new_track()
+    {
+        var vm = Make(Web("(1) Facebook"));
+        var peeks = 0;
+        vm.PeekRequested += (_, _) => peeks++;
+
+        source.Set(Web("(2) Facebook"));
+
+        Assert.Equal(0, peeks);
+    }
+
+    [Fact]
+    public void Source_line_has_no_separator_without_artist()
+    {
+        Assert.Equal("MSEdge", Make(Web("(1) Facebook")).SourceLineText);
+        Assert.Equal("Yung Kai  ·  Spotify", Make(Song("Blue", "Yung Kai", playing: true)).SourceLineText);
+    }
+
     [Fact]
     public void No_session_is_inactive_and_shows_nothing_playing()
     {

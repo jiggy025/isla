@@ -79,6 +79,10 @@ public sealed class NowPlayingWidgetViewModel : ObservableObject, IWidget, IPeek
     private string appName = "";
     public string AppName { get => appName; private set => SetProperty(ref appName, value); }
 
+    private string sourceLineText = "";
+    /// <summary>"Artist  ·  App", or just "App" when there is no artist.</summary>
+    public string SourceLineText { get => sourceLineText; private set => SetProperty(ref sourceLineText, value); }
+
     private bool isPlaying;
     public bool IsPlaying { get => isPlaying; private set => SetProperty(ref isPlaying, value); }
 
@@ -147,7 +151,9 @@ public sealed class NowPlayingWidgetViewModel : ObservableObject, IWidget, IPeek
 
         // Peek only for a genuinely new track that is playing. Pause/resume,
         // seeking or a repeat of the same snapshot keep the same title+artist.
-        var newTrack = snapshot.Title != previous.Title || snapshot.Artist != previous.Artist;
+        // Compare cleaned titles: "(1) Facebook" → "(2) Facebook" is a new notification, not a new video.
+        var newTrack = MediaTitles.Clean(snapshot.Title) != MediaTitles.Clean(previous.Title)
+            || snapshot.Artist != previous.Artist;
         if (snapshot.HasSession && snapshot.IsPlaying && newTrack)
         {
             PeekRequested?.Invoke(this, EventArgs.Empty);
@@ -158,11 +164,15 @@ public sealed class NowPlayingWidgetViewModel : ObservableObject, IWidget, IPeek
     {
         HasSession = s.HasSession;
         IsPlaying = s.HasSession && s.IsPlaying;
-        // Browsers report an empty title between videos / during ads: show the app instead.
-        var title = s.Title.Length > 0 ? s.Title : s.AppName;
+        // Browsers report an empty title between videos / during ads (or only an unread
+        // counter, for sites that send no details): show the app instead.
+        var cleanTitle = MediaTitles.Clean(s.Title);
+        var title = cleanTitle.Length > 0 ? cleanTitle : s.AppName;
         TitleText = s.HasSession ? title : "Nothing playing";
         ArtistText = s.HasSession ? s.Artist : "";
         AppName = s.AppName;
+        // The "·" only separates two things: with no artist, just the app.
+        SourceLineText = ArtistText.Length > 0 ? $"{ArtistText}  ·  {AppName}" : AppName;
         CollapsedText = s.Artist.Length > 0 ? $"{title} — {s.Artist}" : title;
         ShowTimeline = s.HasSession && s.Duration > TimeSpan.Zero;
         CanSeek = ShowTimeline && s.CanSeek;
