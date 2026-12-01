@@ -141,6 +141,30 @@ public class NowPlayingWidgetViewModelTests
     }
 
     [Fact]
+    public void Counter_only_title_falls_back_to_the_looked_up_app_name()
+    {
+        var vm = MakeWithLookup(Web("(3)") with { AppId = "MSEdge" }, EdgeOnly);
+
+        Assert.Equal("Microsoft Edge", vm.TitleText);
+    }
+
+    [Fact]
+    public void Throwing_lookup_still_updates_everything_and_is_not_retried()
+    {
+        var calls = 0;
+        var vm = MakeWithLookup(Web("(1) Facebook") with { AppId = "MSEdge" },
+            _ => { calls++; throw new System.ComponentModel.Win32Exception(5); });
+
+        source.Set(Web("Other video") with { AppId = "MSEdge" });
+
+        Assert.Equal("Other video", vm.TitleText);
+        Assert.Equal("MSEdge", vm.SourceLineText);
+        Assert.True(vm.IsActive);
+        Assert.True(vm.ShowPlaceholder);
+        Assert.Equal(1, calls);
+    }
+
+    [Fact]
     public void No_session_is_inactive_and_shows_nothing_playing()
     {
         var vm = Make(MediaSnapshot.None);

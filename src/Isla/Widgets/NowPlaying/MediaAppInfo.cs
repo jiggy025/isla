@@ -42,8 +42,11 @@ public static class ShellMediaAppLookup
                 return new MediaAppInfo(null, IconOf(exeItem)); // keep the short name, e.g. "Spotify"
             }
         }
-        catch (Exception ex) when (ex is COMException or InvalidCastException or ArgumentException)
+        catch (Exception)
         {
+            // A "never throws" boundary on purpose: it runs on the UI thread in the middle of a
+            // media update, and an icon is never worth breaking Now Playing for (e.g. a
+            // Win32Exception listing processes, an out-of-memory bitmap).
         }
 
         return null;
@@ -115,7 +118,9 @@ public static class ShellMediaAppLookup
             Buffer.BlockCopy(pixels, row * stride, flipped, (bmp.bmHeight - 1 - row) * stride, stride);
         }
 
-        var source = BitmapSource.Create(bmp.bmWidth, bmp.bmHeight, 96, 96, PixelFormats.Pbgra32, null, flipped, stride);
+        // Bgra32 = straight alpha, which is what the shell hands back (measured: colour values
+        // exceed alpha on edge pixels). Pbgra32 would make anti-aliased edges glow too bright.
+        var source = BitmapSource.Create(bmp.bmWidth, bmp.bmHeight, 96, 96, PixelFormats.Bgra32, null, flipped, stride);
         source.Freeze(); // frozen = immutable, cheaper for WPF to render
         return source;
     }

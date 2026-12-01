@@ -203,13 +203,14 @@ public sealed class NowPlayingWidgetViewModel : ObservableObject, IWidget, IPeek
         IsPlaying = s.HasSession && s.IsPlaying;
         // Browsers report an empty title between videos / during ads (or only an unread
         // counter, for sites that send no details): show the app instead.
-        var cleanTitle = MediaTitles.Clean(s.Title);
-        var title = cleanTitle.Length > 0 ? cleanTitle : s.AppName;
-        TitleText = s.HasSession ? title : "Nothing playing";
-        ArtistText = s.HasSession ? s.Artist : "";
+        // Look the app up first, so a fallback title uses its proper name ("Microsoft Edge").
         var appInfo = s.HasSession ? AppInfoFor(s.AppId) : null;
         AppName = appInfo?.DisplayName ?? s.AppName;
         AppIcon = appInfo?.Icon;
+        var cleanTitle = MediaTitles.Clean(s.Title);
+        var title = cleanTitle.Length > 0 ? cleanTitle : AppName;
+        TitleText = s.HasSession ? title : "Nothing playing";
+        ArtistText = s.HasSession ? s.Artist : "";
         // The "·" only separates two things: with no artist, just the app.
         SourceLineText = ArtistText.Length > 0 ? $"{ArtistText}  ·  {AppName}" : AppName;
         CollapsedText = s.Artist.Length > 0 ? $"{title} — {s.Artist}" : title;
@@ -249,7 +250,16 @@ public sealed class NowPlayingWidgetViewModel : ObservableObject, IWidget, IPeek
 
         if (!appInfoCache.TryGetValue(appId, out var info))
         {
-            info = appInfoFor(appId);
+            try
+            {
+                info = appInfoFor(appId);
+            }
+            catch (Exception)
+            {
+                // Second line of defence: a failed lookup must not stop the rest of Apply
+                // (title, buttons, IsActive) from updating. Treat it as "unknown app".
+                info = null;
+            }
             appInfoCache[appId] = info; // a null result is cached too: don't keep asking
         }
 
