@@ -1,4 +1,4 @@
-# Handoff 2 to Antigravity: updates, monitor sync, polish, Inbox redesign, smoke test (2026-12-01)
+# Handoff 2 to Antigravity: monitor sync, polish, Inbox redesign, smoke test (2026-12-01)
 
 ## Rule zero: read this first
 
@@ -24,33 +24,20 @@
 - Handoff 1 (`docs/handoff-2026-12-01-antigravity.md`) is done: 5 fixes, commits `8a2a151`…`17e4131`.
 - The user has checked the peek and "x ago" fixes and is happy with them, and says the File Drop Shelf looks fine. Don't touch those areas.
 
-Do the tasks in this order. Tasks 1 and 4 need the user's answers before any code.
+Do the tasks in this order. Task 1 is already decided (no work). Task 3 item 4 and Task 4 need the user's answers before any code.
 
 ---
 
-## Task 1: make "Check for updates" work
+## Task 1: updates — DECIDED, do nothing
 
-**Ask the user to choose an option before changing anything.**
+**The user has decided: the repo stays private, and "Check for updates" is allowed to fail for now.** It will start working on its own once Isla is released publicly. **Don't touch any of the update code or release setup**:
 
-### What's wrong (already investigated, don't re-diagnose from scratch)
+- not `src/Isla/Updates/AppUpdateService.cs` (including `DefaultGitHubRepoUrl`);
+- not `.github/workflows/release.yml` or `scripts/pack-release.ps1`;
+- no tags, no GitHub Releases, no new repos;
+- don't change the repo's visibility, and don't put any token in the app.
 
-- Isla checks for updates with Velopack's `GithubSource` against `https://github.com/jiggy025/isla` (`src/Isla/Updates/AppUpdateService.cs`, `DefaultGitHubRepoUrl`, around line 40). It connects anonymously (`accessToken: null`).
-- **Blocker 1: the repo is private.** Anonymous requests get **404**, so the check always fails ("Couldn't check for updates right now"). Since handoff 1 the exception goes to `%APPDATA%\Isla\error.log`. Check it there to confirm.
-- **Blocker 2: no release has ever been published.** `gh release list -R jiggy025/isla` is empty, and no `v*` tag exists, locally or on GitHub. Builds are only made locally into `releases/` (currently 1.0.0 to 1.0.8).
-- The workflow `.github/workflows/release.yml` looks right. It runs on a `v*.*.*` tag push and uploads `Isla-win-Setup.exe`, `Isla-win-Portable.zip`, `RELEASES`, `releases.win.json`, `*.nupkg` and `*.msix`, which is what Velopack needs. **It has simply never been triggered.**
-
-### Options to put to the user (they choose)
-
-- **A. Make `jiggy025/isla` public**, then publish a release. Simplest; the source becomes public.
-- **B. Keep the code private and publish releases to a separate public repo** (for example `jiggy025/isla-releases`). Point `DefaultGitHubRepoUrl` there, and change the workflow to publish into that repo. That needs a token secret with access to it; the user creates the secret, not you.
-- **C. Do not** put a GitHub token inside the app so it can read the private repo. Anyone could pull the token out of the exe. Mention this only to explain why it's ruled out.
-
-### After the user chooses
-
-1. Make only the code and workflow changes that option needs. Keep the "Couldn't check for updates right now" text.
-2. The user (or you, with their OK) pushes a tag such as `v1.0.9` to trigger the release. Don't tag without asking.
-3. Check that the GitHub Release lists **every** file above, especially `releases.win.json` and the `.nupkg` files.
-4. **Check it in the real app:** install an older build (for example 1.0.8 from `releases/Isla-win-Setup.exe`), open Settings → General → Updates → Check. It should find, download and offer the new version. Report what you saw.
+Background only, so you don't re-investigate it: the check gets a 404 because the repo is private and no release has ever been published. That's expected. A "Couldn't check for updates right now" message, and its entry in `error.log`, are **not bugs** to fix.
 
 ---
 
@@ -151,7 +138,7 @@ Before: note the size of %APPDATA%\Isla\error.log (it may not exist).
 - [ ] Every tab opens. Toggle a widget off and on; the island follows. "Hide this page" on the island also updates Settings.
 - [ ] Drag the island to the other monitor: Settings → Display shows it; after a restart it's still there.
 - [ ] Shape Notch/Floating and a colour preset apply live; put them back.
-- [ ] Updates → Check gives a clear result (up to date, or a new version found).
+- [ ] Updates → Check: while the repo is private, "Couldn't check for updates right now" is expected. Once Isla is released publicly, it should say "up to date" or find the new version.
 
 After: error.log has no new entries (or only expected ones). Put back every setting you changed.
 ```
@@ -164,7 +151,7 @@ After: error.log has no new entries (or only expected ones). Put back every sett
 2. `git log --oneline` of your new commits (one per task item).
 3. Before and after screenshot paths for every UI change.
 4. A clear split between what you checked in the running app and what you only unit-tested.
-5. The user's answers to the questions in tasks 1, 3.4 and 4, quoted.
+5. The user's answers to the questions in Task 3 item 4 and Task 4, quoted.
 
 ## Deviations
 
