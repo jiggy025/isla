@@ -27,6 +27,12 @@ public sealed class WindowsMediaSource : IMediaSource, IDisposable
     private readonly object sessionLock = new(); // events can arrive on several threads at once
 
     private GlobalSystemMediaTransportControlsSession? session;
+
+    // Several apps can have media at once. We listen to play/pause on every one of them
+    // (to notice another app starting) and let the chooser decide which one we show.
+    private readonly MediaSessionChooser chooser = new();
+    private readonly Dictionary<string, GlobalSystemMediaTransportControlsSession> watched = new(StringComparer.Ordinal);
+    private IReadOnlyList<MediaPlayerInfo> latestPlayers = []; // written under sessionLock
     private int refreshVersion; // only the newest refresh may publish / cache its result
 
     // Album art cached together with the track it belongs to: one immutable
@@ -42,6 +48,8 @@ public sealed class WindowsMediaSource : IMediaSource, IDisposable
     }
 
     public MediaSnapshot Current { get; private set; } = MediaSnapshot.None;
+
+    public IReadOnlyList<MediaPlayerInfo> Players { get; private set; } = [];
 
     public event EventHandler? Changed;
 
@@ -65,12 +73,13 @@ public sealed class WindowsMediaSource : IMediaSource, IDisposable
         var source = new WindowsMediaSource(manager, ui, log);
         if (manager is not null)
         {
-            source.AttachTo(source.SafeGetCurrentSession());
+            source.Recheck();
 
             // The first snapshot is set directly (we're back on the UI thread after
             // the await), so the widget starts from the real state and doesn't
             // mistake "already playing at startup" for a new track.
             source.Current = await source.ReadSnapshotAsync(source.session, readArt: true) ?? MediaSnapshot.None;
+            source.Players = source.latestPlayers;
 
             manager.CurrentSessionChanged += source.OnSessionsChanged;
             manager.SessionsChanged += source.OnSessionsChanged; // backstop: fires when an app closes
@@ -87,12 +96,31 @@ public sealed class WindowsMediaSource : IMediaSource, IDisposable
     public Task SeekAsync(TimeSpan position) =>
         RunCommandAsync(s => s.TryChangePlaybackPositionAsync(position.Ticks).AsTask());
 
+    /// <summary>The user picked this app in the switcher: show it until it closes or another app starts playing.</summary>
+    public void Select(string appId)
+    {
+        lock (sessionLock)
+        {
+            chooser.Pin(appId);
+        }
+        Recheck();
+        _ = RefreshAsync(readArt: true);
+    }
+
     public void Dispose()
     {
         if (manager is not null)
         {
             manager.CurrentSessionChanged -= OnSessionsChanged;
             manager.SessionsChanged -= OnSessionsChanged;
+        }
+        lock (sessionLock)
+        {
+            foreach (var s in watched.Values)
+            {
+                try { s.PlaybackInfoChanged -= OnAnyPlaybackChanged; } catch (Exception) { }
+            }
+            watched.Clear();
         }
         AttachTo(null);
     }
@@ -150,8 +178,113 @@ public sealed class WindowsMediaSource : IMediaSource, IDisposable
     // Generic signature so it can serve both CurrentSessionChanged and SessionsChanged.
     private void OnSessionsChanged<TArgs>(GlobalSystemMediaTransportControlsSessionManager sender, TArgs args)
     {
-        AttachTo(SafeGetCurrentSession());
+        Recheck();
         _ = RefreshAsync(readArt: true); // "_ =" : fire and forget on purpose; RefreshAsync never throws
+    }
+
+    // Any app played or paused: maybe another app should be shown now.
+    private void OnAnyPlaybackChanged(GlobalSystemMediaTransportControlsSession sender, PlaybackInfoChangedEventArgs args)
+    {
+        var switched = Recheck();
+        _ = RefreshAsync(readArt: switched); // a different app: read its art; same app: reuse it
+    }
+
+    /// <summary>
+    /// Re-syncs the play/pause listeners with Windows' list of sessions, asks the chooser
+    /// which app to show and attaches to it. Returns true when the shown app changed.
+    /// </summary>
+    private bool Recheck()
+    {
+        if (manager is null)
+        {
+            return false;
+        }
+
+        IReadOnlyList<GlobalSystemMediaTransportControlsSession> sessions;
+        try
+        {
+            sessions = manager.GetSessions();
+        }
+        catch (Exception ex)
+        {
+            log.Append(ex);
+            return false;
+        }
+
+        lock (sessionLock)
+        {
+            // One entry per app, in Windows' order.
+            var present = new List<(string Id, GlobalSystemMediaTransportControlsSession Session)>();
+            foreach (var s in sessions)
+            {
+                var id = SafeId(s);
+                if (id.Length > 0 && !present.Exists(p => p.Id == id))
+                {
+                    present.Add((id, s));
+                }
+            }
+
+            foreach (var (id, old) in watched.ToList())
+            {
+                if (!present.Exists(p => p.Id == id && ReferenceEquals(p.Session, old)))
+                {
+                    try { old.PlaybackInfoChanged -= OnAnyPlaybackChanged; } catch (Exception) { }
+                    watched.Remove(id);
+                }
+            }
+            foreach (var (id, s) in present)
+            {
+                if (!watched.ContainsKey(id))
+                {
+                    try
+                    {
+                        s.PlaybackInfoChanged += OnAnyPlaybackChanged;
+                        watched[id] = s;
+                    }
+                    catch (Exception ex)
+                    {
+                        log.Append(ex);
+                    }
+                }
+            }
+
+            var states = present.Select(p => new MediaSessionState(p.Id, IsPlayingSafe(p.Session))).ToList();
+            var chosenId = chooser.Choose(states, SafeId(SafeGetCurrentSession()));
+            latestPlayers = states.Select(st => new MediaPlayerInfo(st.AppId, AppNames.FromAppId(st.AppId), st.IsPlaying)).ToList();
+
+            var next = present.FirstOrDefault(p => p.Id == chosenId).Session;
+            var switched = !ReferenceEquals(session, next);
+            AttachTo(next); // re-entering sessionLock on the same thread is allowed
+            if (switched)
+            {
+                cachedArt = null; // never show the previous app's art with the new title
+            }
+            return switched;
+        }
+    }
+
+    private static string SafeId(GlobalSystemMediaTransportControlsSession? s)
+    {
+        try
+        {
+            return s?.SourceAppUserModelId ?? "";
+        }
+        catch (Exception)
+        {
+            return ""; // the app closed mid-call
+        }
+    }
+
+    private static bool IsPlayingSafe(GlobalSystemMediaTransportControlsSession s)
+    {
+        try
+        {
+            return s.GetPlaybackInfo()?.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
     }
 
     /// <summary>Moves our event subscriptions from the old session to the new one.</summary>
@@ -172,7 +305,6 @@ public sealed class WindowsMediaSource : IMediaSource, IDisposable
                 try
                 {
                     old.MediaPropertiesChanged -= OnMediaPropertiesChanged;
-                    old.PlaybackInfoChanged -= OnPlaybackOrTimelineChanged;
                     old.TimelinePropertiesChanged -= OnPlaybackOrTimelineChanged;
                 }
                 catch (Exception)
@@ -187,7 +319,6 @@ public sealed class WindowsMediaSource : IMediaSource, IDisposable
                 try
                 {
                     next.MediaPropertiesChanged += OnMediaPropertiesChanged;
-                    next.PlaybackInfoChanged += OnPlaybackOrTimelineChanged;
                     next.TimelinePropertiesChanged += OnPlaybackOrTimelineChanged;
                 }
                 catch (Exception ex)
@@ -210,10 +341,15 @@ public sealed class WindowsMediaSource : IMediaSource, IDisposable
     private async Task RefreshAsync(bool readArt)
     {
         var version = Interlocked.Increment(ref refreshVersion);
+        IReadOnlyList<MediaPlayerInfo> players;
+        lock (sessionLock)
+        {
+            players = latestPlayers;
+        }
         var snapshot = await ReadSnapshotAsync(session, readArt, version);
         if (snapshot is not null) // null = transient error: keep showing what we had
         {
-            Publish(version, snapshot);
+            Publish(version, snapshot, players);
         }
     }
 
@@ -303,7 +439,7 @@ public sealed class WindowsMediaSource : IMediaSource, IDisposable
         }
     }
 
-    private void Publish(int version, MediaSnapshot snapshot)
+    private void Publish(int version, MediaSnapshot snapshot, IReadOnlyList<MediaPlayerInfo> players)
     {
         void Apply()
         {
@@ -312,6 +448,7 @@ public sealed class WindowsMediaSource : IMediaSource, IDisposable
                 return; // a newer refresh started meanwhile; its result wins
             }
             Current = snapshot;
+            Players = players;
             Changed?.Invoke(this, EventArgs.Empty);
         }
 

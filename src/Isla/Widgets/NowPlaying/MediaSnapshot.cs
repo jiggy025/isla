@@ -39,6 +39,12 @@ public interface IMediaSource
 {
     MediaSnapshot Current { get; }
 
+    /// <summary>Every app that currently has media (for the switcher), in Windows' order.</summary>
+    IReadOnlyList<MediaPlayerInfo> Players { get; }
+
+    /// <summary>Show and control this app (the user picked it in the switcher).</summary>
+    void Select(string appId);
+
     /// <summary>Raised (on the UI thread) whenever <see cref="Current"/> changes.</summary>
     event EventHandler? Changed;
 
@@ -47,3 +53,6 @@ public interface IMediaSource
     Task PreviousAsync();
     Task SeekAsync(TimeSpan position);
 }
+
+/// <summary>One media app for the switcher: its id, short name and whether it's playing.</summary>
+public sealed record MediaPlayerInfo(string AppId, string AppName, bool IsPlaying);

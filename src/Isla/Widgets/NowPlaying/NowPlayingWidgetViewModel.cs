@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -49,6 +50,13 @@ public sealed class NowPlayingWidgetViewModel : ObservableObject, IWidget, IPeek
         PlayPauseCommand = new AsyncRelayCommand(() => source.PlayPauseAsync(), () => snapshot.CanPlayPause);
         NextCommand = new AsyncRelayCommand(() => source.NextAsync(), () => snapshot.CanNext);
         PreviousCommand = new AsyncRelayCommand(() => source.PreviousAsync(), () => snapshot.CanPrevious);
+        SelectPlayerCommand = new RelayCommand<MediaPlayerChoice>(p =>
+        {
+            if (p is not null)
+            {
+                source.Select(p.AppId);
+            }
+        });
         SeekCommand = new AsyncRelayCommand<double>(
             fraction => source.SeekAsync(TimeSpan.FromTicks((long)(snapshot.Duration.Ticks * Math.Clamp(fraction, 0, 1)))),
             _ => snapshot.CanSeek && snapshot.Duration > TimeSpan.Zero);
@@ -67,6 +75,14 @@ public sealed class NowPlayingWidgetViewModel : ObservableObject, IWidget, IPeek
     public IAsyncRelayCommand NextCommand { get; }
     public IAsyncRelayCommand PreviousCommand { get; }
     public IAsyncRelayCommand<double> SeekCommand { get; }
+    public IRelayCommand<MediaPlayerChoice> SelectPlayerCommand { get; }
+
+    /// <summary>Every app with media, for the switcher row.</summary>
+    public ObservableCollection<MediaPlayerChoice> Players { get; } = [];
+
+    private bool hasMultiplePlayers;
+    /// <summary>The switcher only shows when there's a choice to make.</summary>
+    public bool HasMultiplePlayers { get => hasMultiplePlayers; private set => SetProperty(ref hasMultiplePlayers, value); }
 
     private bool isActive;
     /// <summary>True only while something is actually playing.</summary>
@@ -231,6 +247,7 @@ public sealed class NowPlayingWidgetViewModel : ObservableObject, IWidget, IPeek
             AccentBrush = null;
         }
 
+        SyncPlayers(s.AppId);
         UpdatePosition();
         SyncVisualizer();
         IsActive = IsPlaying; // last: the island re-picks the pill when this changes
@@ -239,6 +256,38 @@ public sealed class NowPlayingWidgetViewModel : ObservableObject, IWidget, IPeek
         NextCommand.NotifyCanExecuteChanged();
         PreviousCommand.NotifyCanExecuteChanged();
         SeekCommand.NotifyCanExecuteChanged();
+    }
+
+    /// <summary>
+    /// Keeps <see cref="Players"/> in step with the source. The list is rebuilt only when apps
+    /// come or go; otherwise the same items are updated in place, so the row doesn't flicker.
+    /// </summary>
+    private void SyncPlayers(string shownAppId)
+    {
+        var infos = source.Players;
+        var sameApps = infos.Count == Players.Count;
+        for (var i = 0; sameApps && i < infos.Count; i++)
+        {
+            sameApps = infos[i].AppId == Players[i].AppId;
+        }
+
+        if (!sameApps)
+        {
+            Players.Clear();
+            foreach (var info in infos)
+            {
+                var appInfo = AppInfoFor(info.AppId);
+                Players.Add(new MediaPlayerChoice(info.AppId, appInfo?.DisplayName ?? info.AppName, appInfo?.Icon));
+            }
+        }
+
+        for (var i = 0; i < infos.Count; i++)
+        {
+            Players[i].IsPlaying = infos[i].IsPlaying;
+            Players[i].IsSelected = infos[i].AppId == shownAppId;
+        }
+
+        HasMultiplePlayers = Players.Count > 1;
     }
 
     private MediaAppInfo? AppInfoFor(string appId)

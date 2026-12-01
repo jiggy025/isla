@@ -21,6 +21,16 @@ public class NowPlayingWidgetViewModelTests
             Changed?.Invoke(this, EventArgs.Empty);
         }
 
+        public IReadOnlyList<MediaPlayerInfo> Players { get; private set; } = [];
+
+        public void SetPlayers(IReadOnlyList<MediaPlayerInfo> players)
+        {
+            Players = players;
+            Changed?.Invoke(this, EventArgs.Empty);
+        }
+
+        public void Select(string appId) => Calls.Add($"select:{appId}");
+
         public Task PlayPauseAsync() { Calls.Add("playpause"); return Task.CompletedTask; }
         public Task NextAsync() { Calls.Add("next"); return Task.CompletedTask; }
         public Task PreviousAsync() { Calls.Add("previous"); return Task.CompletedTask; }
@@ -162,6 +172,62 @@ public class NowPlayingWidgetViewModelTests
         Assert.True(vm.IsActive);
         Assert.True(vm.ShowPlaceholder);
         Assert.Equal(1, calls);
+    }
+
+    private NowPlayingWidgetViewModel MakeWithPlayers(params MediaPlayerInfo[] players)
+    {
+        var vm = MakeWithLookup(Web("(1) Facebook") with { AppId = "MSEdge" }, EdgeOnly);
+        source.SetPlayers(players);
+        return vm;
+    }
+
+    private static readonly MediaPlayerInfo EdgePlaying = new("MSEdge", "MSEdge", IsPlaying: true);
+    private static readonly MediaPlayerInfo SpotifyPaused = new("Spotify.exe", "Spotify", IsPlaying: false);
+
+    [Fact]
+    public void Switcher_hidden_with_one_player()
+    {
+        var vm = MakeWithPlayers(EdgePlaying);
+
+        Assert.False(vm.HasMultiplePlayers);
+    }
+
+    [Fact]
+    public void Switcher_lists_players_with_names_icons_and_selection()
+    {
+        var vm = MakeWithPlayers(EdgePlaying, SpotifyPaused);
+
+        Assert.True(vm.HasMultiplePlayers);
+        Assert.Equal(["Microsoft Edge", "Spotify"], vm.Players.Select(p => p.Name));
+        Assert.Same(EdgeIcon, vm.Players[0].Icon);
+        Assert.Null(vm.Players[1].Icon);
+        Assert.Equal([true, false], vm.Players.Select(p => p.IsSelected));
+        Assert.Equal([true, false], vm.Players.Select(p => p.IsPlaying));
+    }
+
+    [Fact]
+    public void Selecting_a_player_calls_source_select()
+    {
+        var vm = MakeWithPlayers(EdgePlaying, SpotifyPaused);
+
+        vm.SelectPlayerCommand.Execute(vm.Players[1]);
+
+        Assert.Contains("select:Spotify.exe", source.Calls);
+    }
+
+    [Fact]
+    public void Players_update_in_place_when_play_state_changes()
+    {
+        var vm = MakeWithPlayers(EdgePlaying, SpotifyPaused);
+        var spotify = vm.Players[1];
+
+        source.SetPlayers([EdgePlaying, SpotifyPaused with { IsPlaying = true }]);
+        source.Set(Song("Blue", "Yung Kai", playing: true) with { AppId = "Spotify.exe" });
+
+        Assert.Same(spotify, vm.Players[1]);
+        Assert.True(spotify.IsPlaying);
+        Assert.True(spotify.IsSelected);
+        Assert.False(vm.Players[0].IsSelected);
     }
 
     [Fact]
