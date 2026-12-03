@@ -723,6 +723,37 @@ public static class StatusLineMerger
     internal static bool IsIslaStatusLineCommand(string? command)
         => TryParseStatusLineAgent(command, out _);
 
+    /// <summary>
+    /// True when the settings' statusLine runs exactly <paramref name="hookExePath"/> (slash
+    /// direction and case ignored). False for another Isla's hook, e.g. a development build
+    /// that claimed the statusLine while it was running.
+    /// </summary>
+    public static bool UsesHookExe(string? existingJson, string hookExePath)
+    {
+        if (string.IsNullOrWhiteSpace(existingJson) || string.IsNullOrWhiteSpace(hookExePath))
+        {
+            return false;
+        }
+
+        try
+        {
+            if (JsonNode.Parse(existingJson, documentOptions: ParseOptions) is not JsonObject root
+                || root[StatusLineKey] is not JsonObject statusObj
+                || statusObj["command"] is not JsonValue cmdVal
+                || !cmdVal.TryGetValue(out string? command))
+            {
+                return false;
+            }
+
+            static string Normalize(string s) => s.Replace('\\', '/').Trim();
+            return Normalize(command).Contains(Normalize(hookExePath), StringComparison.OrdinalIgnoreCase);
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
     private static bool IsInstalledCore(string? existingJson, string expectedAgent)
     {
         if (string.IsNullOrWhiteSpace(existingJson))

@@ -94,12 +94,39 @@ public sealed class FileAiStatusLineController : IAiStatusLineController
 
     private void TryAutoConnect(string providerId, bool userDisabled)
     {
-        if (userDisabled || !IsCliInstalled(providerId) || IsConnected(providerId))
+        if (userDisabled || !IsCliInstalled(providerId))
+        {
+            return;
+        }
+
+        // Connected to THIS Isla's hook: nothing to do (and don't rewrite the user's file).
+        // Connected to another Isla's hook (e.g. a dev build that ran once): re-point it,
+        // or the statusLine breaks as soon as that build folder changes or disappears.
+        if (IsConnected(providerId) && UsesOwnHook(providerId))
         {
             return;
         }
 
         Connect(providerId, out _);
+    }
+
+    private bool UsesOwnHook(string providerId)
+    {
+        var ownHook = resolveHookExePath();
+        if (string.IsNullOrWhiteSpace(ownHook) || !File.Exists(ownHook))
+        {
+            return true; // can't tell (or can't repair): leave it as it is
+        }
+
+        var path = TargetPathFor(providerId);
+        try
+        {
+            return path is not null && StatusLineMerger.UsesHookExe(File.ReadAllText(path, Encoding.UTF8), ownHook);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return true;
+        }
     }
 
     public bool IsConnected(string providerId)
