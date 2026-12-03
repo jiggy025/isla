@@ -284,9 +284,12 @@ public static class IslandKeyboardRules
             {
                 return true;
             }
-            element = element is Visual or System.Windows.Media.Media3D.Visual3D
+            // Visual parent first (the on-screen tree); fall back to the logical parent when
+            // there is none, e.g. items not rendered yet or content elements inside a text block.
+            var visualParent = element is Visual or System.Windows.Media.Media3D.Visual3D
                 ? VisualTreeHelper.GetParent(element)
-                : LogicalTreeHelper.GetParent(element);
+                : null;
+            element = visualParent ?? LogicalTreeHelper.GetParent(element);
         }
         return false;
     }
