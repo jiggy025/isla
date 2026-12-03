@@ -70,4 +70,32 @@ public class ThemeColorsTests
         Assert.Equal(0x44, track.Color.A);
         Assert.True(bg.IsFrozen && fg.IsFrozen && subtle.IsFrozen && track.IsFrozen);
     }
+
+    [Fact]
+    public void Apply_populates_opaque_settings_surface_brushes_matching_light_and_dark_themes()
+    {
+        var resources = new System.Windows.ResourceDictionary();
+
+        ThemeColors.Apply(resources, Color.FromArgb(0xCC, 0xF2, 0xF2, 0xF2), Color.FromRgb(0x11, 0x11, 0x11));
+        var lightBg = Assert.IsType<SolidColorBrush>(resources["IslaSurfaceBackground"]);
+        var lightCard = Assert.IsType<SolidColorBrush>(resources["IslaSurfaceCard"]);
+        var lightInput = Assert.IsType<SolidColorBrush>(resources["IslaSurfaceInput"]);
+        var lightMuted = Assert.IsType<SolidColorBrush>(resources["IslaMuted"]);
+        var lightError = Assert.IsType<SolidColorBrush>(resources["IslaError"]);
+        Assert.Equal(0xFF, lightBg.Color.A);
+        Assert.True(lightCard.Color.R > lightBg.Color.R);
+        Assert.Equal(Colors.White, lightInput.Color);
+        Assert.Equal(0x11, lightMuted.Color.R);
+        Assert.True(lightError.Color.R > lightError.Color.G && lightError.Color.G < 0x50); // dark readable red on light
+
+        ThemeColors.Apply(resources, Color.FromRgb(0x1E, 0x3A, 0x2F), Colors.White);
+        var forestBg = Assert.IsType<SolidColorBrush>(resources["IslaSurfaceBackground"]);
+        var forestCard = Assert.IsType<SolidColorBrush>(resources["IslaSurfaceCard"]);
+        var forestMuted = Assert.IsType<SolidColorBrush>(resources["IslaMuted"]);
+        var forestError = Assert.IsType<SolidColorBrush>(resources["IslaError"]);
+        Assert.Equal(Color.FromRgb(0x1E, 0x3A, 0x2F), forestBg.Color);
+        Assert.True(forestCard.Color.G > forestBg.Color.G); // gently lifted forest tint
+        Assert.Equal(0xFF, forestMuted.Color.R);
+        Assert.Equal(Color.FromRgb(0xFF, 0x8A, 0x80), forestError.Color);
+    }
 }

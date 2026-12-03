@@ -57,14 +57,43 @@ public static class ThemeColors
         return luminance > 0.5 ? Color.FromRgb(0x11, 0x11, 0x11) : Colors.White;
     }
 
-    /// <summary>Replaces the four theme brushes in <paramref name="resources"/>.</summary>
+    /// <summary>Replaces the shared theme brushes in <paramref name="resources"/>.</summary>
     public static void Apply(ResourceDictionary resources, Color background, Color text)
     {
+        var opaqueBg = Color.FromRgb(background.R, background.G, background.B);
+        var isLight = AutoText(opaqueBg) != Colors.White;
+
         resources["IslaBackground"] = Frozen(background);
         resources["IslaForeground"] = Frozen(text);
         resources["IslaSubtle"] = Frozen(Color.FromArgb(0x22, text.R, text.G, text.B));
         resources["IslaTrack"] = Frozen(Color.FromArgb(0x44, text.R, text.G, text.B));
+
+        resources["IslaSurfaceBackground"] = Frozen(opaqueBg);
+        resources["IslaSurfaceCard"] = Frozen(isLight
+            ? Blend(opaqueBg, Colors.White, 0.85)
+            : Blend(opaqueBg, Colors.White, 0.055));
+        resources["IslaSurfaceInput"] = Frozen(isLight
+            ? Colors.White
+            : Blend(opaqueBg, Colors.White, 0.095));
+        resources["IslaSurfacePopup"] = Frozen(isLight
+            ? Colors.White
+            : Blend(opaqueBg, Colors.White, 0.075));
+        resources["IslaSurfaceFooter"] = Frozen(isLight
+            ? Blend(opaqueBg, Colors.Black, 0.03)
+            : Blend(opaqueBg, Colors.Black, 0.14));
+        resources["IslaBorder"] = Frozen(Color.FromArgb(0x1C, text.R, text.G, text.B));
+        resources["IslaBorderStrong"] = Frozen(Color.FromArgb(0x30, text.R, text.G, text.B));
+        resources["IslaMuted"] = Frozen(Color.FromArgb(0x88, text.R, text.G, text.B));
+        resources["IslaHover"] = Frozen(Color.FromArgb(0x18, text.R, text.G, text.B));
+        resources["IslaError"] = Frozen(isLight
+            ? Color.FromRgb(0xC6, 0x28, 0x28)
+            : Color.FromRgb(0xFF, 0x8A, 0x80));
     }
+
+    private static Color Blend(Color baseColor, Color tint, double amount) => Color.FromRgb(
+        (byte)Math.Round(baseColor.R + (tint.R - baseColor.R) * amount),
+        (byte)Math.Round(baseColor.G + (tint.G - baseColor.G) * amount),
+        (byte)Math.Round(baseColor.B + (tint.B - baseColor.B) * amount));
 
     // Frozen brushes are immutable, so WPF can share them cheaply across views.
     private static SolidColorBrush Frozen(Color color)

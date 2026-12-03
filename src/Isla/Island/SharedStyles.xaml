@@ -10,6 +10,16 @@
     <SolidColorBrush x:Key="IslaForeground" Color="#FFFFFFFF" />
     <SolidColorBrush x:Key="IslaSubtle" Color="#22FFFFFF" />
     <SolidColorBrush x:Key="IslaTrack" Color="#44FFFFFF" />
+    <SolidColorBrush x:Key="IslaSurfaceBackground" Color="#FF0E0E0E" />
+    <SolidColorBrush x:Key="IslaSurfaceCard" Color="#FF1B1B1B" />
+    <SolidColorBrush x:Key="IslaSurfaceInput" Color="#FF242424" />
+    <SolidColorBrush x:Key="IslaSurfacePopup" Color="#FF1F1F1F" />
+    <SolidColorBrush x:Key="IslaSurfaceFooter" Color="#FF0C0C0C" />
+    <SolidColorBrush x:Key="IslaBorder" Color="#1CFFFFFF" />
+    <SolidColorBrush x:Key="IslaBorderStrong" Color="#30FFFFFF" />
+    <SolidColorBrush x:Key="IslaMuted" Color="#88FFFFFF" />
+    <SolidColorBrush x:Key="IslaHover" Color="#18FFFFFF" />
+    <SolidColorBrush x:Key="IslaError" Color="#FFFF8A80" />
 
     <BooleanToVisibilityConverter x:Key="BoolToVis" />
     <island:InverseBoolToVisibilityConverter x:Key="InverseBoolToVis" />
