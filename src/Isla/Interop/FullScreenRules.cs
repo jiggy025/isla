@@ -25,13 +25,18 @@ public static class FullScreenRules
             return false;
         }
 
-        // Windows itself says a game/presentation is running full-screen. That
-        // state is system-wide, so only trust it when the foreground window is
-        // actually on the island's monitor.
-        if (notificationState is QUNS_BUSY or QUNS_RUNNING_D3D_FULL_SCREEN or QUNS_PRESENTATION_MODE)
+        // Windows itself says a full-screen game is running, or you turned on presentation
+        // mode. Those states are system-wide, so only trust them when the foreground window
+        // is actually on the island's monitor. (A game may change the screen resolution, so
+        // its window rect needn't match the monitor.)
+        if (notificationState is QUNS_RUNNING_D3D_FULL_SCREEN or QUNS_PRESENTATION_MODE)
         {
             return Overlaps(foregroundPx, monitorPx);
         }
+
+        // QUNS_BUSY is vaguer ("some full-screen app is running") and lingers: Media Player
+        // kept it on after being un-maximized. Trusting it hid the island behind ordinary
+        // windows, so it gets no special treatment: the exact-match rule below decides.
 
         // Real full-screen (F11 video, borderless game) is never in the
         // "maximized" window state, so a maximized window doesn't count.

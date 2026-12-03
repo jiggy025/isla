@@ -49,11 +49,23 @@ public class FullScreenRulesTests
         Assert.True(FullScreenRules.IsFullScreen(new(0, 0, 800, 600), Mon, "UnityWndClass", false, false, D3DFullScreen));
 
     [Fact]
-    public void Busy_and_presentation_states_count_as_full_screen()
-    {
-        Assert.True(FullScreenRules.IsFullScreen(new(0, 0, 800, 600), Mon, "X", false, false, Busy));
+    public void Presentation_state_counts_for_any_window_on_this_monitor() =>
         Assert.True(FullScreenRules.IsFullScreen(new(0, 0, 800, 600), Mon, "X", false, false, Presentation));
-    }
+
+    [Fact]
+    public void Busy_state_counts_when_the_front_window_fills_this_monitor() =>
+        Assert.True(FullScreenRules.IsFullScreen(new(0, 0, 1920, 1080), Mon, "Chrome_WidgetWin_1", false, false, Busy));
+
+    // Regression (smoke test 2026-12-03): Windows' "busy" flag is system-wide and lingers
+    // (it stayed on after Media Player was un-maximized). An ordinary window that merely
+    // overlaps this monitor must not hide the island.
+    [Fact]
+    public void Busy_state_with_an_ordinary_window_in_front_does_not_count() =>
+        Assert.False(FullScreenRules.IsFullScreen(new(357, 330, 1216, 695), Mon, "ApplicationFrameWindow", false, false, Busy));
+
+    [Fact]
+    public void Busy_state_with_a_maximized_window_in_front_does_not_count() =>
+        Assert.False(FullScreenRules.IsFullScreen(new(-8, -8, 1936, 1096), Mon, "ApplicationFrameWindow", false, true, Busy));
 
     [Fact]
     public void Own_window_is_never_full_screen() =>
