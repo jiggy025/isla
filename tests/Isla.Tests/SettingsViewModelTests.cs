@@ -68,6 +68,29 @@ public class SettingsViewModelTests
     }
 
     [Fact]
+    public void Duplicate_leading_hash_is_collapsed_in_hex_colour_boxes()
+    {
+        var vm = Make();
+
+        vm.BackgroundHex = "##12";
+        Assert.Equal("#12", vm.BackgroundHex);
+        Assert.NotNull(vm.ColorError);
+        Assert.Equal(0, applies);
+
+        vm.BackgroundHex = "##1E3A2F";
+        Assert.Equal("#1E3A2F", vm.BackgroundHex);
+        Assert.Equal("#1E3A2F", settings.BackgroundColor);
+        Assert.Null(vm.ColorError);
+        Assert.Equal(1, applies);
+
+        vm.TextHex = "###FFFFFF";
+        Assert.Equal("#FFFFFF", vm.TextHex);
+        Assert.Equal("#FFFFFF", settings.TextColor);
+        Assert.Null(vm.ColorError);
+        Assert.Equal(2, applies);
+    }
+
+    [Fact]
     public void Transparent_colours_are_rejected_with_a_reason()
     {
         var vm = Make();

@@ -65,4 +65,23 @@ public partial class SettingsWindow : Window
             vm.AddClockCommand.Execute(null);
         }
     }
+
+    // Typing '#' when a leading '#' already sits outside the selection keeps a single '#' and stable caret.
+    private void OnHexPreviewTextInput(object sender, TextCompositionEventArgs e)
+    {
+        if (sender is not System.Windows.Controls.TextBox box || !e.Text.StartsWith('#'))
+        {
+            return;
+        }
+
+        var beforeSelection = box.Text[..box.SelectionStart];
+        if (beforeSelection.TrimStart().StartsWith('#'))
+        {
+            var insert = e.Text.TrimStart('#');
+            var start = box.SelectionStart;
+            box.Text = beforeSelection + insert + box.Text[(start + box.SelectionLength)..];
+            box.CaretIndex = start + insert.Length;
+            e.Handled = true;
+        }
+    }
 }

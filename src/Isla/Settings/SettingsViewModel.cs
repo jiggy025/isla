@@ -221,15 +221,21 @@ public sealed class SettingsViewModel : ObservableObject
         get => backgroundHex;
         set
         {
-            SetProperty(ref backgroundHex, value);
-            if (ThemeColors.TryParseUsable(value, out _))
+            var normalized = NormalizeHexInput(value);
+            var changed = SetProperty(ref backgroundHex, normalized);
+            if (!changed && !string.Equals(value, normalized, StringComparison.Ordinal))
+            {
+                OnPropertyChanged();
+            }
+
+            if (ThemeColors.TryParseUsable(normalized, out _))
             {
                 ColorError = null;
-                Change(true, () => settings.BackgroundColor = value.Trim());
+                Change(true, () => settings.BackgroundColor = normalized.Trim());
             }
             else
             {
-                ColorError = ThemeColors.TryParse(value, out _) ? TooTransparent : "Use a colour like #1E3A2F";
+                ColorError = ThemeColors.TryParse(normalized, out _) ? TooTransparent : "Use a colour like #1E3A2F";
             }
         }
     }
@@ -241,24 +247,48 @@ public sealed class SettingsViewModel : ObservableObject
         get => textHex;
         set
         {
-            SetProperty(ref textHex, value);
-            if (string.IsNullOrWhiteSpace(value))
+            var normalized = NormalizeHexInput(value);
+            var changed = SetProperty(ref textHex, normalized);
+            if (!changed && !string.Equals(value, normalized, StringComparison.Ordinal))
+            {
+                OnPropertyChanged();
+            }
+
+            if (string.IsNullOrWhiteSpace(normalized))
             {
                 ColorError = null;
                 Change(true, () => settings.TextColor = null);
             }
-            else if (ThemeColors.TryParseUsable(value, out _))
+            else if (ThemeColors.TryParseUsable(normalized, out _))
             {
                 ColorError = null;
-                Change(true, () => settings.TextColor = value.Trim());
+                Change(true, () => settings.TextColor = normalized.Trim());
             }
             else
             {
-                ColorError = ThemeColors.TryParse(value, out _)
+                ColorError = ThemeColors.TryParse(normalized, out _)
                     ? TooTransparent
                     : "Use a colour like #FFFFFF, or leave text empty for automatic";
             }
         }
+    }
+
+    private static string NormalizeHexInput(string? raw)
+    {
+        if (string.IsNullOrEmpty(raw))
+        {
+            return "";
+        }
+
+        // Collapse repeated leading '#' (e.g. double-clicking digits after '#' then typing "#12").
+        var trimmedStart = raw.TrimStart();
+        if (trimmedStart.StartsWith("##", StringComparison.Ordinal))
+        {
+            var rest = trimmedStart.TrimStart('#');
+            return "#" + rest;
+        }
+
+        return raw;
     }
 
     private const string TooTransparent = "That colour is mostly transparent: the island would be invisible";

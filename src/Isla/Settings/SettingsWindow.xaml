@@ -613,11 +613,13 @@
                                     </Grid.ColumnDefinitions>
                                     <StackPanel Grid.Column="0">
                                         <TextBlock Text="Background hex" Style="{StaticResource Hint}" Margin="0,0,0,4" />
-                                        <TextBox Text="{Binding BackgroundHex, UpdateSourceTrigger=LostFocus}" />
+                                        <TextBox Text="{Binding BackgroundHex, UpdateSourceTrigger=PropertyChanged}"
+                                                 PreviewTextInput="OnHexPreviewTextInput" />
                                     </StackPanel>
                                     <StackPanel Grid.Column="2">
                                         <TextBlock Text="Text hex (blank = automatic)" Style="{StaticResource Hint}" Margin="0,0,0,4" />
-                                        <TextBox Text="{Binding TextHex, UpdateSourceTrigger=LostFocus}" />
+                                        <TextBox Text="{Binding TextHex, UpdateSourceTrigger=PropertyChanged}"
+                                                 PreviewTextInput="OnHexPreviewTextInput" />
                                     </StackPanel>
                                 </Grid>
                                 <TextBlock Text="{Binding ColorError}" Style="{StaticResource Error}"
