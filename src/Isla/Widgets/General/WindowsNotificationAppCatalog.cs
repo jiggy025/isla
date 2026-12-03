@@ -21,6 +21,11 @@ public sealed class WindowsNotificationAppCatalog : INotificationAppCatalog
 
     private readonly IRecentAppsTracker recentApps;
 
+    // The picker rebuilds this list every time it opens; icons don't change, so ask Windows once.
+    private readonly Func<string, ImageSource?> exeIconFor = LookupCache.Memoize<ImageSource>(TryLoadIconFromPath);
+    private readonly Func<string, ImageSource?> appIdIconFor =
+        LookupCache.Memoize<ImageSource>(aumid => ShellMediaAppLookup.Lookup(aumid)?.Icon);
+
     public WindowsNotificationAppCatalog(IRecentAppsTracker recentApps)
     {
         this.recentApps = recentApps ?? throw new ArgumentNullException(nameof(recentApps));
@@ -35,9 +40,9 @@ public sealed class WindowsNotificationAppCatalog : INotificationAppCatalog
             entries,
             recentApps.Current,
             localAiKeys,
-            TryLoadIconFromPath,
+            exeIconFor,
             shortcuts,
-            aumid => ShellMediaAppLookup.Lookup(aumid)?.Icon);
+            appIdIconFor);
     }
 
     private static List<NotificationShortcutEntry> EnumerateStartMenuShortcuts()
