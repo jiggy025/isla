@@ -92,6 +92,24 @@ public sealed class StatusLineCacheUsageProvider : IAiUsageProvider
         var fiveHour = BuildWindow(cached.FiveHour, "5h limit", "5h", now, showRemaining);
         var weekly = BuildWindow(cached.Weekly, "Weekly limit", "7d", now, showRemaining);
 
+        // Keep the last numbers on screen, but never pass old data off as current:
+        // say when the CLI is signed out (it can't refresh) or the data is getting old.
+        string? dataHint = null;
+        string? dataActionLabel = null;
+        var dataActionKind = AiProviderActionKind.None;
+        var ageText = TimeAgo.Format(cached.UpdatedAt, now);
+        if (string.Equals(providerId, HookFraming.DefaultAgent, StringComparison.OrdinalIgnoreCase)
+            && isAuthLoggedIn?.Invoke(providerId) == false)
+        {
+            dataHint = $"Signed out · data from {ageText}";
+            dataActionLabel = "Sign in";
+            dataActionKind = AiProviderActionKind.SignInCli;
+        }
+        else if (now - cached.UpdatedAt > StaleAfter)
+        {
+            dataHint = $"From {ageText}";
+        }
+
         return
         [
             new AiProviderSnapshot(
@@ -101,9 +119,14 @@ public sealed class StatusLineCacheUsageProvider : IAiUsageProvider
                 FiveHour: fiveHour,
                 Weekly: weekly,
                 HasData: fiveHour.HasData || weekly.HasData,
-                StatusHint: null),
+                StatusHint: dataHint,
+                ActionLabel: dataActionLabel,
+                ActionKind: dataActionKind),
         ];
     }
+
+    /// <summary>Cached limits older than this get a "From 3h ago" label on the card.</summary>
+    private static readonly TimeSpan StaleAfter = TimeSpan.FromHours(1);
 
     private static UsageWindow EmptyWindow(string label, string keyPrefix, bool showRemaining) =>
         new(label, 0.0, "\u2014", "", $"{keyPrefix}:none", showRemaining, HasData: false);
