@@ -247,6 +247,13 @@ public class IslandGesturesTests
                 Assert.False(IslandKeyboardRules.IsTextOrRangeInput(new Button()));
                 Assert.False(IslandKeyboardRules.IsTextOrRangeInput(new TextBlock()));
                 Assert.False(IslandKeyboardRules.IsTextOrRangeInput(null));
+
+                // Lists and dropdowns use Left/Right/Up/Down to move their selection.
+                Assert.True(IslandKeyboardRules.IsTextOrRangeInput(new ListBox()));
+                Assert.True(IslandKeyboardRules.IsTextOrRangeInput(new ComboBox()));
+                var row = new TextBlock();
+                new ListBox().Items.Add(row); // an element inside a list (logical child)
+                Assert.True(IslandKeyboardRules.IsTextOrRangeInput(row));
             }
             catch (Exception ex)
             {

@@ -272,12 +272,15 @@ public static class IslandKeyboardRules
         };
     }
 
-    /// <summary>True when <paramref name="element"/> is or lives inside a text box, password box, or slider.</summary>
+    /// <summary>
+    /// True when <paramref name="element"/> is or lives inside a control that uses the arrow keys
+    /// itself: a text box, password box, slider, or a list/dropdown (Selector moves its selection).
+    /// </summary>
     public static bool IsTextOrRangeInput(DependencyObject? element)
     {
         while (element is not null)
         {
-            if (element is TextBoxBase or PasswordBox or RangeBase)
+            if (element is TextBoxBase or PasswordBox or RangeBase or Selector)
             {
                 return true;
             }
