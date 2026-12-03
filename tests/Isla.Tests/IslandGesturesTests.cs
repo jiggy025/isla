@@ -168,6 +168,21 @@ public class IslandGesturesTests
         Assert.True(HoverPolicy.ShouldHideAgain(IslandState.Collapsed, mouseOver: false, TimeSpan.FromSeconds(3), seconds: 3, shape: IslandShape.Notch));
     }
 
+    [Theory]
+    [InlineData(IslandShape.Notch, IslandShape.Floating, IslandState.Hidden, true)]
+    [InlineData(IslandShape.Floating, IslandShape.Floating, IslandState.Hidden, false)]
+    [InlineData(IslandShape.Floating, IslandShape.Notch, IslandState.Hidden, false)]
+    [InlineData(IslandShape.Notch, IslandShape.Floating, IslandState.Collapsed, false)]
+    [InlineData(IslandShape.Notch, IslandShape.Floating, IslandState.Expanded, false)]
+    public void ShouldRevealOnShapeChange_only_unhides_when_switching_to_floating_from_hidden(
+        IslandShape previousShape,
+        IslandShape newShape,
+        IslandState state,
+        bool expected)
+    {
+        Assert.Equal(expected, HoverPolicy.ShouldRevealOnShapeChange(previousShape, newShape, state));
+    }
+
     [Fact]
     public void ResolveCommittedMonitorDeviceName_saves_target_when_dragged_to_another_monitor()
     {

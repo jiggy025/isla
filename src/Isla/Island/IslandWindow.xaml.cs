@@ -279,7 +279,13 @@ public partial class IslandWindow : Window
 
     public void ApplyShape(IslandShape newShape)
     {
+        var previousShape = shape;
         shape = newShape;
+        if (HoverPolicy.ShouldRevealOnShapeChange(previousShape, newShape, vm.State))
+        {
+            vm.RestoreCommand.Execute(null);
+            return;
+        }
         ApplyState(vm.State, animate: false);
     }
 

@@ -233,6 +233,13 @@ public static class HoverPolicy
     /// mouse on it, and not mid-drag (you're moving it).
     /// </summary>
     public static bool ShouldEndPeek(bool mouseOver, bool dragging) => !mouseOver && !dragging;
+
+    /// <summary>
+    /// True when switching shape to Floating while tucked away should immediately
+    /// show the floating pill instead of leaving the hidden bump at the top edge.
+    /// </summary>
+    public static bool ShouldRevealOnShapeChange(IslandShape previousShape, IslandShape newShape, IslandState state) =>
+        previousShape != newShape && newShape == IslandShape.Floating && state == IslandState.Hidden;
 }
 
 public enum PageKeyAction
