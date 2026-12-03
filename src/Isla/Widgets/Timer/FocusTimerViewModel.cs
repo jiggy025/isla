@@ -209,12 +209,13 @@ public sealed class FocusTimerViewModel : ObservableObject, IWidget, IPeekSource
             PeekRequested?.Invoke(this, EventArgs.Empty);
         }
 
+        var wasRunning = IsRunning;
         switch (Phase)
         {
             case TimerPhase.Work:
-                // Breaks start on their own...
+                // Breaks start on their own when running; skipping while paused keeps the break paused.
                 var longBreak = Round % settings.RoundsBeforeLongBreak == 0;
-                EnterPhase(longBreak ? TimerPhase.LongBreak : TimerPhase.ShortBreak, running: true);
+                EnterPhase(longBreak ? TimerPhase.LongBreak : TimerPhase.ShortBreak, running: wasRunning);
                 break;
             case TimerPhase.ShortBreak:
             case TimerPhase.LongBreak:

@@ -256,8 +256,26 @@ public class FocusTimerViewModelTests
         vm.SkipCommand.Execute(null);
 
         Assert.Equal(TimerPhase.ShortBreak, vm.Phase);
+        Assert.True(vm.IsRunning);
         Assert.DoesNotContain("chime", sound.Calls);
         Assert.Equal(0, peeks);
+    }
+
+    [Fact]
+    public void Skip_while_paused_enters_next_phase_paused()
+    {
+        var vm = Make();
+        vm.StartCommand.Execute(null);
+        vm.PauseCommand.Execute(null);
+        Assert.False(vm.IsRunning);
+
+        vm.SkipCommand.Execute(null);
+
+        Assert.Equal(TimerPhase.ShortBreak, vm.Phase);
+        Assert.False(vm.IsRunning);
+        Assert.False(vm.IsActive);
+        Assert.Equal("5:00", vm.RemainingText);
+        Assert.DoesNotContain("chime", sound.Calls);
     }
 
     [Fact]
