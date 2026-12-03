@@ -159,7 +159,7 @@ public sealed class FileAiStatusLineController : IAiStatusLineController
                 File.Copy(path, path + ".bak", overwrite: true);
             }
 
-            File.WriteAllText(path, mergedJson, Utf8NoBom);
+            AtomicFile.WriteAllText(path, mergedJson, Utf8NoBom);
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException)
@@ -192,7 +192,7 @@ public sealed class FileAiStatusLineController : IAiStatusLineController
                 : StatusLineMerger.RemoveClaude(existingJson);
 
             File.Copy(path, path + ".bak", overwrite: true);
-            File.WriteAllText(path, cleanedJson, Utf8NoBom);
+            AtomicFile.WriteAllText(path, cleanedJson, Utf8NoBom);
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException)

@@ -40,7 +40,7 @@ public sealed class FileShelfStore(string folder) : IShelfStore
         try
         {
             Directory.CreateDirectory(folder);
-            File.WriteAllText(FilePath, JsonSerializer.Serialize(paths, JsonOptions));
+            AtomicFile.WriteAllText(FilePath, JsonSerializer.Serialize(paths, JsonOptions));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

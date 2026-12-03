@@ -75,7 +75,7 @@ public sealed class SettingsService
     public void Save(AppSettings settings) => TryIo(() =>
     {
         Directory.CreateDirectory(folder);
-        File.WriteAllText(FilePath, JsonSerializer.Serialize(settings, JsonOptions));
+        AtomicFile.WriteAllText(FilePath, JsonSerializer.Serialize(settings, JsonOptions));
     });
 
     /// <summary>
