@@ -52,9 +52,11 @@ public sealed class GeneralSpaceViewModel : ObservableObject, IWidget
     private readonly IAiHookController hookController;
     private readonly IProcessLauncher launcher;
     private readonly Func<string, ImageSource?> fileIconFor;
+    private readonly Func<string, ImageSource?> aumidIconFor;
     private readonly List<WatchedAppSetting> watchedApps = [];
     private readonly Dictionary<string, ImageSource?> candidateIconsByKey = new(StringComparer.Ordinal);
     private readonly Dictionary<string, ImageSource?> exeIconsByPath = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, ImageSource?> aumidIconsById = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConditionalWeakTable<byte[], IconBox> iconCache = new();
     private readonly HashSet<uint> optimisticallyDismissedIds = [];
     private readonly Dictionary<string, long> seenCompletedCounts = new(StringComparer.Ordinal);
@@ -76,7 +78,8 @@ public sealed class GeneralSpaceViewModel : ObservableObject, IWidget
         INotificationAppCatalog catalog,
         IAiHookController hookController,
         IProcessLauncher launcher,
-        Func<string, ImageSource?>? fileIconFor = null)
+        Func<string, ImageSource?>? fileIconFor = null,
+        Func<string, ImageSource?>? aumidIconFor = null)
     {
         this.clock = clock ?? throw new ArgumentNullException(nameof(clock));
         this.recentApps = recentApps ?? throw new ArgumentNullException(nameof(recentApps));
@@ -88,6 +91,7 @@ public sealed class GeneralSpaceViewModel : ObservableObject, IWidget
         this.hookController = hookController ?? throw new ArgumentNullException(nameof(hookController));
         this.launcher = launcher ?? throw new ArgumentNullException(nameof(launcher));
         this.fileIconFor = fileIconFor ?? (_ => null);
+        this.aumidIconFor = aumidIconFor ?? (_ => null);
 
         LoadInitialWatchedApps(initialWatchedApps ?? throw new ArgumentNullException(nameof(initialWatchedApps)));
 
@@ -797,9 +801,10 @@ public sealed class GeneralSpaceViewModel : ObservableObject, IWidget
         var icon = draft.RecentApp?.Icon
             ?? draft.FallbackRecentIcon
             ?? notificationIcon
-            ?? LookupCandidateIcon(draft.CanonicalKey)
             ?? LookupExeIcon(exePath)
-            ?? LookupExeIcon(draft.Setting.IconPath);
+            ?? LookupCandidateIcon(draft.CanonicalKey)
+            ?? LookupExeIcon(draft.Setting.IconPath)
+            ?? LookupAumidIcon(aumid);
 
         var hwnd = draft.RecentApp?.Hwnd ?? IntPtr.Zero;
         var supportsHooks = hookController.SupportsHooks(draft.CanonicalKey);
@@ -868,6 +873,23 @@ public sealed class GeneralSpaceViewModel : ObservableObject, IWidget
 
         var loaded = fileIconFor(exePath);
         exeIconsByPath[exePath] = loaded;
+        return loaded;
+    }
+
+    private ImageSource? LookupAumidIcon(string? aumid)
+    {
+        if (string.IsNullOrWhiteSpace(aumid))
+        {
+            return null;
+        }
+
+        if (aumidIconsById.TryGetValue(aumid, out var cached))
+        {
+            return cached;
+        }
+
+        var loaded = aumidIconFor(aumid);
+        aumidIconsById[aumid] = loaded;
         return loaded;
     }
 

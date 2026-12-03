@@ -4,6 +4,7 @@ using System.Security;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Isla.Widgets.Launcher;
+using Isla.Widgets.NowPlaying;
 using Microsoft.Win32;
 
 namespace Isla.Widgets.General;
@@ -30,7 +31,13 @@ public sealed class WindowsNotificationAppCatalog : INotificationAppCatalog
         var entries = ReadRegistryNotificationSenders();
         var localAiKeys = DetectLocalAiFolders();
         var shortcuts = EnumerateStartMenuShortcuts();
-        return NotificationSenderFilter.BuildCatalog(entries, recentApps.Current, localAiKeys, TryLoadIconFromPath, shortcuts);
+        return NotificationSenderFilter.BuildCatalog(
+            entries,
+            recentApps.Current,
+            localAiKeys,
+            TryLoadIconFromPath,
+            shortcuts,
+            aumid => ShellMediaAppLookup.Lookup(aumid)?.Icon);
     }
 
     private static List<NotificationShortcutEntry> EnumerateStartMenuShortcuts()

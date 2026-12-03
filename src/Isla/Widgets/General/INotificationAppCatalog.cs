@@ -87,7 +87,8 @@ public static class NotificationSenderFilter
         IEnumerable<RecentAppInfo> openApps,
         IEnumerable<string> detectedLocalAiKeys,
         Func<string, ImageSource?>? iconLoader = null,
-        IEnumerable<NotificationShortcutEntry>? startMenuShortcuts = null)
+        IEnumerable<NotificationShortcutEntry>? startMenuShortcuts = null,
+        Func<string, ImageSource?>? aumidIconLoader = null)
     {
         var drafts = new Dictionary<string, CandidateDraft>(StringComparer.Ordinal);
 
@@ -240,6 +241,11 @@ public static class NotificationSenderFilter
         var results = new List<NotificationAppCandidate>(drafts.Count);
         foreach (var draft in drafts.Values)
         {
+            if (draft.Icon is null && aumidIconLoader is not null && !string.IsNullOrWhiteSpace(draft.AppUserModelId))
+            {
+                draft.Icon = aumidIconLoader(draft.AppUserModelId);
+            }
+
             var displayName = ResolveFinalDisplayName(draft);
             results.Add(new NotificationAppCandidate(
                 CanonicalKey: draft.CanonicalKey,

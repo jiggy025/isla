@@ -1,4 +1,6 @@
 using System.Text;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using Isla.Hook;
 using Isla.Widgets.General;
 
@@ -220,5 +222,29 @@ public sealed class NotificationAppCatalogTests : IDisposable
         Assert.False(string.IsNullOrWhiteSpace(badErr));
         Assert.False(badJsonController.Disconnect("antigravity", out var badDisconnectErr));
         Assert.False(string.IsNullOrWhiteSpace(badDisconnectErr));
+    }
+
+    [Fact]
+    public void BuildCatalog_resolves_store_app_icon_via_aumid_when_exe_and_icon_uri_are_missing()
+    {
+        var codexIcon = BitmapSource.Create(1, 1, 96, 96, PixelFormats.Bgra32, null, new byte[] { 255, 255, 255, 255 }, 4);
+        codexIcon.Freeze();
+
+        var registryEntries = new NotificationRegistryEntry[]
+        {
+            new("OpenAI.Codex_2p2nqsd0c76g0!App", "Codex", null),
+        };
+
+        var catalog = NotificationSenderFilter.BuildCatalog(
+            registryEntries,
+            openApps: [],
+            detectedLocalAiKeys: [],
+            iconLoader: null,
+            startMenuShortcuts: null,
+            aumidIconLoader: aumid => aumid == "OpenAI.Codex_2p2nqsd0c76g0!App" ? codexIcon : null);
+
+        var codex = Assert.Single(catalog, c => c.CanonicalKey == "codex");
+        Assert.Same(codexIcon, codex.Icon);
+        Assert.True(codex.HasIcon);
     }
 }

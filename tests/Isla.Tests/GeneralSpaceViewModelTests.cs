@@ -845,6 +845,51 @@ public sealed class GeneralSpaceViewModelTests : IDisposable
     }
 
     [Fact]
+    public void Tile_icon_prefers_exe_icon_over_cached_candidate_and_falls_back_to_aumid_icon_for_store_apps()
+    {
+        var exeIcon = CreateDummyIcon();
+        var shortcutIcon = CreateDummyIcon();
+        var codexIcon = CreateDummyIcon();
+
+        catalog.Candidates.Add(new NotificationAppCandidate(
+            CanonicalKey: "edge",
+            DisplayName: "Edge",
+            AppUserModelId: "MSEdge",
+            ExecutablePath: @"C:\StartMenu\Microsoft Edge.lnk",
+            Icon: shortcutIcon,
+            SupportsLiveHooks: false,
+            SourceKind: NotificationSourceKind.Notifications));
+
+        var clockVm = new ClockBatteryWidgetViewModel(clock, battery, []);
+        var claudeVm = new ClaudeCodeWidgetViewModel(claudeSource, clock, new FakeSound(), () => false);
+        var vm = new GeneralSpaceViewModel(
+            clockVm,
+            recentApps,
+            notifications,
+            claudeVm,
+            activator,
+            _ => null,
+            [
+                Watch("edge", "Edge", aumid: "MSEdge", exePath: @"C:\Program Files\Edge\msedge.exe"),
+                Watch("codex", "Codex", aumid: "OpenAI.Codex_2p2nqsd0c76g0!App", exePath: null),
+            ],
+            catalog,
+            hookController,
+            launcher,
+            fileIconFor: path => path == @"C:\Program Files\Edge\msedge.exe" ? exeIcon : null,
+            aumidIconFor: aumid => aumid == "OpenAI.Codex_2p2nqsd0c76g0!App" ? codexIcon : null);
+
+        // Even after opening the picker (which caches shortcut icons for candidates), Edge keeps its clean exe icon.
+        vm.OpenPickerCommand.Execute(null);
+        vm.ClosePickerCommand.Execute(null);
+
+        var edgeTile = vm.Tiles.Single(t => t.CanonicalKey == "edge");
+        var codexTile = vm.Tiles.Single(t => t.CanonicalKey == "codex");
+        Assert.Same(exeIcon, edgeTile.Icon);
+        Assert.Same(codexIcon, codexTile.Icon);
+    }
+
+    [Fact]
     public void General_view_references_only_defined_resources_and_theme_brushes()
     {
         var sharedPath = Path.GetFullPath(Path.Combine(
