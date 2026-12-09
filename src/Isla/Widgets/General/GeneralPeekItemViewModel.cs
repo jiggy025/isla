@@ -61,6 +61,14 @@ public sealed class GeneralPeekItemViewModel : ObservableObject
     /// <summary>An AI session still working: listed so you can jump to it, but not counted in the badge.</summary>
     public bool IsWorking { get; }
 
+    /// <summary>
+    /// True when this row counts toward its tile's alert badge and sort timestamp:
+    /// notifications, non-working sessions, and working sessions with an unanswered permission request
+    /// (excluding individual request rows so each pending session counts once).
+    /// </summary>
+    internal bool CountsTowardBadge =>
+        !IsPermissionRequest && (!IsWorking || ClaudeSession is { PendingPermissions.Count: > 0 });
+
     /// <summary>List order: needs you (0), working (1), then finished sessions and notifications (2).</summary>
     public int SortRank => IsUrgent ? 0 : IsWorking ? 1 : 2;
 

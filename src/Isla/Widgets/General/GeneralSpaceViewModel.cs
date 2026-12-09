@@ -820,8 +820,8 @@ public sealed class GeneralSpaceViewModel : ObservableObject, IWidget
         DateTimeOffset sortTimestamp = DateTimeOffset.MinValue;
         for (var i = 0; i < peekItems.Count; i++)
         {
-            // Only badge items order badged tiles; a busy working session mustn't make its tile jump around.
-            if (!peekItems[i].IsWorking && !peekItems[i].IsPermissionRequest && peekItems[i].Timestamp > sortTimestamp)
+            // Only badge items order badged tiles; a busy working session without a pending request mustn't make its tile jump around.
+            if (peekItems[i].CountsTowardBadge && peekItems[i].Timestamp > sortTimestamp)
             {
                 sortTimestamp = peekItems[i].Timestamp;
             }

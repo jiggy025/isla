@@ -440,13 +440,21 @@ public sealed class GeneralSpaceViewModelTests : IDisposable
     [Fact]
     public void Request_row_stays_listed_when_a_parallel_tool_flips_status_to_working()
     {
-        var (vm, _, _) = CreateSut(Watch("claude", "Claude"));
-        claudeSource.Request(MakeRequest("r1", "s1", "Bash", "rm -rf build"));
+        var (vm, _, _) = CreateSut(Watch("edge", "Edge"), Watch("claude", "Claude"));
+        notifications.Items.Add(MakeNotif(1, "Edge", "Edge", -1));
+        notifications.RaiseChanged();
 
+        claudeSource.Request(MakeRequest("r1", "s1", "Bash", "rm -rf build"));
+        clock.Now += TimeSpan.FromSeconds(5);
         claudeSource.Emit(MakeClaudeEvent("s1", "PostToolUse", toolName: "Read"));
 
         var tile = vm.Tiles.Single(t => t.CanonicalKey == "claude");
         Assert.Contains(tile.PeekItems, p => p.Request is not null);
+        Assert.Equal(1, tile.BadgeCount);
+        Assert.True(tile.HasBadge);
+        Assert.False(tile.ShowWorkingDot);
+        Assert.Equal(clock.Now, tile.SortTimestamp);
+        Assert.Equal("claude", vm.Tiles[0].CanonicalKey);
     }
 
     [Fact]
