@@ -11,4 +11,10 @@ public interface IClaudeEventSource
     /// when one was available at construction time).
     /// </summary>
     event EventHandler<ClaudeHookEvent>? EventReceived;
+
+    /// <summary>
+    /// Raised (in addition to <see cref="EventReceived"/>) for a Claude permission request whose
+    /// hook is waiting for an answer from the island.
+    /// </summary>
+    event EventHandler<PendingPermission>? PermissionRequested;
 }

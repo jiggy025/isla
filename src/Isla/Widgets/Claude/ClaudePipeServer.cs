@@ -1,5 +1,6 @@
 using System.IO.Pipes;
 using System.Text;
+using Isla.Interop;
 
 namespace Isla.Widgets.Claude;
 
@@ -18,11 +19,15 @@ public sealed class ClaudePipeServer : IClaudeEventSource, IDisposable
 
     private static readonly TimeSpan ReadTimeout = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan ErrorRetryDelay = TimeSpan.FromMilliseconds(250);
+    // After a reply, give the hook this long to read it and hang up before we drop the pipe.
+    private static readonly TimeSpan ReplyGrace = TimeSpan.FromSeconds(2);
+    private const int ReplyBufferBytes = 1024;
     private static readonly TimeSpan DisposeWaitTimeout = TimeSpan.FromSeconds(2);
 
     private readonly string pipeName;
     private readonly ErrorLog log;
     private readonly SynchronizationContext? uiContext;
+    private readonly Func<NamedPipeServerStream, bool> isTrustedClient;
     private readonly object lifecycleLock = new();
     private readonly object readersLock = new();
     private readonly HashSet<Task> activeReaders = [];
@@ -31,7 +36,8 @@ public sealed class ClaudePipeServer : IClaudeEventSource, IDisposable
     private Task? acceptTask;
     private int disposed;
 
-    public ClaudePipeServer(string pipeName, ErrorLog log, SynchronizationContext? uiContext = null)
+    public ClaudePipeServer(string pipeName, ErrorLog log, SynchronizationContext? uiContext = null,
+        Func<NamedPipeServerStream, bool>? isTrustedClient = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(pipeName);
         ArgumentNullException.ThrowIfNull(log);
@@ -39,9 +45,12 @@ public sealed class ClaudePipeServer : IClaudeEventSource, IDisposable
         this.pipeName = pipeName;
         this.log = log;
         this.uiContext = uiContext ?? SynchronizationContext.Current;
+        this.isTrustedClient = isTrustedClient ?? IsInstalledHook;
     }
 
     public event EventHandler<ClaudeHookEvent>? EventReceived;
+
+    public event EventHandler<PendingPermission>? PermissionRequested;
 
     /// <summary>
     /// Begins listening for incoming hook connections. Safe to call more than once;
@@ -124,10 +133,13 @@ public sealed class ClaudePipeServer : IClaudeEventSource, IDisposable
     private NamedPipeServerStream CreatePipeStream() =>
         new(
             pipeName,
-            PipeDirection.In,
+            PipeDirection.InOut,
             NamedPipeServerStream.MaxAllowedServerInstances,
             PipeTransmissionMode.Byte,
-            PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+            PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly,
+            inBufferSize: 0,
+            // A real outbound buffer lets the one-line reply complete without waiting for the hook to read it.
+            outBufferSize: ReplyBufferBytes);
 
     private async Task AcceptLoopAsync(NamedPipeServerStream? pipe, CancellationToken ct)
     {
@@ -269,7 +281,7 @@ public sealed class ClaudePipeServer : IClaudeEventSource, IDisposable
                     {
                         if (lineBuffer.Length > 0)
                         {
-                            ProcessLineBuffer(lineBuffer);
+                            ProcessLineBuffer(lineBuffer, pipe);
                         }
 
                         break;
@@ -302,8 +314,14 @@ public sealed class ClaudePipeServer : IClaudeEventSource, IDisposable
                             lineBuffer.Write(chunk, offset, partLength);
                         }
 
-                        ProcessLineBuffer(lineBuffer);
+                        PendingPermission? pending = ProcessLineBuffer(lineBuffer, pipe);
                         lineBuffer.SetLength(0);
+                        if (pending is not null)
+                        {
+                            await HoldOpenAsync(pipe, pending, serverToken).ConfigureAwait(false);
+                            return;
+                        }
+
                         readCts.CancelAfter(ReadTimeout);
                         offset = newlineIndex + 1;
                     }
@@ -332,12 +350,47 @@ public sealed class ClaudePipeServer : IClaudeEventSource, IDisposable
         }
     }
 
-    private void ProcessLineBuffer(MemoryStream lineBuffer)
+    /// <summary>
+    /// Keeps a permission-request connection open (no read timeout) until the reply is written,
+    /// the hook disconnects, or the server shuts down, then raises <c>Closed</c> exactly once.
+    /// </summary>
+    private async Task HoldOpenAsync(NamedPipeServerStream pipe, PendingPermission pending, CancellationToken serverToken)
+    {
+        using var holdCts = CancellationTokenSource.CreateLinkedTokenSource(serverToken);
+        try
+        {
+            byte[] chunk = new byte[256];
+            Task<int> read = pipe.ReadAsync(chunk, holdCts.Token).AsTask();
+
+            // Whichever comes first: the hook hangs up (read returns 0 / throws) or we reply.
+            if (await Task.WhenAny(read, pending.Replied).ConfigureAwait(false) != read)
+            {
+                holdCts.CancelAfter(ReplyGrace);
+            }
+
+            await read.ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or IOException or ObjectDisposedException)
+        {
+            // Shutdown, grace period over, or hook already gone.
+        }
+        catch (Exception ex)
+        {
+            log.Append(ex);
+        }
+        finally
+        {
+            pending.RaiseClosed();
+        }
+    }
+
+    /// <summary>Parses one line and dispatches it; returns the pending request if the connection must stay open.</summary>
+    private PendingPermission? ProcessLineBuffer(MemoryStream lineBuffer, NamedPipeServerStream pipe)
     {
         int length = (int)lineBuffer.Length;
         if (length == 0)
         {
-            return;
+            return null;
         }
 
         byte[] raw = lineBuffer.GetBuffer();
@@ -348,13 +401,103 @@ public sealed class ClaudePipeServer : IClaudeEventSource, IDisposable
 
         if (length == 0 || length > ClaudeEventParser.MaxLineBytes)
         {
-            return;
+            return null;
         }
 
         string line = Encoding.UTF8.GetString(raw, 0, length);
-        if (ClaudeEventParser.TryParse(line, out ClaudeHookEvent? evt))
+        if (!ClaudeEventParser.TryParse(line, out ClaudeHookEvent? evt))
         {
-            DispatchEvent(evt);
+            return null;
+        }
+
+        // The plain event always fires so session state ("needs you") keeps working.
+        DispatchEvent(evt);
+
+        if (evt.RequestId is null || evt.Agent != "claude" || Volatile.Read(ref disposed) != 0 || !IsTrusted(pipe))
+        {
+            return null;
+        }
+
+        var pending = new PendingPermission(evt, pipe, uiContext);
+        DispatchPermission(pending);
+        return pending;
+    }
+
+    private bool IsTrusted(NamedPipeServerStream pipe)
+    {
+        try
+        {
+            return isTrustedClient(pipe);
+        }
+        catch (Exception ex)
+        {
+            log.Append(ex);
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// True only when the client process is <c>Isla.Hook.exe</c> from Isla's own folder. Uses
+    /// <c>QueryFullProcessImageName</c> with a limited-rights handle because
+    /// <c>Process.MainModule</c> fails across elevation boundaries.
+    /// </summary>
+    private static bool IsInstalledHook(NamedPipeServerStream pipe)
+    {
+        if (!NativeMethods.GetNamedPipeClientProcessId(pipe.SafePipeHandle.DangerousGetHandle(), out uint pid))
+        {
+            return false;
+        }
+
+        IntPtr process = NativeMethods.OpenProcess(NativeMethods.PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
+        if (process == IntPtr.Zero)
+        {
+            return false;
+        }
+
+        try
+        {
+            var buffer = new StringBuilder(1024);
+            uint size = (uint)buffer.Capacity;
+            if (!NativeMethods.QueryFullProcessImageName(process, 0, buffer, ref size))
+            {
+                return false;
+            }
+
+            string expected = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "Isla.Hook.exe"));
+            return string.Equals(Path.GetFullPath(buffer.ToString()), expected, StringComparison.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            NativeMethods.CloseHandle(process);
+        }
+    }
+
+    private void DispatchPermission(PendingPermission pending)
+    {
+        if (uiContext is null)
+        {
+            RaisePermission(pending);
+            return;
+        }
+
+        uiContext.Post(_ => RaisePermission(pending), null);
+    }
+
+    private void RaisePermission(PendingPermission pending)
+    {
+        if (Volatile.Read(ref disposed) != 0)
+        {
+            pending.RaiseClosed();
+            return;
+        }
+
+        try
+        {
+            PermissionRequested?.Invoke(this, pending);
+        }
+        catch (Exception ex)
+        {
+            log.Append(ex);
         }
     }
 

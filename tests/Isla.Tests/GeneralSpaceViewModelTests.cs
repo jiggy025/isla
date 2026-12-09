@@ -38,6 +38,7 @@ public sealed class GeneralSpaceViewModelTests : IDisposable
     private sealed class FakeClaudeEventSource : IClaudeEventSource
     {
         public event EventHandler<ClaudeHookEvent>? EventReceived;
+        public event EventHandler<PendingPermission>? PermissionRequested { add { } remove { } }
         public void Emit(ClaudeHookEvent evt) => EventReceived?.Invoke(this, evt);
     }
 
