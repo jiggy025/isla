@@ -18,6 +18,11 @@ public static class HookFraming
     public const int MaxStdinBytes = 256 * 1024;
     public const int MaxMessageChars = 200;
 
+    /// <summary>Mirrors Isla's <c>ClaudeEventParser.MaxLineBytes</c>: longer lines are dropped.</summary>
+    public const int MaxFrameBytes = 64 * 1024;
+
+    internal const string SummaryTruncatedNote = "… open Claude to see all";
+
     /// <summary>
     /// Extracts the fields Isla cares about from Claude Code's raw hook JSON and
     /// formats them as one compact single-line JSON string. Returns null when
@@ -62,6 +67,82 @@ public static class HookFraming
             string? message = NormalizeMessage(GetOptionalString(root, "message"));
 
             return WritePipeLine(effectiveAgent, sessionId, cwd, hookEventName, notificationType, toolName, message, now);
+        }
+    }
+
+    /// <summary>
+    /// Builds the <c>PermissionRequest</c> frame for the two-way relay: today's frame plus
+    /// <c>request_id</c>, a display <c>summary</c> of <c>tool_input</c>, and
+    /// <c>summary_complete</c> (false when the summary was cut to fit
+    /// <see cref="MaxFrameBytes"/>, so Isla must not offer Approve).
+    /// </summary>
+    internal static string? BuildPermissionRequestLine(string rawJson, DateTimeOffset now, string requestId)
+    {
+        if (string.IsNullOrWhiteSpace(rawJson))
+        {
+            return null;
+        }
+
+        JsonDocument doc;
+        try
+        {
+            doc = JsonDocument.Parse(rawJson);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+
+        using (doc)
+        {
+            JsonElement root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+            {
+                return null;
+            }
+
+            string? sessionId = TryGetNonEmptyString(root, "session_id");
+            string? hookEventName = TryGetNonEmptyString(root, "hook_event_name");
+            if (sessionId is null || hookEventName is null)
+            {
+                return null;
+            }
+
+            string cwd = GetOptionalString(root, "cwd") ?? "";
+            string? toolName = GetOptionalString(root, "tool_name");
+            JsonElement? toolInput = root.TryGetProperty("tool_input", out JsonElement ti) ? ti : null;
+            string summary = ToolSummary.Describe(toolName, toolInput);
+            string? message = NormalizeMessage(GetOptionalString(root, "message"));
+
+            string Build(string s, bool complete) => WritePipeLine(
+                DefaultAgent, sessionId, cwd, hookEventName, GetOptionalString(root, "notification_type"),
+                toolName, message, now, requestId, s, complete);
+
+            string line = Build(summary, true);
+            if (Encoding.UTF8.GetByteCount(line) < MaxFrameBytes)
+            {
+                return line;
+            }
+
+            // Too big: keep as much of the summary as fits (JSON escaping can inflate it, so
+            // shrink until the frame fits) and mark it incomplete.
+            int keep = Math.Min(summary.Length, MaxFrameBytes);
+            while (keep > 0)
+            {
+                keep = (int)(keep * 0.9);
+                if (keep > 0 && char.IsHighSurrogate(summary[keep - 1]))
+                {
+                    keep--;
+                }
+
+                line = Build(summary[..keep] + SummaryTruncatedNote, false);
+                if (Encoding.UTF8.GetByteCount(line) < MaxFrameBytes)
+                {
+                    return line;
+                }
+            }
+
+            return Build(SummaryTruncatedNote, false);
         }
     }
 
@@ -223,7 +304,10 @@ public static class HookFraming
         string? notificationType,
         string? toolName,
         string? message,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        string? requestId = null,
+        string? summary = null,
+        bool summaryComplete = true)
     {
         // Utf8JsonWriter with default options writes compact single-line JSON
         // and escapes control characters, keeping one event per pipe line.
@@ -249,6 +333,13 @@ public static class HookFraming
         if (!string.IsNullOrEmpty(message))
         {
             writer.WriteString("message", message);
+        }
+
+        if (requestId is not null)
+        {
+            writer.WriteString("request_id", requestId);
+            writer.WriteString("summary", summary ?? "");
+            writer.WriteBoolean("summary_complete", summaryComplete);
         }
 
         writer.WriteNumber("ts", now.ToUnixTimeMilliseconds());

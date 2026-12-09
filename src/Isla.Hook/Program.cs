@@ -537,7 +537,11 @@ public static class Program
         return false;
     }
 
-    internal static int Run(string[] args, Stream stdin, TextWriter? stdout = null)
+    internal static int Run(
+        string[] args,
+        Stream stdin,
+        TextWriter? stdout = null,
+        Func<string, string?>? getEnvironmentVariable = null)
     {
         string agent = ParseAgent(args);
         bool isAntigravity = string.Equals(agent, HookFraming.AntigravityAgent, StringComparison.OrdinalIgnoreCase);
@@ -546,6 +550,15 @@ public static class Program
         {
             string pipeName = ParsePipeName(args);
             string rawJson = HookFraming.ReadBoundedUtf8(stdin, HookFraming.MaxStdinBytes);
+
+            // Desktop-session permission requests wait for the user's answer from Isla;
+            // everything else keeps the fire-and-forget send below.
+            if (PermissionRelay.ShouldRelay(agent, rawJson, getEnvironmentVariable ?? Environment.GetEnvironmentVariable))
+            {
+                PermissionRelay.Run(rawJson, pipeName, stdout ?? Console.Out);
+                return 0;
+            }
+
             string? line = isAntigravity
                 ? HookFraming.BuildAntigravityPipeLine(rawJson, DateTimeOffset.UtcNow)
                 : HookFraming.BuildPipeLine(rawJson, DateTimeOffset.UtcNow, agent);
