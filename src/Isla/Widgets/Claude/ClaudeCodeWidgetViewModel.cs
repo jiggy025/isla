@@ -40,6 +40,7 @@ public sealed class ClaudeCodeWidgetViewModel : ObservableObject, IWidget, IPeek
 
         DismissCommand = new RelayCommand<ClaudeSessionViewModel>(Dismiss);
         source.EventReceived += (_, evt) => OnEventReceived(evt);
+        source.PermissionRequested += (_, pending) => OnPermissionRequested(pending);
     }
 
     public string Id => WidgetIds.Claude;
@@ -66,6 +67,12 @@ public sealed class ClaudeCodeWidgetViewModel : ObservableObject, IWidget, IPeek
 
     public bool IsAlertingEnabled { get; set; } = true;
 
+    /// <summary>
+    /// When false, permission requests get no Approve/Deny row: they are answered "none" at once
+    /// so Claude falls back to its normal terminal prompt. Set from settings by the app.
+    /// </summary>
+    public bool IsApproveEnabled { get; set; } = true;
+
     public IRelayCommand<ClaudeSessionViewModel> DismissCommand { get; }
 
     private bool isActive;
@@ -91,6 +98,7 @@ public sealed class ClaudeCodeWidgetViewModel : ObservableObject, IWidget, IPeek
                 : age > AnyMaxAge;
             if (expired)
             {
+                ClearPending(session);
                 Sessions.RemoveAt(i);
                 removedAny = true;
             }
@@ -124,10 +132,13 @@ public sealed class ClaudeCodeWidgetViewModel : ObservableObject, IWidget, IPeek
 
     private void Dismiss(ClaudeSessionViewModel? session)
     {
-        if (session is null || !Sessions.Remove(session))
+        if (session is null || !Sessions.Contains(session))
         {
             return;
         }
+
+        ClearPending(session);
+        Sessions.Remove(session);
 
         RefreshDerivedState(newlyNeedingSession: null);
     }
@@ -136,6 +147,12 @@ public sealed class ClaudeCodeWidgetViewModel : ObservableObject, IWidget, IPeek
     {
         var agentKey = AppTileMatcher.CanonicalKey(evt.Agent);
         var existing = FindSession(agentKey, evt.SessionId);
+
+        if (existing is not null && EndsTurn(evt.EventName))
+        {
+            // The turn moved on (or the terminal answered), so any open request is stale.
+            ClearPending(existing);
+        }
 
         if (evt.EventName == "SessionStart")
         {
@@ -163,6 +180,59 @@ public sealed class ClaudeCodeWidgetViewModel : ObservableObject, IWidget, IPeek
 
         ApplyTransition(existing, evt, transition.Value.Status, transition.Value.Detail);
     }
+
+    private void OnPermissionRequested(PendingPermission pending)
+    {
+        if (!IsApproveEnabled)
+        {
+            pending.TrySend("none");
+            return;
+        }
+
+        // Same matching rule as hook events. Permission requests only come from Claude.
+        var agentKey = AppTileMatcher.CanonicalKey("claude");
+        var existing = FindSession(agentKey, pending.SessionId);
+        var evt = new ClaudeHookEvent(
+            pending.SessionId,
+            pending.Cwd,
+            "PermissionRequest",
+            null,
+            string.IsNullOrWhiteSpace(pending.ToolName) ? null : pending.ToolName,
+            null,
+            clock.Now);
+
+        var row = new PermissionRequestViewModel(pending);
+        ApplyTransition(
+            existing,
+            evt,
+            ClaudeSessionStatus.NeedsYou,
+            FormatWithTool(evt.ToolName, "Approve", "Needs approval"));
+
+        var session = FindSession(agentKey, pending.SessionId);
+        if (session is null)
+        {
+            row.Answer("none");
+            return;
+        }
+
+        row.Finished += (_, _) => session.PendingPermissions.Remove(row);
+        session.PendingPermissions.Add(row);
+    }
+
+    /// <summary>Answers every open request of the session "none" and removes its rows.</summary>
+    private static void ClearPending(ClaudeSessionViewModel session)
+    {
+        var rows = session.PendingPermissions.ToArray();
+        foreach (var row in rows)
+        {
+            row.Answer("none");
+        }
+
+        session.PendingPermissions.Clear();
+    }
+
+    private static bool EndsTurn(string eventName) =>
+        eventName is "Stop" or "StopFailure" or "SessionEnd" or "UserPromptSubmit";
 
     private static (ClaudeSessionStatus Status, string Detail)? ResolveTransition(
         ClaudeHookEvent evt,

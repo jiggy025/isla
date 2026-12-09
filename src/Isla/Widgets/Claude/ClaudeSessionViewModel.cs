@@ -1,3 +1,4 @@
+using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Isla.Widgets.General;
 
@@ -31,6 +32,10 @@ public sealed class ClaudeSessionViewModel : ObservableObject
     }
 
     public string SessionId { get; }
+
+    /// <summary>Permission requests from this session that are waiting for Approve / Deny on the island.</summary>
+    public ObservableCollection<PermissionRequestViewModel> PendingPermissions { get; } = [];
+
     public string Agent { get; }
     public string AgentKey { get; }
     public string AgentDisplayName { get; }
