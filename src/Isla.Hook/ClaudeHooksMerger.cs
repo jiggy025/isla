@@ -10,7 +10,9 @@ namespace Isla.Hook;
 public static class ClaudeHooksMerger
 {
     private const string HookExeFileName = "Isla.Hook.exe";
-    private const int HookTimeoutSeconds = 5;
+    private const string PermissionRequestEvent = "PermissionRequest";
+    public const int HookTimeoutSeconds = 5;
+    public const int PermissionRequestTimeoutSeconds = 330;
 
     private static readonly JsonSerializerOptions SerializerOptions = new()
     {
@@ -37,7 +39,7 @@ public static class ClaudeHooksMerger
         "PreToolUse",
         "PostToolUse",
         "PostToolUseFailure",
-        "PermissionRequest",
+        PermissionRequestEvent,
         "Elicitation",
         "ElicitationResult",
         "Notification"
@@ -136,6 +138,60 @@ public static class ClaudeHooksMerger
     }
 
     /// <summary>
+    /// Updates Isla's <c>PermissionRequest</c> hook entry timeout to
+    /// <see cref="PermissionRequestTimeoutSeconds"/> when it currently has another value.
+    /// Returns <see langword="false"/> without producing a rewrite when no Isla
+    /// <c>PermissionRequest</c> entry exists or all such entries already use that timeout.
+    /// </summary>
+    public static bool TryEnsurePermissionTimeout(string existingJson, out string updatedJson)
+    {
+        updatedJson = existingJson;
+        if (string.IsNullOrWhiteSpace(existingJson))
+        {
+            return false;
+        }
+
+        JsonObject root = ParseRootObject(existingJson);
+        if (root["hooks"] is not JsonObject hooksObj || hooksObj[PermissionRequestEvent] is not JsonArray eventArray)
+        {
+            return false;
+        }
+
+        bool changed = false;
+        foreach (JsonNode? wrapperNode in eventArray)
+        {
+            if (wrapperNode is not JsonObject wrapper || wrapper["hooks"] is not JsonArray innerHooks)
+            {
+                continue;
+            }
+
+            foreach (JsonNode? hookNode in innerHooks)
+            {
+                if (hookNode is not JsonObject hookObj
+                    || !TryGetString(hookObj, "command", out string? cmd)
+                    || !IsIslaHookCommand(cmd))
+                {
+                    continue;
+                }
+
+                if (!TryGetInt32(hookObj, "timeout", out int timeout) || timeout != PermissionRequestTimeoutSeconds)
+                {
+                    hookObj["timeout"] = PermissionRequestTimeoutSeconds;
+                    changed = true;
+                }
+            }
+        }
+
+        if (!changed)
+        {
+            return false;
+        }
+
+        updatedJson = root.ToJsonString(SerializerOptions);
+        return true;
+    }
+
+    /// <summary>
     /// Returns <see langword="true"/> when the given Claude settings JSON contains at least one
     /// Isla hook entry. Never throws on empty or malformed JSON.
     /// </summary>
@@ -222,7 +278,7 @@ public static class ClaudeHooksMerger
                 {
                     hookObj["type"] = "command";
                     hookObj["command"] = normalizedPath;
-                    hookObj["timeout"] = HookTimeoutSeconds;
+                    hookObj["timeout"] = TimeoutFor(eventName);
 
                     if (innerHooks.Count == 1)
                     {
@@ -266,7 +322,7 @@ public static class ClaudeHooksMerger
                 {
                     ["type"] = "command",
                     ["command"] = normalizedPath,
-                    ["timeout"] = HookTimeoutSeconds
+                    ["timeout"] = TimeoutFor(eventName)
                 }
             };
 
@@ -304,9 +360,25 @@ public static class ClaudeHooksMerger
         return root;
     }
 
+    private static int TimeoutFor(string eventName) =>
+        string.Equals(eventName, PermissionRequestEvent, StringComparison.Ordinal)
+            ? PermissionRequestTimeoutSeconds
+            : HookTimeoutSeconds;
+
     private static bool TryGetString(JsonObject obj, string propertyName, out string? value)
     {
         value = null;
+        if (obj[propertyName] is not JsonValue jsonValue)
+        {
+            return false;
+        }
+
+        return jsonValue.TryGetValue(out value);
+    }
+
+    private static bool TryGetInt32(JsonObject obj, string propertyName, out int value)
+    {
+        value = 0;
         if (obj[propertyName] is not JsonValue jsonValue)
         {
             return false;

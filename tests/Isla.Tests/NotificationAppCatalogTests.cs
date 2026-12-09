@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Json.Nodes;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Isla.Hook;
@@ -246,5 +247,124 @@ public sealed class NotificationAppCatalogTests : IDisposable
         var codex = Assert.Single(catalog, c => c.CanonicalKey == "codex");
         Assert.Same(codexIcon, codex.Icon);
         Assert.True(codex.HasIcon);
+    }
+
+    [Fact]
+    public void EnsurePermissionTimeout_updates_an_old_5s_entry_and_leaves_a_correct_one_untouched()
+    {
+        var claudePath = Path.Combine(_tempDir, ".claude", "settings.json");
+        var agPath = Path.Combine(_tempDir, ".gemini", "config", "hooks.json");
+        Directory.CreateDirectory(Path.GetDirectoryName(claudePath)!);
+
+        const string oldJson = """
+            {
+              "model": "opus",
+              "hooks": {
+                "Stop": [
+                  {
+                    "hooks": [
+                      {
+                        "type": "command",
+                        "command": "C:/Isla/Isla.Hook.exe",
+                        "timeout": 5
+                      }
+                    ]
+                  }
+                ],
+                "PermissionRequest": [
+                  {
+                    "matcher": "*",
+                    "hooks": [
+                      {
+                        "type": "command",
+                        "command": "C:/tools/orca-agent-hook.exe",
+                        "timeout": 5
+                      }
+                    ]
+                  },
+                  {
+                    "matcher": "*",
+                    "hooks": [
+                      {
+                        "type": "command",
+                        "command": "C:/Isla/Isla.Hook.exe",
+                        "timeout": 5
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+            """;
+        File.WriteAllText(claudePath, oldJson, new UTF8Encoding(false));
+
+        var controller = new FileAiHookController(claudePath, agPath, () => null);
+
+        Assert.True(controller.EnsurePermissionTimeout(out var err));
+        Assert.Null(err);
+        Assert.True(File.Exists(claudePath + ".bak"));
+        Assert.Equal(oldJson, File.ReadAllText(claudePath + ".bak", Encoding.UTF8));
+
+        var updatedRoot = JsonNode.Parse(File.ReadAllText(claudePath, Encoding.UTF8))!.AsObject();
+        Assert.Equal("opus", updatedRoot["model"]!.GetValue<string>());
+        var permArray = updatedRoot["hooks"]!["PermissionRequest"]!.AsArray();
+        Assert.Equal(5, permArray[0]!["hooks"]![0]!["timeout"]!.GetValue<int>());
+        Assert.Equal(330, permArray[1]!["hooks"]![0]!["timeout"]!.GetValue<int>());
+        Assert.Equal(5, updatedRoot["hooks"]!["Stop"]![0]!["hooks"]![0]!["timeout"]!.GetValue<int>());
+
+        // Already 330s: must not rewrite the file, create .bak, or bump mtime.
+        File.Delete(claudePath + ".bak");
+        var before = File.ReadAllText(claudePath, Encoding.UTF8);
+        var fixedWriteTime = new DateTime(2026, 12, 1, 12, 0, 0, DateTimeKind.Utc);
+        File.SetLastWriteTimeUtc(claudePath, fixedWriteTime);
+
+        Assert.True(controller.EnsurePermissionTimeout(out var secondErr));
+        Assert.Null(secondErr);
+        Assert.False(File.Exists(claudePath + ".bak"));
+        Assert.Equal(before, File.ReadAllText(claudePath, Encoding.UTF8));
+        Assert.Equal(fixedWriteTime, File.GetLastWriteTimeUtc(claudePath));
+    }
+
+    [Fact]
+    public void EnsurePermissionTimeout_leaves_missing_or_unhooked_settings_untouched()
+    {
+        var claudePath = Path.Combine(_tempDir, ".claude", "settings.json");
+        var agPath = Path.Combine(_tempDir, ".gemini", "config", "hooks.json");
+        var controller = new FileAiHookController(claudePath, agPath, () => null);
+
+        Assert.True(controller.EnsurePermissionTimeout(out var missingErr));
+        Assert.Null(missingErr);
+        Assert.False(File.Exists(claudePath));
+
+        Directory.CreateDirectory(Path.GetDirectoryName(claudePath)!);
+        const string unrelatedJson = """
+            {
+              // user comment
+              "model": "opus",
+              "hooks": {
+                "PermissionRequest": [
+                  {
+                    "matcher": "*",
+                    "hooks": [
+                      {
+                        "type": "command",
+                        "command": "C:/tools/other.exe",
+                        "timeout": 5
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+            """;
+        File.WriteAllText(claudePath, unrelatedJson, new UTF8Encoding(false));
+        var fixedWriteTime = new DateTime(2026, 12, 1, 12, 0, 0, DateTimeKind.Utc);
+        File.SetLastWriteTimeUtc(claudePath, fixedWriteTime);
+
+        Assert.True(controller.EnsurePermissionTimeout(out var unrelatedErr));
+        Assert.Null(unrelatedErr);
+        Assert.False(File.Exists(claudePath + ".bak"));
+        Assert.Equal(unrelatedJson, File.ReadAllText(claudePath, Encoding.UTF8));
+        Assert.Equal(fixedWriteTime, File.GetLastWriteTimeUtc(claudePath));
     }
 }

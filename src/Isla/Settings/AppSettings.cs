@@ -41,6 +41,12 @@ public sealed class AppSettings
     /// </summary>
     public bool? AiSessionAlerts { get; set; }
 
+    /// <summary>
+    /// Allow approving or denying Claude's permission requests directly from the island.
+    /// On by default; <see cref="SettingsService"/> normalizes null to true when loading.
+    /// </summary>
+    public bool? ApproveFromIsland { get; set; }
+
     /// <summary>Every widget, in display order, each on or off.</summary>
     public List<WidgetSetting> Widgets { get; set; } = WidgetIds.DefaultOrder.Select(id => new WidgetSetting { Id = id }).ToList();
 

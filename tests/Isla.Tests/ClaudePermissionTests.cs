@@ -1,8 +1,10 @@
 using System.Text.Json;
 using Isla.Audio;
+using Isla.Hook;
 using Isla.Settings;
 using Isla.Widgets.Claude;
 using Isla.Widgets.ClockBattery;
+using Isla.Widgets.General;
 
 namespace Isla.Tests;
 
@@ -256,6 +258,25 @@ public class ClaudePermissionTests
     }
 
     [Fact]
+    public void Disabling_clears_existing_pending_requests_and_answers_none()
+    {
+        var vm = Make();
+        var r1 = new Request("r1", "s1", summary: "git status");
+        var r2 = new Request("r2", "s2", summary: "dotnet test");
+        source.Request(r1.Pending);
+        source.Request(r2.Pending);
+
+        Assert.NotNull(vm.LatestPermission);
+
+        vm.IsApproveEnabled = false;
+
+        Assert.Equal("none", r1.Decision);
+        Assert.Equal("none", r2.Decision);
+        Assert.All(vm.Sessions, s => Assert.Empty(s.PendingPermissions));
+        Assert.Null(vm.LatestPermission);
+    }
+
+    [Fact]
     public void Dismissing_a_session_answers_its_requests_none()
     {
         var vm = Make();
@@ -279,5 +300,61 @@ public class ClaudePermissionTests
 
         Assert.Empty(vm.Sessions);
         Assert.Equal("none", r.Decision);
+    }
+
+    private sealed class FakeHookController : IAiHookController
+    {
+        public bool ClaudeConnected { get; set; }
+        public int EnsureCalls { get; private set; }
+        public bool SupportsHooks(string canonicalKey) => canonicalKey == HookFraming.DefaultAgent;
+        public bool IsConnected(string canonicalKey) => canonicalKey == HookFraming.DefaultAgent && ClaudeConnected;
+        public bool Connect(string canonicalKey, out string? error) { error = null; return true; }
+        public bool Disconnect(string canonicalKey, out string? error) { error = null; return true; }
+        public bool EnsurePermissionTimeout(out string? error)
+        {
+            error = null;
+            EnsureCalls++;
+            return true;
+        }
+    }
+
+    [Fact]
+    public void App_sync_ensures_timeout_on_startup_and_when_switched_on_and_disables_immediately()
+    {
+        var vm = Make();
+        var hooks = new FakeHookController { ClaudeConnected = true };
+        var settings = new AppSettings();
+
+        // Startup with default (null -> true) and connected hooks: ensures timeout.
+        App.SyncClaudeApproval(settings, vm, hooks, onStartup: true);
+        Assert.True(vm.IsApproveEnabled);
+        Assert.Equal(1, hooks.EnsureCalls);
+
+        // Unrelated re-apply while already on: no extra timeout check.
+        App.SyncClaudeApproval(settings, vm, hooks);
+        Assert.Equal(1, hooks.EnsureCalls);
+
+        // Pending request gets "none" as soon as switch turns off.
+        var r = new Request("r1", "s1");
+        source.Request(r.Pending);
+        settings.ApproveFromIsland = false;
+        App.SyncClaudeApproval(settings, vm, hooks);
+        Assert.False(vm.IsApproveEnabled);
+        Assert.Equal("none", r.Decision);
+        Assert.Equal(1, hooks.EnsureCalls);
+
+        // Turning switch back on ensures timeout again when connected.
+        settings.ApproveFromIsland = true;
+        App.SyncClaudeApproval(settings, vm, hooks);
+        Assert.True(vm.IsApproveEnabled);
+        Assert.Equal(2, hooks.EnsureCalls);
+
+        // Not connected -> never calls EnsurePermissionTimeout.
+        hooks.ClaudeConnected = false;
+        settings.ApproveFromIsland = false;
+        App.SyncClaudeApproval(settings, vm, hooks);
+        settings.ApproveFromIsland = true;
+        App.SyncClaudeApproval(settings, vm, hooks);
+        Assert.Equal(2, hooks.EnsureCalls);
     }
 }

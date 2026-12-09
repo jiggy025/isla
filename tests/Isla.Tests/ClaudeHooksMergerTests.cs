@@ -114,7 +114,8 @@ public sealed class ClaudeHooksMergerTests : IDisposable
             Assert.Equal("*", wrapper["matcher"]!.GetValue<string>());
             Assert.Equal("command", hook["type"]!.GetValue<string>());
             Assert.Equal("D:/Isla/bin/Isla.Hook.exe", hook["command"]!.GetValue<string>());
-            Assert.Equal(5, hook["timeout"]!.GetValue<int>());
+            int expectedTimeout = eventName == "PermissionRequest" ? 330 : 5;
+            Assert.Equal(expectedTimeout, hook["timeout"]!.GetValue<int>());
         }
     }
 
@@ -152,6 +153,34 @@ public sealed class ClaudeHooksMergerTests : IDisposable
             Assert.True(hooks.ContainsKey(eventName));
             Assert.Single(FindHooksByCommand(hooks[eventName]!.AsArray(), "Isla.Hook.exe"));
         }
+    }
+
+    [Fact]
+    public void Merge_gives_PermissionRequest_a_330s_timeout_and_others_5s()
+    {
+        string merged = ClaudeHooksMerger.Merge("{}", @"C:\App\Isla.Hook.exe");
+        var hooks = JsonNode.Parse(merged)!["hooks"]!.AsObject();
+
+        var permHook = Assert.Single(FindHooksByCommand(hooks["PermissionRequest"]!.AsArray(), "Isla.Hook.exe"));
+        Assert.Equal(330, permHook["timeout"]!.GetValue<int>());
+
+        foreach (string eventName in ClaudeHooksMerger.UnmatchedEvents.Concat(ClaudeHooksMerger.MatchedEvents))
+        {
+            if (eventName == "PermissionRequest")
+            {
+                continue;
+            }
+
+            var otherHook = Assert.Single(FindHooksByCommand(hooks[eventName]!.AsArray(), "Isla.Hook.exe"));
+            Assert.Equal(5, otherHook["timeout"]!.GetValue<int>());
+        }
+
+        // Re-merging an old 5s PermissionRequest entry upgrades its timeout to 330s in-place.
+        permHook["timeout"] = 5;
+        string upgraded = ClaudeHooksMerger.Merge(JsonNode.Parse(merged)!.ToJsonString(), @"C:\App\Isla.Hook.exe");
+        var upgradedHooks = JsonNode.Parse(upgraded)!["hooks"]!.AsObject();
+        var upgradedPerm = Assert.Single(FindHooksByCommand(upgradedHooks["PermissionRequest"]!.AsArray(), "Isla.Hook.exe"));
+        Assert.Equal(330, upgradedPerm["timeout"]!.GetValue<int>());
     }
 
     [Fact]

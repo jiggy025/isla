@@ -118,6 +118,8 @@ public class XamlHygieneTests
 
         var settingsPath = Path.Combine(SourceRoot(), "Settings", "SettingsWindow.xaml");
         var settingsXaml = File.ReadAllText(settingsPath, Encoding.UTF8);
+        Assert.Contains("ApproveFromIsland", settingsXaml);
+        Assert.Contains("Approve Claude's requests from the island", settingsXaml);
         Assert.Contains("AiShowRemainingPercent", settingsXaml);
         Assert.Contains("AiBackgroundProbeEnabled", settingsXaml);
         Assert.Contains("ShowWelcomeCommand", settingsXaml);

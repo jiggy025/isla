@@ -67,11 +67,33 @@ public sealed class ClaudeCodeWidgetViewModel : ObservableObject, IWidget, IPeek
 
     public bool IsAlertingEnabled { get; set; } = true;
 
+    private bool isApproveEnabled = true;
+
     /// <summary>
     /// When false, permission requests get no Approve/Deny row: they are answered "none" at once
-    /// so Claude falls back to its normal terminal prompt. Set from settings by the app.
+    /// so Claude falls back to its normal prompt. Disabling while requests are waiting answers them
+    /// immediately. Set from settings by the app.
     /// </summary>
-    public bool IsApproveEnabled { get; set; } = true;
+    public bool IsApproveEnabled
+    {
+        get => isApproveEnabled;
+        set
+        {
+            if (isApproveEnabled == value)
+            {
+                return;
+            }
+
+            isApproveEnabled = value;
+            if (!value)
+            {
+                foreach (var session in Sessions)
+                {
+                    ClearPending(session);
+                }
+            }
+        }
+    }
 
     public IRelayCommand<ClaudeSessionViewModel> DismissCommand { get; }
 

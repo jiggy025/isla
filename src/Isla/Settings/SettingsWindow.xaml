@@ -673,6 +673,18 @@
 
                                 <DockPanel>
                                     <CheckBox DockPanel.Dock="Right" Style="{StaticResource IslaToggle}"
+                                              IsChecked="{Binding ApproveFromIsland}" />
+                                    <StackPanel Margin="0,0,14,0">
+                                        <TextBlock Text="Approve Claude's requests from the island" Style="{StaticResource RowTitle}" />
+                                        <TextBlock Text="Show Approve and Deny buttons on the island for Claude Desktop requests. Off always uses Claude's prompt."
+                                                   Style="{StaticResource Hint}" />
+                                    </StackPanel>
+                                </DockPanel>
+
+                                <Border Style="{StaticResource CardDivider}" />
+
+                                <DockPanel>
+                                    <CheckBox DockPanel.Dock="Right" Style="{StaticResource IslaToggle}"
                                               IsChecked="{Binding AiLimitPeeksEnabled}" />
                                     <StackPanel Margin="0,0,14,0">
                                         <TextBlock Text="Peek at 80% &amp; 100% limits" Style="{StaticResource RowTitle}" />

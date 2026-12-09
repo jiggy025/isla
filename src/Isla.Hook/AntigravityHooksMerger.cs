@@ -8,7 +8,8 @@ namespace Isla.Hook;
 /// in <c>~/.gemini/config/hooks.json</c> while preserving all sibling hook groups untouched.
 /// Per Antigravity's hooks schema, <c>SessionStart</c>, <c>PreInvocation</c>, and <c>Stop</c>
 /// use flat handler arrays while <c>PostToolUse</c> uses a matcher-grouped array.
-/// <c>PreToolUse</c> is deliberately omitted so Isla never gates, blocks, or overrides tool permissions.
+/// <c>PreToolUse</c> is deliberately omitted: Isla never decides tool permissions on its own
+/// (Antigravity stays observe-only; for Claude, Isla only relays the user's click via <c>PermissionRequest</c> when enabled).
 /// </summary>
 public static class AntigravityHooksMerger
 {

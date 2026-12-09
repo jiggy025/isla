@@ -494,6 +494,16 @@ public sealed class SettingsViewModel : ObservableObject
         set => Change(AiSessionAlerts != value, () => settings.AiSessionAlerts = value);
     }
 
+    /// <summary>
+    /// Show Approve / Deny buttons on the island for Claude Desktop permission requests.
+    /// Unset means on (see SettingsService).
+    /// </summary>
+    public bool ApproveFromIsland
+    {
+        get => settings.ApproveFromIsland ?? true;
+        set => Change(ApproveFromIsland != value, () => settings.ApproveFromIsland = value);
+    }
+
     public bool AiLimitPeeksEnabled
     {
         get => settings.AiLimits.LimitPeeksEnabled;

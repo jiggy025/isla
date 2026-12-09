@@ -14,6 +14,7 @@ public interface IAiHookController
     bool IsConnected(string canonicalKey);
     bool Connect(string canonicalKey, out string? error);
     bool Disconnect(string canonicalKey, out string? error);
+    bool EnsurePermissionTimeout(out string? error);
 }
 
 public sealed class FileAiHookController : IAiHookController
@@ -132,6 +133,37 @@ public sealed class FileAiHookController : IAiHookController
 
             File.Copy(path, path + ".bak", overwrite: true);
             AtomicFile.WriteAllText(path, cleanedJson, Utf8NoBom);
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException)
+        {
+            error = ex.Message;
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Ensures Isla's <c>PermissionRequest</c> hook entry in <c>~/.claude/settings.json</c>
+    /// has the 330 s timeout. Leaves missing, unhooked, or already-330 s files untouched.
+    /// </summary>
+    public bool EnsurePermissionTimeout(out string? error)
+    {
+        error = null;
+        if (!File.Exists(claudeSettingsPath))
+        {
+            return true;
+        }
+
+        try
+        {
+            var existingJson = File.ReadAllText(claudeSettingsPath, Encoding.UTF8);
+            if (!ClaudeHooksMerger.TryEnsurePermissionTimeout(existingJson, out var updatedJson))
+            {
+                return true;
+            }
+
+            File.Copy(claudeSettingsPath, claudeSettingsPath + ".bak", overwrite: true);
+            AtomicFile.WriteAllText(claudeSettingsPath, updatedJson, Utf8NoBom);
             return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException)

@@ -62,6 +62,7 @@ public partial class App : Application
     private ClaudePipeServer? claudePipe;
     private ClaudeCodeWidgetViewModel? claude;
     private DispatcherTimer? claudePruneTimer;
+    private FileAiHookController? aiHookController;
     private FileAiStatusLineController? aiStatusLineController;
     private ProcessAiLimitsCliProber? aiCliProber;
     private AiLimitsWidgetViewModel? aiLimits;
@@ -182,7 +183,10 @@ public partial class App : Application
         StartInboxAgeTicks(inbox);
 
         claudePipe = new ClaudePipeServer(ClaudePipeServer.DefaultPipeName, errorLog);
-        claude = new ClaudeCodeWidgetViewModel(claudePipe, systemClock, soundPlayer, () => settings.AlertSound);
+        claude = new ClaudeCodeWidgetViewModel(claudePipe, systemClock, soundPlayer, () => settings.AlertSound)
+        {
+            IsApproveEnabled = settings.ApproveFromIsland ?? true,
+        };
 
         var statusLineController = new FileAiStatusLineController();
         var aiLimitsEnabledAtStart = settings.Widgets.Any(w => w.Id == WidgetIds.AiLimits && w.Enabled);
@@ -217,7 +221,9 @@ public partial class App : Application
         // Construct on the WPF UI thread so WINEVENT_OUTOFCONTEXT delivers callbacks directly on it.
         recentApps = new Win32RecentAppsTracker(errorLog);
         var notificationCatalog = new WindowsNotificationAppCatalog(recentApps);
-        var aiHookController = new FileAiHookController();
+        var hookController = new FileAiHookController();
+        aiHookController = hookController;
+        SyncClaudeApproval(settings, claude, hookController, onStartup: true);
         general = new GeneralSpaceViewModel(
             clock,
             recentApps,
@@ -227,7 +233,7 @@ public partial class App : Application
             BytesToImage,
             settings.GeneralApps,
             notificationCatalog,
-            aiHookController,
+            hookController,
             shellLauncher,
             WindowsNotificationAppCatalog.TryLoadIconFromPath,
             aumid => ShellMediaAppLookup.Lookup(aumid)?.Icon);
@@ -506,6 +512,7 @@ public partial class App : Application
             if (claude is not null)
             {
                 claude.IsAlertingEnabled = aiSessionAlerts;
+                SyncClaudeApproval(s, claude, aiHookController);
             }
             if (aiLimits is not null)
             {
@@ -526,6 +533,27 @@ public partial class App : Application
         if (save)
         {
             settingsService.Save(s);
+        }
+    }
+
+    internal static void SyncClaudeApproval(
+        AppSettings s,
+        ClaudeCodeWidgetViewModel? claude,
+        IAiHookController? hooks,
+        bool onStartup = false)
+    {
+        var approveFromIsland = s.ApproveFromIsland ?? true;
+        var turnedOn = claude is not null && approveFromIsland && !claude.IsApproveEnabled;
+        if (claude is not null)
+        {
+            claude.IsApproveEnabled = approveFromIsland;
+        }
+
+        if ((onStartup ? approveFromIsland : turnedOn)
+            && hooks is not null
+            && hooks.IsConnected(HookFraming.DefaultAgent))
+        {
+            hooks.EnsurePermissionTimeout(out _);
         }
     }
 

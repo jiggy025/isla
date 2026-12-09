@@ -4,8 +4,9 @@ namespace Isla.Hook;
 
 /// <summary>
 /// Entry point invoked by Claude Code hooks. Reads hook JSON from stdin,
-/// forwards a compact line to Isla's named pipe, and always exits 0 so
-/// Claude Code is never blocked (exit code 2 blocks prompts/tools).
+/// forwards a compact line to Isla's named pipe (for Claude Desktop <c>PermissionRequest</c>,
+/// relaying the user's Approve/Deny click on stdout when enabled), and always exits 0 so
+/// Claude Code is never blocked on Isla (exit code 2 blocks prompts/tools).
 /// Also provides <c>--preview-hooks</c>, <c>--install-hooks</c>, and
 /// <c>--remove-hooks</c> for safe, idempotent <c>~/.claude/settings.json</c> setup.
 /// </summary>

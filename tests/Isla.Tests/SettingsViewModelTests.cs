@@ -560,4 +560,43 @@ public class SettingsViewModelTests
         vm.ManageLicenseCommand.Execute(null);
         Assert.Equal(1, managed);
     }
+
+    [Fact]
+    public void Approve_switch_defaults_on_and_saves()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "IslaApproveSettingTests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var svc = new SettingsService(dir);
+            var loaded = svc.Load();
+            Assert.True(loaded.ApproveFromIsland);
+
+            var savedCount = 0;
+            var vm = new SettingsViewModel(loaded, startup, [Display2, Display1], s =>
+            {
+                savedCount++;
+                svc.Save(s);
+            });
+
+            Assert.True(vm.ApproveFromIsland);
+
+            vm.ApproveFromIsland = false;
+            Assert.False(loaded.ApproveFromIsland);
+            Assert.Equal(1, savedCount);
+            Assert.False(svc.Load().ApproveFromIsland);
+
+            vm.ApproveFromIsland = false; // no change, no extra save
+            Assert.Equal(1, savedCount);
+
+            vm.ApproveFromIsland = true;
+            Assert.True(loaded.ApproveFromIsland);
+            Assert.Equal(2, savedCount);
+            Assert.True(svc.Load().ApproveFromIsland);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
 }

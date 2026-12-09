@@ -409,4 +409,19 @@ public sealed class SettingsServiceTests : IDisposable
         var profiles = Assert.Single(widgets, w => w.Id == "pro.profiles");
         Assert.False(profiles.Enabled); // new module default enabled respected
     }
+
+    [Fact]
+    public void Load_defaults_approve_from_island_to_true_and_normalizes_null()
+    {
+        Assert.True(new SettingsService(tempDir).Load().ApproveFromIsland);
+
+        File.WriteAllText(SettingsFile, "{ \"Shape\": \"Floating\" }");
+        Assert.True(new SettingsService(tempDir).Load().ApproveFromIsland);
+
+        File.WriteAllText(SettingsFile, "{ \"ApproveFromIsland\": null }");
+        Assert.True(new SettingsService(tempDir).Load().ApproveFromIsland);
+
+        File.WriteAllText(SettingsFile, "{ \"ApproveFromIsland\": false }");
+        Assert.False(new SettingsService(tempDir).Load().ApproveFromIsland);
+    }
 }

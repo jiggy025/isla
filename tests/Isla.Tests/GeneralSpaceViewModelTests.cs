@@ -161,6 +161,12 @@ public sealed class GeneralSpaceViewModelTests : IDisposable
             Connected.Remove(canonicalKey);
             return true;
         }
+
+        public bool EnsurePermissionTimeout(out string? error)
+        {
+            error = null;
+            return true;
+        }
     }
 
     private sealed class FakeProcessLauncher : IProcessLauncher
