@@ -45,7 +45,7 @@ public sealed class GeneralSpaceTileViewModel : ObservableObject
         SortTimestamp = sortTimestamp;
         PeekItems = peekItems;
         // Working sessions are listed but don't count: the badge means "something to look at".
-        BadgeCount = peekItems.Count(p => !p.IsWorking);
+        BadgeCount = peekItems.Count(p => !p.IsWorking && !p.IsPermissionRequest);
         BadgeText = AppTileMatcher.FormatBadge(BadgeCount);
         TooltipText = tooltipText;
         IsAddTile = isAddTile;

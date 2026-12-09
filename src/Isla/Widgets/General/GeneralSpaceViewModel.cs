@@ -502,7 +502,7 @@ public sealed class GeneralSpaceViewModel : ObservableObject, IWidget
 
     private void DismissPeekItem(GeneralPeekItemViewModel? item)
     {
-        if (item is null)
+        if (item is null || !item.CanDismiss)
         {
             return;
         }
@@ -733,6 +733,7 @@ public sealed class GeneralSpaceViewModel : ObservableObject, IWidget
     /// <summary>Sessions shown in a tile's list: needs you, working, or finished and not yet seen.</summary>
     private bool IsListable(ClaudeSessionViewModel session) =>
         session.Status is ClaudeSessionStatus.NeedsYou or ClaudeSessionStatus.Working
+        || session.PendingPermissions.Count > 0
         || (session.Status == ClaudeSessionStatus.Done && unreadFinishedSessionKeys.Contains(SessionKey(session)));
 
     private void MergeAiSessions(Dictionary<string, TileDraft> drafts)
@@ -768,6 +769,12 @@ public sealed class GeneralSpaceViewModel : ObservableObject, IWidget
             draft.ListedAiSessions.Count + draft.Notifications.Count);
         foreach (var session in draft.ListedAiSessions)
         {
+            // One row per pending request, before the session's own row.
+            for (var i = 0; i < session.PendingPermissions.Count; i++)
+            {
+                peekItems.Add(GeneralPeekItemViewModel.FromPermissionRequest(session, session.PendingPermissions[i], i));
+            }
+
             peekItems.Add(GeneralPeekItemViewModel.FromClaudeSession(session));
         }
 
@@ -814,7 +821,7 @@ public sealed class GeneralSpaceViewModel : ObservableObject, IWidget
         for (var i = 0; i < peekItems.Count; i++)
         {
             // Only badge items order badged tiles; a busy working session mustn't make its tile jump around.
-            if (!peekItems[i].IsWorking && peekItems[i].Timestamp > sortTimestamp)
+            if (!peekItems[i].IsWorking && !peekItems[i].IsPermissionRequest && peekItems[i].Timestamp > sortTimestamp)
             {
                 sortTimestamp = peekItems[i].Timestamp;
             }
@@ -927,6 +934,18 @@ public sealed class GeneralSpaceViewModel : ObservableObject, IWidget
             return timeCmp;
         }
 
+        var groupCmp = string.Compare(a.GroupKey, b.GroupKey, StringComparison.Ordinal);
+        if (groupCmp != 0)
+        {
+            return groupCmp;
+        }
+
+        var partCmp = a.GroupPart.CompareTo(b.GroupPart);
+        if (partCmp != 0)
+        {
+            return partCmp;
+        }
+
         return string.Compare(a.Key, b.Key, StringComparison.Ordinal);
     }
 
@@ -1026,6 +1045,7 @@ public sealed class GeneralSpaceViewModel : ObservableObject, IWidget
         if (observedClaudeSessions.Add(session))
         {
             session.PropertyChanged += OnClaudeSessionPropertyChanged;
+            session.PendingPermissions.CollectionChanged += OnClaudePendingPermissionsChanged;
         }
     }
 
@@ -1034,8 +1054,13 @@ public sealed class GeneralSpaceViewModel : ObservableObject, IWidget
         if (observedClaudeSessions.Remove(session))
         {
             session.PropertyChanged -= OnClaudeSessionPropertyChanged;
+            session.PendingPermissions.CollectionChanged -= OnClaudePendingPermissionsChanged;
         }
     }
+
+    // A request arrived or was answered: its row must appear or go away.
+    private void OnClaudePendingPermissionsChanged(object? sender, NotifyCollectionChangedEventArgs e) =>
+        RebuildTiles();
 
     private void SyncAllObservedClaudeSessions()
     {
@@ -1057,6 +1082,7 @@ public sealed class GeneralSpaceViewModel : ObservableObject, IWidget
             if (observedClaudeSessions.Add(session))
             {
                 session.PropertyChanged += OnClaudeSessionPropertyChanged;
+                session.PendingPermissions.CollectionChanged += OnClaudePendingPermissionsChanged;
                 TrackClaudeStatusTransition(session);
             }
         }

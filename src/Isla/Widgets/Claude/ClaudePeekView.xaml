@@ -2,22 +2,69 @@
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              Foreground="{DynamicResource IslaForeground}">
-    <!-- Brief peek when a Claude Code session needs attention. -->
-    <DockPanel VerticalAlignment="Center"
-               DataContext="{Binding LatestPeek}"
-               Visibility="{Binding Converter={StaticResource NullToCollapsed}}">
-        <Ellipse DockPanel.Dock="Left" Width="10" Height="10" Fill="#FFF59E0B"
-                 VerticalAlignment="Center" Margin="4,0,12,0" />
-        <TextBlock DockPanel.Dock="Right" Text="{Binding AgentDisplayName}" FontSize="10"
-                   Foreground="{DynamicResource IslaForeground}" Opacity="0.5"
-                   VerticalAlignment="Center" Margin="8,0,0,0" />
-        <StackPanel VerticalAlignment="Center">
-            <TextBlock Text="{Binding ProjectName}" FontSize="14" FontWeight="SemiBold"
-                       Foreground="{DynamicResource IslaForeground}"
-                       TextTrimming="CharacterEllipsis" />
-            <TextBlock Text="{Binding Detail}" FontSize="12"
-                       Foreground="{DynamicResource IslaForeground}" Opacity="0.7"
-                       TextTrimming="CharacterEllipsis" />
-        </StackPanel>
-    </DockPanel>
+    <Grid>
+        <!-- Brief peek when a Claude Code session needs attention (shown when no request is waiting). -->
+        <Grid>
+            <Grid.Style>
+                <Style TargetType="Grid">
+                    <Setter Property="Visibility" Value="Collapsed" />
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding LatestPermission}" Value="{x:Null}">
+                            <Setter Property="Visibility" Value="Visible" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </Grid.Style>
+            <DockPanel VerticalAlignment="Center"
+                       DataContext="{Binding LatestPeek}"
+                       Visibility="{Binding Converter={StaticResource NullToCollapsed}}">
+                <Ellipse DockPanel.Dock="Left" Width="10" Height="10" Fill="#FFF59E0B"
+                         VerticalAlignment="Center" Margin="4,0,12,0" />
+                <TextBlock DockPanel.Dock="Right" Text="{Binding AgentDisplayName}" FontSize="10"
+                           Foreground="{DynamicResource IslaForeground}" Opacity="0.5"
+                           VerticalAlignment="Center" Margin="8,0,0,0" />
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="{Binding ProjectName}" FontSize="14" FontWeight="SemiBold"
+                               Foreground="{DynamicResource IslaForeground}"
+                               TextTrimming="CharacterEllipsis" />
+                    <TextBlock Text="{Binding Detail}" FontSize="12"
+                               Foreground="{DynamicResource IslaForeground}" Opacity="0.7"
+                               TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+            </DockPanel>
+        </Grid>
+
+        <!-- A permission request is waiting: show exactly what, with Approve / Deny. -->
+        <DockPanel VerticalAlignment="Center"
+                   DataContext="{Binding LatestPermission}"
+                   Visibility="{Binding Converter={StaticResource NullToCollapsed}}">
+            <Ellipse DockPanel.Dock="Left" Width="10" Height="10" Fill="#FFF59E0B"
+                     VerticalAlignment="Top" Margin="4,4,12,0" />
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal"
+                        VerticalAlignment="Center" Margin="8,0,0,0">
+                <Button Content="Deny"
+                        Style="{StaticResource IslaPillButton}"
+                        Command="{Binding DenyCommand}"
+                        Margin="0,0,6,0" />
+                <Button Content="Approve"
+                        Style="{StaticResource IslaPillButton}"
+                        Command="{Binding ApproveCommand}"
+                        Visibility="{Binding CanApprove, Converter={StaticResource BoolToVis}}" />
+            </StackPanel>
+            <ScrollViewer VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Disabled"
+                          VerticalAlignment="Center">
+                <StackPanel>
+                    <TextBlock FontSize="14" FontWeight="SemiBold"
+                               Foreground="{DynamicResource IslaForeground}"
+                               TextWrapping="Wrap">
+                        <Run Text="{Binding ToolName, Mode=OneWay}" /><Run Text=": " /><Run Text="{Binding Summary, Mode=OneWay}" />
+                    </TextBlock>
+                    <TextBlock Text="{Binding Cwd}" FontSize="12"
+                               Foreground="{DynamicResource IslaForeground}" Opacity="0.7"
+                               TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+            </ScrollViewer>
+        </DockPanel>
+    </Grid>
 </UserControl>

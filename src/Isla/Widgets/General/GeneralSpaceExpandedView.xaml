@@ -364,7 +364,8 @@
                                                 Margin="4,0,0,0"
                                                 Command="{Binding DataContext.DismissPeekItemCommand, ElementName=Root}"
                                                 CommandParameter="{Binding}"
-                                                ToolTip="Dismiss" />
+                                                ToolTip="Dismiss"
+                                                Visibility="{Binding CanDismiss, Converter={StaticResource BoolToVis}}" />
 
                                         <Ellipse DockPanel.Dock="Left"
                                                  Width="5" Height="5"
@@ -376,14 +377,39 @@
                                         <StackPanel VerticalAlignment="Center">
                                             <TextBlock Text="{Binding Title}"
                                                        FontSize="11" FontWeight="SemiBold"
-                                                       Foreground="{DynamicResource IslaForeground}"
-                                                       TextTrimming="CharacterEllipsis" />
+                                                       Foreground="{DynamicResource IslaForeground}">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+                                                        <Style.Triggers>
+                                                            <!-- A request's command is never cut: it wraps. -->
+                                                            <DataTrigger Binding="{Binding IsPermissionRequest}" Value="True">
+                                                                <Setter Property="TextTrimming" Value="None" />
+                                                                <Setter Property="TextWrapping" Value="Wrap" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
                                             <TextBlock Text="{Binding Body}"
                                                        FontSize="10"
                                                        Foreground="{DynamicResource IslaForeground}"
                                                        Opacity="0.65"
                                                        TextTrimming="CharacterEllipsis"
                                                        Visibility="{Binding HasBody, Converter={StaticResource BoolToVis}}" />
+                                            <StackPanel Orientation="Horizontal"
+                                                        HorizontalAlignment="Right"
+                                                        Margin="0,3,0,0"
+                                                        Visibility="{Binding IsPermissionRequest, Converter={StaticResource BoolToVis}}">
+                                                <Button Content="Deny"
+                                                        Style="{StaticResource IslaPillButton}"
+                                                        Command="{Binding Request.DenyCommand}"
+                                                        Margin="0,0,6,0" />
+                                                <Button Content="Approve"
+                                                        Style="{StaticResource IslaPillButton}"
+                                                        Command="{Binding Request.ApproveCommand}"
+                                                        Visibility="{Binding Request.CanApprove, Converter={StaticResource BoolToVis}}" />
+                                            </StackPanel>
                                         </StackPanel>
                                     </DockPanel>
                                 </Button>

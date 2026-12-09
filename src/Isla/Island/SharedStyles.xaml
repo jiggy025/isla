@@ -54,6 +54,32 @@
         </Setter>
     </Style>
 
+    <!-- Small pill button: the same look as the General list header's "Open" button. -->
+    <Style x:Key="IslaPillButton" TargetType="Button">
+        <Setter Property="Foreground" Value="{DynamicResource IslaForeground}" />
+        <Setter Property="FontSize" Value="10.5" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Bg"
+                            Background="{DynamicResource IslaSubtle}"
+                            CornerRadius="8"
+                            Padding="8,2">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bg" Property="Background" Value="{DynamicResource IslaTrack}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <!-- Small pill-shaped "pick one" chip (used as a RadioButton). -->
     <Style x:Key="IslaChip" TargetType="RadioButton">
         <Setter Property="Foreground" Value="{DynamicResource IslaForeground}" />

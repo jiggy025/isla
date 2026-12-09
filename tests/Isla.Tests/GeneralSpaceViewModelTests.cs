@@ -38,8 +38,9 @@ public sealed class GeneralSpaceViewModelTests : IDisposable
     private sealed class FakeClaudeEventSource : IClaudeEventSource
     {
         public event EventHandler<ClaudeHookEvent>? EventReceived;
-        public event EventHandler<PendingPermission>? PermissionRequested { add { } remove { } }
+        public event EventHandler<PendingPermission>? PermissionRequested;
         public void Emit(ClaudeHookEvent evt) => EventReceived?.Invoke(this, evt);
+        public void Request(PendingPermission pending) => PermissionRequested?.Invoke(this, pending);
     }
 
     private sealed class FakeRecentAppsTracker : IRecentAppsTracker
@@ -380,6 +381,85 @@ public sealed class GeneralSpaceViewModelTests : IDisposable
         claudeSource.Emit(MakeClaudeEvent("cx-1", "PermissionRequest", @"D:\work\api", agent: "codex"));
         Assert.True(vm.Tiles.Single(t => t.CanonicalKey == "codex").IsTemporary);
         Assert.DoesNotContain(vm.WatchedApps, w => w.Key == "codex");
+    }
+
+    private PendingPermission MakeRequest(
+        string requestId, string sessionId, string tool, string summary, bool complete = true, string cwd = @"D:\work\isla") =>
+        new(
+            new ClaudeHookEvent(
+                sessionId, cwd, "PermissionRequest", null, tool, null, clock.Now, "claude", requestId, summary, complete),
+            new MemoryStream(),
+            null);
+
+    [Fact]
+    public void Pending_permission_gets_its_own_row_with_summary_and_buttons()
+    {
+        var (vm, _, _) = CreateSut(Watch("claude", "Claude"));
+        const string command = "dotnet build src/Isla -c Release && echo a-very-long-command-that-must-never-be-cut";
+
+        claudeSource.Request(MakeRequest("r1", "s1", "Bash", command));
+
+        var tile = vm.Tiles.Single(t => t.CanonicalKey == "claude");
+        Assert.Equal(2, tile.PeekItems.Count);
+
+        var row = tile.PeekItems[0];
+        Assert.NotNull(row.Request);
+        Assert.Equal("Bash: " + command, row.Title);
+        Assert.Equal(@"D:\work\isla", row.Body);
+        Assert.True(row.Request!.CanApprove);
+        Assert.True(row.IsUrgent);
+        Assert.False(row.CanDismiss);
+
+        // The session's own row follows the request row.
+        Assert.Null(tile.PeekItems[1].Request);
+        Assert.Equal("s1", tile.PeekItems[1].ClaudeSession!.SessionId);
+
+        // A request row is not an extra alert: the badge still counts one session.
+        Assert.Equal(1, tile.BadgeCount);
+
+        // Answering removes the row from the list.
+        row.Request.DenyCommand.Execute(null);
+        tile = vm.Tiles.Single(t => t.CanonicalKey == "claude");
+        Assert.DoesNotContain(tile.PeekItems, p => p.Request is not null);
+    }
+
+    [Fact]
+    public void Row_without_CanApprove_has_no_approve()
+    {
+        var (vm, _, _) = CreateSut(Watch("claude", "Claude"));
+
+        claudeSource.Request(MakeRequest("r1", "s1", "Bash", "a long cut command", complete: false));
+
+        var row = vm.Tiles.Single(t => t.CanonicalKey == "claude").PeekItems[0];
+        Assert.NotNull(row.Request);
+        Assert.False(row.Request!.CanApprove);
+        Assert.False(row.Request.ApproveCommand.CanExecute(null));
+        Assert.True(row.Request.DenyCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public void Request_row_stays_listed_when_a_parallel_tool_flips_status_to_working()
+    {
+        var (vm, _, _) = CreateSut(Watch("claude", "Claude"));
+        claudeSource.Request(MakeRequest("r1", "s1", "Bash", "rm -rf build"));
+
+        claudeSource.Emit(MakeClaudeEvent("s1", "PostToolUse", toolName: "Read"));
+
+        var tile = vm.Tiles.Single(t => t.CanonicalKey == "claude");
+        Assert.Contains(tile.PeekItems, p => p.Request is not null);
+    }
+
+    [Fact]
+    public void Several_requests_each_get_a_row_before_their_session_row()
+    {
+        var (vm, _, claude) = CreateSut(Watch("claude", "Claude"));
+        claudeSource.Request(MakeRequest("r1", "s1", "Bash", "one"));
+        claudeSource.Request(MakeRequest("r2", "s1", "Edit", "two"));
+
+        var tile = vm.Tiles.Single(t => t.CanonicalKey == "claude");
+        Assert.Equal(["Bash: one", "Edit: two"], tile.PeekItems.Where(p => p.Request is not null).Select(p => p.Title));
+        Assert.Null(tile.PeekItems[^1].Request);
+        Assert.Same(claude.Sessions[0].PendingPermissions[1], claude.LatestPermission);
     }
 
     [Fact]

@@ -17,8 +17,12 @@ public sealed class GeneralPeekItemViewModel : ObservableObject
         string body,
         DateTimeOffset timestamp,
         bool isUrgent,
-        bool isWorking = false)
+        bool isWorking = false,
+        PermissionRequestViewModel? request = null,
+        string? groupKey = null)
     {
+        Request = request;
+        GroupKey = groupKey ?? key;
         IsWorking = isWorking;
         Key = key;
         NotificationId = notificationId;
@@ -36,6 +40,23 @@ public sealed class GeneralPeekItemViewModel : ObservableObject
     public string Body { get; }
     public DateTimeOffset Timestamp { get; }
     public bool IsUrgent { get; }
+
+    /// <summary>Set on a permission-request row: what Claude wants to run, with Approve / Deny.</summary>
+    public PermissionRequestViewModel? Request { get; }
+
+    public bool IsPermissionRequest => Request is not null;
+
+    /// <summary>
+    /// A request row has no dismiss "X": dismissing must never silently drop a pending request
+    /// (the user answers it with Approve / Deny).
+    /// </summary>
+    public bool CanDismiss => Request is null;
+
+    /// <summary>Rows of one session share this, so a request row always sits next to its session row.</summary>
+    public string GroupKey { get; }
+
+    /// <summary>Within a group: request rows (0) come before the session's own row (1).</summary>
+    public int GroupPart => Request is null ? 1 : 0;
 
     /// <summary>An AI session still working: listed so you can jump to it, but not counted in the badge.</summary>
     public bool IsWorking { get; }
@@ -73,6 +94,25 @@ public sealed class GeneralPeekItemViewModel : ObservableObject
             body: body,
             timestamp: item.CreatedAt,
             isUrgent: false);
+    }
+
+    internal static GeneralPeekItemViewModel FromPermissionRequest(
+        ClaudeSessionViewModel session,
+        PermissionRequestViewModel request,
+        int index)
+    {
+        var group = $"ai:{session.AgentKey}:{session.SessionId}";
+        return new GeneralPeekItemViewModel(
+            key: $"{group}:perm:{index:D4}",
+            notificationId: null,
+            claudeSession: session,
+            // The full summary, never shortened: the view wraps it.
+            title: $"{request.ToolName}: {request.Summary}",
+            body: request.Cwd,
+            timestamp: session.UpdatedAt,
+            isUrgent: true,
+            request: request,
+            groupKey: group);
     }
 
     internal static GeneralPeekItemViewModel FromClaudeSession(ClaudeSessionViewModel session)

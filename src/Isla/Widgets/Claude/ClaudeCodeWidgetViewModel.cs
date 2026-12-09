@@ -84,6 +84,17 @@ public sealed class ClaudeCodeWidgetViewModel : ObservableObject, IWidget, IPeek
     private ClaudeSessionViewModel? latestPeek;
     public ClaudeSessionViewModel? LatestPeek { get => latestPeek; private set => SetProperty(ref latestPeek, value); }
 
+    private readonly List<PermissionRequestViewModel> openRequests = [];
+
+    private PermissionRequestViewModel? latestPermission;
+
+    /// <summary>The newest request still waiting for Approve / Deny, across all sessions.</summary>
+    public PermissionRequestViewModel? LatestPermission
+    {
+        get => latestPermission;
+        private set => SetProperty(ref latestPermission, value);
+    }
+
     /// <summary>Removes Done sessions older than 30 min and any session older than 2 h.</summary>
     public void PruneStale()
     {
@@ -215,8 +226,15 @@ public sealed class ClaudeCodeWidgetViewModel : ObservableObject, IWidget, IPeek
             return;
         }
 
-        row.Finished += (_, _) => session.PendingPermissions.Remove(row);
+        row.Finished += (_, _) =>
+        {
+            session.PendingPermissions.Remove(row);
+            openRequests.Remove(row);
+            LatestPermission = openRequests.Count > 0 ? openRequests[^1] : null;
+        };
         session.PendingPermissions.Add(row);
+        openRequests.Add(row);
+        LatestPermission = row;
     }
 
     /// <summary>Answers every open request of the session "none" and removes its rows.</summary>
