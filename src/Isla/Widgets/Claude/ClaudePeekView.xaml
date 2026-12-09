@@ -44,22 +44,21 @@
                         VerticalAlignment="Center" Margin="8,0,0,0">
                 <Button Content="Deny"
                         Style="{StaticResource IslaPillButton}"
-                        Command="{Binding DenyCommand}"
-                        Margin="0,0,6,0" />
+                        Command="{Binding DenyCommand}" />
                 <Button Content="Approve"
                         Style="{StaticResource IslaPillButton}"
                         Command="{Binding ApproveCommand}"
+                        Margin="6,0,0,0"
                         Visibility="{Binding CanApprove, Converter={StaticResource BoolToVis}}" />
             </StackPanel>
             <ScrollViewer VerticalScrollBarVisibility="Auto"
                           HorizontalScrollBarVisibility="Disabled"
                           VerticalAlignment="Center">
                 <StackPanel>
-                    <TextBlock FontSize="14" FontWeight="SemiBold"
+                    <TextBlock Text="{Binding DisplayTitle, Mode=OneWay}"
+                               FontSize="14" FontWeight="SemiBold"
                                Foreground="{DynamicResource IslaForeground}"
-                               TextWrapping="Wrap">
-                        <Run Text="{Binding ToolName, Mode=OneWay}" /><Run Text=": " /><Run Text="{Binding Summary, Mode=OneWay}" />
-                    </TextBlock>
+                               TextWrapping="Wrap" />
                     <TextBlock Text="{Binding Cwd}" FontSize="12"
                                Foreground="{DynamicResource IslaForeground}" Opacity="0.7"
                                TextTrimming="CharacterEllipsis" />

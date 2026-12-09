@@ -223,7 +223,7 @@ public partial class App : Application
         var notificationCatalog = new WindowsNotificationAppCatalog(recentApps);
         var hookController = new FileAiHookController();
         aiHookController = hookController;
-        SyncClaudeApproval(settings, claude, hookController, onStartup: true);
+        SyncClaudeApproval(settings, claude, hookController, onStartup: true, log: errorLog);
         general = new GeneralSpaceViewModel(
             clock,
             recentApps,
@@ -254,6 +254,7 @@ public partial class App : Application
 
         IWidget[] builtInWidgets = [general, media, timer, notes, clipboard, volume, shelf, launcher, inbox, claude, aiLimits];
         island = new IslandViewModel([.. builtInWidgets, .. moduleHost.AllWidgets]);
+        AttachClaudePeekAutoEnd(island, claude);
         // The AI sessions widget has no page: clicking its pill or peek opens General
         // (PagelessTargetId) and we show the list of the agent that needs you.
         island.PagelessWidgetOpened += (_, widget) =>
@@ -512,7 +513,7 @@ public partial class App : Application
             if (claude is not null)
             {
                 claude.IsAlertingEnabled = aiSessionAlerts;
-                SyncClaudeApproval(s, claude, aiHookController);
+                SyncClaudeApproval(s, claude, aiHookController, log: errorLog);
             }
             if (aiLimits is not null)
             {
@@ -536,11 +537,29 @@ public partial class App : Application
         }
     }
 
+    internal static void AttachClaudePeekAutoEnd(IslandViewModel island, ClaudeCodeWidgetViewModel claude)
+    {
+        claude.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName is nameof(ClaudeCodeWidgetViewModel.IsActive)
+                    or nameof(ClaudeCodeWidgetViewModel.LatestPermission)
+                    or null or ""
+                && island.State == IslandState.Peek
+                && ReferenceEquals(island.PeekWidget, claude)
+                && !claude.IsActive
+                && claude.LatestPermission is null)
+            {
+                island.EndPeek();
+            }
+        };
+    }
+
     internal static void SyncClaudeApproval(
         AppSettings s,
         ClaudeCodeWidgetViewModel? claude,
         IAiHookController? hooks,
-        bool onStartup = false)
+        bool onStartup = false,
+        ErrorLog? log = null)
     {
         var approveFromIsland = s.ApproveFromIsland ?? true;
         var turnedOn = claude is not null && approveFromIsland && !claude.IsApproveEnabled;
@@ -551,9 +570,13 @@ public partial class App : Application
 
         if ((onStartup ? approveFromIsland : turnedOn)
             && hooks is not null
-            && hooks.IsConnected(HookFraming.DefaultAgent))
+            && hooks.IsConnected(HookFraming.DefaultAgent)
+            && !hooks.EnsurePermissionTimeout(out var err))
         {
-            hooks.EnsurePermissionTimeout(out _);
+            log?.Append(new InvalidOperationException(
+                string.IsNullOrWhiteSpace(err)
+                    ? "Failed to ensure Claude PermissionRequest hook timeout."
+                    : $"Failed to ensure Claude PermissionRequest hook timeout: {err}"));
         }
     }
 

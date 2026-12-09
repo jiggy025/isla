@@ -429,6 +429,120 @@ public sealed class GeneralSpaceViewModelTests : IDisposable
         Assert.DoesNotContain(tile.PeekItems, p => p.Request is not null);
     }
 
+    [Theory]
+    [InlineData("approve")]
+    [InlineData("deny")]
+    [InlineData("closed")]
+    public void Completing_single_and_multiple_requests_updates_session_status_and_tile_badge(string outcome)
+    {
+        var (vm, _, claude) = CreateSut(Watch("claude", "Claude"));
+        var r1 = MakeRequest("r1", "s1", "Bash", "one");
+        var r2 = MakeRequest("r2", "s1", "Edit", "two");
+        claudeSource.Request(r1);
+        claudeSource.Request(r2);
+
+        var session = Assert.Single(claude.Sessions);
+        var tile = vm.Tiles.Single(t => t.CanonicalKey == "claude");
+        Assert.Equal(1, tile.BadgeCount);
+
+        // Answering 1st of 2 keeps NeedsYou and BadgeCount == 1.
+        tile.PeekItems[0].Request!.ApproveCommand.Execute(null);
+        tile = vm.Tiles.Single(t => t.CanonicalKey == "claude");
+        Assert.Equal(ClaudeSessionStatus.NeedsYou, session.Status);
+        Assert.Equal(1, tile.BadgeCount);
+        Assert.True(tile.HasBadge);
+        Assert.Single(tile.PeekItems, p => p.Request is not null);
+
+        // Completing 2nd transitions to Working and drops BadgeCount to 0.
+        clock.Now += TimeSpan.FromSeconds(5);
+        switch (outcome)
+        {
+            case "approve":
+                tile.PeekItems.Single(p => p.Request is not null).Request!.ApproveCommand.Execute(null);
+                break;
+            case "deny":
+                tile.PeekItems.Single(p => p.Request is not null).Request!.DenyCommand.Execute(null);
+                break;
+            case "closed":
+                r2.RaiseClosed();
+                break;
+        }
+
+        tile = vm.Tiles.Single(t => t.CanonicalKey == "claude");
+        Assert.Equal(ClaudeSessionStatus.Working, session.Status);
+        Assert.Equal("Working", session.Detail);
+        Assert.Equal(0, tile.BadgeCount);
+        Assert.False(tile.HasBadge);
+        Assert.True(tile.ShowWorkingDot);
+        Assert.DoesNotContain(tile.PeekItems, p => p.Request is not null);
+    }
+
+    [Fact]
+    public void Disabling_approval_keeps_tile_badge_and_NeedsYou_session_row()
+    {
+        var (vm, _, claude) = CreateSut(Watch("claude", "Claude"));
+        claudeSource.Request(MakeRequest("r1", "s1", "Bash", "dotnet test"));
+
+        claude.IsApproveEnabled = false;
+
+        var session = Assert.Single(claude.Sessions);
+        var tile = vm.Tiles.Single(t => t.CanonicalKey == "claude");
+        Assert.Equal(ClaudeSessionStatus.NeedsYou, session.Status);
+        Assert.Equal(1, tile.BadgeCount);
+        Assert.DoesNotContain(tile.PeekItems, p => p.Request is not null);
+        var row = Assert.Single(tile.PeekItems);
+        Assert.True(row.IsUrgent);
+    }
+
+    [Fact]
+    public void Parallel_PostToolUse_keeps_request_rows_adjacent_to_own_session_when_another_NeedsYou_session_exists()
+    {
+        var (vm, _, _) = CreateSut(Watch("claude", "Claude"));
+
+        // Older NeedsYou session s2 (plain notification/permission without buttons) + s1 with a pending request.
+        claudeSource.Emit(MakeClaudeEvent("s2", "Elicitation", @"D:\work\other", message: "Pick one"));
+        clock.Now += TimeSpan.FromSeconds(5);
+        claudeSource.Request(MakeRequest("r1", "s1", "Bash", "dotnet build"));
+
+        // Parallel PostToolUse arrives for s1 while r1 is still unanswered.
+        clock.Now += TimeSpan.FromSeconds(5);
+        claudeSource.Emit(MakeClaudeEvent("s1", "PostToolUse", toolName: "Read"));
+
+        var tile = vm.Tiles.Single(t => t.CanonicalKey == "claude");
+        Assert.Equal(3, tile.PeekItems.Count);
+        Assert.True(tile.PeekItems[0].IsPermissionRequest);
+        Assert.Equal("s1", tile.PeekItems[0].ClaudeSession!.SessionId);
+        Assert.False(tile.PeekItems[1].IsPermissionRequest);
+        Assert.Equal("s1", tile.PeekItems[1].ClaudeSession!.SessionId);
+        Assert.True(tile.PeekItems[1].IsUrgent);
+        Assert.False(tile.PeekItems[1].IsWorking);
+        Assert.EndsWith("· Needs you", tile.PeekItems[1].Title);
+        Assert.Equal("s2", tile.PeekItems[2].ClaudeSession!.SessionId);
+        Assert.Equal(2, tile.BadgeCount);
+
+        // Even when s2 becomes newer than s1, s1's request row stays adjacent above s1's session row.
+        clock.Now += TimeSpan.FromSeconds(5);
+        claudeSource.Emit(MakeClaudeEvent("s2", "Elicitation", @"D:\work\other", message: "Pick again"));
+        tile = vm.Tiles.Single(t => t.CanonicalKey == "claude");
+        Assert.Equal(3, tile.PeekItems.Count);
+        Assert.Equal("s2", tile.PeekItems[0].ClaudeSession!.SessionId);
+        Assert.True(tile.PeekItems[1].IsPermissionRequest);
+        Assert.Equal("s1", tile.PeekItems[1].ClaudeSession!.SessionId);
+        Assert.False(tile.PeekItems[2].IsPermissionRequest);
+        Assert.Equal("s1", tile.PeekItems[2].ClaudeSession!.SessionId);
+    }
+
+    [Fact]
+    public void Blank_ToolName_on_permission_request_does_not_render_leading_colon()
+    {
+        var (vm, _, _) = CreateSut(Watch("claude", "Claude"));
+        claudeSource.Request(MakeRequest("r1", "s1", "", "dotnet test --no-build"));
+
+        var tile = vm.Tiles.Single(t => t.CanonicalKey == "claude");
+        var row = tile.PeekItems[0];
+        Assert.Equal("dotnet test --no-build", row.Title);
+    }
+
     [Fact]
     public void Row_without_CanApprove_has_no_approve()
     {

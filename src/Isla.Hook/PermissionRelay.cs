@@ -1,8 +1,8 @@
-using System.Diagnostics;
 using System.IO.Pipes;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
+using Microsoft.Win32.SafeHandles;
 
 namespace Isla.Hook;
 
@@ -148,7 +148,13 @@ public static class PermissionRelay
             AppContext.BaseDirectory,
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
 
-    /// <summary>Exe path of the process hosting the pipe, or null if it can't be determined.</summary>
+    private const uint PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
+
+    /// <summary>
+    /// Exe path of the process hosting the pipe, or null if it can't be determined.
+    /// Uses <c>QueryFullProcessImageName</c> with a limited-rights handle because
+    /// <c>Process.MainModule</c> fails when Isla is elevated and the hook is not.
+    /// </summary>
     internal static string? GetServerExePath(PipeStream pipe)
     {
         try
@@ -158,8 +164,27 @@ public static class PermissionRelay
                 return null;
             }
 
-            using Process process = Process.GetProcessById((int)pid);
-            return process.MainModule?.FileName;
+            IntPtr process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
+            if (process == IntPtr.Zero)
+            {
+                return null;
+            }
+
+            try
+            {
+                var buffer = new StringBuilder(1024);
+                uint size = (uint)buffer.Capacity;
+                if (!QueryFullProcessImageName(process, 0, buffer, ref size))
+                {
+                    return null;
+                }
+
+                return buffer.ToString();
+            }
+            finally
+            {
+                CloseHandle(process);
+            }
         }
         catch
         {
@@ -170,5 +195,18 @@ public static class PermissionRelay
     [DllImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetNamedPipeServerProcessId(
-        Microsoft.Win32.SafeHandles.SafePipeHandle pipe, out uint serverProcessId);
+        SafePipeHandle pipe, out uint serverProcessId);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern IntPtr OpenProcess(
+        uint dwDesiredAccess, [MarshalAs(UnmanagedType.Bool)] bool bInheritHandle, uint dwProcessId);
+
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool QueryFullProcessImageName(
+        IntPtr hProcess, uint dwFlags, StringBuilder lpExeName, ref uint lpdwSize);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CloseHandle(IntPtr hObject);
 }

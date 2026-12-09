@@ -403,11 +403,11 @@
                                                         Visibility="{Binding IsPermissionRequest, Converter={StaticResource BoolToVis}}">
                                                 <Button Content="Deny"
                                                         Style="{StaticResource IslaPillButton}"
-                                                        Command="{Binding Request.DenyCommand}"
-                                                        Margin="0,0,6,0" />
+                                                        Command="{Binding Request.DenyCommand}" />
                                                 <Button Content="Approve"
                                                         Style="{StaticResource IslaPillButton}"
                                                         Command="{Binding Request.ApproveCommand}"
+                                                        Margin="6,0,0,0"
                                                         Visibility="{Binding Request.CanApprove, Converter={StaticResource BoolToVis}}" />
                                             </StackPanel>
                                         </StackPanel>

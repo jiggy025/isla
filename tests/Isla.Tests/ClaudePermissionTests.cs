@@ -1,7 +1,11 @@
+using System.ComponentModel;
 using System.Text.Json;
+using CommunityToolkit.Mvvm.ComponentModel;
 using Isla.Audio;
 using Isla.Hook;
+using Isla.Island;
 using Isla.Settings;
+using Isla.Widgets;
 using Isla.Widgets.Claude;
 using Isla.Widgets.ClockBattery;
 using Isla.Widgets.General;
@@ -304,6 +308,8 @@ public class ClaudePermissionTests
 
     private sealed class FakeHookController : IAiHookController
     {
+        public bool EnsureResult { get; set; } = true;
+        public string? EnsureError { get; set; }
         public bool ClaudeConnected { get; set; }
         public int EnsureCalls { get; private set; }
         public bool SupportsHooks(string canonicalKey) => canonicalKey == HookFraming.DefaultAgent;
@@ -312,10 +318,28 @@ public class ClaudePermissionTests
         public bool Disconnect(string canonicalKey, out string? error) { error = null; return true; }
         public bool EnsurePermissionTimeout(out string? error)
         {
-            error = null;
+            error = EnsureError;
             EnsureCalls++;
-            return true;
+            return EnsureResult;
         }
+    }
+
+    private sealed class FakeOtherWidget(string id, int priority = 50) : ObservableObject, IWidget
+    {
+        public string Id => id;
+        public string Title => id;
+        public int Priority => priority;
+        public bool IsActive => true;
+    }
+
+    private sealed class HangingPipeStream : MemoryStream
+    {
+        private readonly TaskCompletionSource writeBlocked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default) =>
+            new(writeBlocked.Task.WaitAsync(cancellationToken));
+
+        public void Release() => writeBlocked.TrySetResult();
     }
 
     [Fact]
@@ -356,5 +380,333 @@ public class ClaudePermissionTests
         settings.ApproveFromIsland = true;
         App.SyncClaudeApproval(settings, vm, hooks);
         Assert.Equal(2, hooks.EnsureCalls);
+    }
+
+    [Theory]
+    [InlineData("approve")]
+    [InlineData("deny")]
+    [InlineData("closed")]
+    public void Completing_single_request_transitions_session_to_working_and_clears_alert_state(string outcome)
+    {
+        var vm = Make();
+        var r = new Request("r1", "s1", "Bash", "dotnet test");
+        source.Request(r.Pending);
+
+        var session = Assert.Single(vm.Sessions);
+        Assert.Equal(ClaudeSessionStatus.NeedsYou, session.Status);
+        Assert.True(vm.IsActive);
+        Assert.Same(session, vm.LatestPeek);
+        Assert.NotNull(vm.LatestPermission);
+
+        // LatestPeek must already clear before LatestPermission turns null so ClaudePeekView never flashes stale data.
+        ClaudeSessionViewModel? peekWhenPermissionCleared = session;
+        vm.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(ClaudeCodeWidgetViewModel.LatestPermission) && vm.LatestPermission is null)
+            {
+                peekWhenPermissionCleared = vm.LatestPeek;
+            }
+        };
+
+        clock.Now += TimeSpan.FromSeconds(5);
+        switch (outcome)
+        {
+            case "approve":
+                session.PendingPermissions.Single().ApproveCommand.Execute(null);
+                break;
+            case "deny":
+                session.PendingPermissions.Single().DenyCommand.Execute(null);
+                break;
+            case "closed":
+                r.Pending.RaiseClosed();
+                break;
+        }
+
+        Assert.Equal(ClaudeSessionStatus.Working, session.Status);
+        Assert.Equal("Working", session.Detail);
+        Assert.Equal(clock.Now, session.UpdatedAt);
+        Assert.Empty(session.PendingPermissions);
+        Assert.False(vm.IsActive);
+        Assert.Equal("", vm.CollapsedText);
+        Assert.Null(vm.LatestPeek);
+        Assert.Null(vm.LatestPermission);
+        Assert.Null(peekWhenPermissionCleared);
+    }
+
+    [Theory]
+    [InlineData("approve")]
+    [InlineData("deny")]
+    [InlineData("closed")]
+    public void With_two_requests_answering_first_keeps_NeedsYou_until_second_finishes(string outcome)
+    {
+        var vm = Make();
+        var r1 = new Request("r1", "s1", "Bash", "one");
+        var r2 = new Request("r2", "s1", "Edit", "two");
+        source.Request(r1.Pending);
+        clock.Now += TimeSpan.FromSeconds(1);
+        source.Request(r2.Pending);
+
+        var session = Assert.Single(vm.Sessions);
+        var row1 = session.PendingPermissions[0];
+        var row2 = session.PendingPermissions[1];
+
+        row1.ApproveCommand.Execute(null);
+
+        Assert.Equal(ClaudeSessionStatus.NeedsYou, session.Status);
+        Assert.True(vm.IsActive);
+        Assert.Same(session, vm.LatestPeek);
+        Assert.Same(row2, vm.LatestPermission);
+        Assert.Same(row2, Assert.Single(session.PendingPermissions));
+
+        clock.Now += TimeSpan.FromSeconds(5);
+        switch (outcome)
+        {
+            case "approve":
+                row2.ApproveCommand.Execute(null);
+                break;
+            case "deny":
+                row2.DenyCommand.Execute(null);
+                break;
+            case "closed":
+                r2.Pending.RaiseClosed();
+                break;
+        }
+
+        Assert.Equal(ClaudeSessionStatus.Working, session.Status);
+        Assert.Equal("Working", session.Detail);
+        Assert.Empty(session.PendingPermissions);
+        Assert.False(vm.IsActive);
+        Assert.Equal("", vm.CollapsedText);
+        Assert.Null(vm.LatestPeek);
+        Assert.Null(vm.LatestPermission);
+    }
+
+    [Fact]
+    public void Disabling_approval_clears_pending_rows_without_flipping_NeedsYou_to_Working()
+    {
+        var vm = Make();
+        var r = new Request("r1", "s1", "Bash", "dotnet test");
+        source.Request(r.Pending);
+        var session = Assert.Single(vm.Sessions);
+
+        vm.IsApproveEnabled = false;
+
+        Assert.Equal("none", r.Decision);
+        Assert.Empty(session.PendingPermissions);
+        Assert.Null(vm.LatestPermission);
+        Assert.Equal(ClaudeSessionStatus.NeedsYou, session.Status);
+        Assert.True(vm.IsActive);
+        Assert.Same(session, vm.LatestPeek);
+        Assert.Equal("isla needs you", vm.CollapsedText);
+    }
+
+    [Fact]
+    public void Finishing_last_request_ends_claude_peek_automatically_and_keeps_other_peeks_alive()
+    {
+        var vm = Make();
+        var media = new FakeOtherWidget("media");
+        var island = new IslandViewModel([new FakeOtherWidget("clock", 10), media, vm]);
+        island.SetVisibleWidgets(["clock", "media"], ["claude"]);
+        App.AttachClaudePeekAutoEnd(island, vm);
+
+        // Single request opens peek; Approve ends peek immediately.
+        var r1 = new Request("r1", "s1", "Bash", "ls");
+        source.Request(r1.Pending);
+        Assert.Equal(IslandState.Peek, island.State);
+        Assert.Same(vm, island.PeekWidget);
+
+        vm.Sessions.Single().PendingPermissions.Single().ApproveCommand.Execute(null);
+        Assert.Equal(IslandState.Collapsed, island.State);
+
+        // Two requests: answering first keeps peek; answering second ends peek.
+        var r2 = new Request("r2", "s1", "Bash", "one");
+        var r3 = new Request("r3", "s1", "Edit", "two");
+        source.Request(r2.Pending);
+        source.Request(r3.Pending);
+        Assert.Equal(IslandState.Peek, island.State);
+        vm.Sessions.Single().PendingPermissions[0].DenyCommand.Execute(null);
+        Assert.Equal(IslandState.Peek, island.State);
+        r3.Pending.RaiseClosed();
+        Assert.Equal(IslandState.Collapsed, island.State);
+
+        // Disabling approval keeps peek open for plain NeedsYou until PostToolUse arrives.
+        var r4 = new Request("r4", "s1", "Bash", "pwd");
+        source.Request(r4.Pending);
+        Assert.Equal(IslandState.Peek, island.State);
+        vm.IsApproveEnabled = false;
+        Assert.Equal(IslandState.Peek, island.State);
+        Emit("s1", "PostToolUse");
+        Assert.Equal(IslandState.Collapsed, island.State);
+
+        // Unrelated widget peeking stays open when Claude changes state.
+        vm.IsApproveEnabled = true;
+        var r5 = new Request("r5", "s1", "Bash", "git status");
+        source.Request(r5.Pending);
+        island.Peek(media);
+        Assert.Equal(IslandState.Peek, island.State);
+        Assert.Same(media, island.PeekWidget);
+        r5.Pending.RaiseClosed();
+        Assert.Equal(IslandState.Peek, island.State);
+        Assert.Same(media, island.PeekWidget);
+    }
+
+    [Fact]
+    public void Parallel_PostToolUse_while_request_pending_preserves_IsActive_CollapsedText_and_FocusAgentKey()
+    {
+        var vm = Make();
+        var r = new Request("r1", "s1", "Bash", "dotnet test");
+        source.Request(r.Pending);
+
+        clock.Now += TimeSpan.FromSeconds(5);
+        Emit("s1", "PostToolUse");
+
+        clock.Now += TimeSpan.FromSeconds(5);
+        source.Emit(new ClaudeHookEvent("ag1", @"D:\work\other", "UserPromptSubmit", null, null, null, clock.Now, "antigravity"));
+
+        var claudeSession = vm.Sessions.Single(s => s.SessionId == "s1");
+        Assert.True(vm.IsActive);
+        Assert.Equal("isla needs you", vm.CollapsedText);
+        Assert.Same(claudeSession, vm.LatestPeek);
+        Assert.Equal("claude", vm.FocusAgentKey);
+
+        // Once that pending request finishes, derived state clears and FocusAgentKey moves to the newer session.
+        claudeSession.PendingPermissions.Single().ApproveCommand.Execute(null);
+        Assert.False(vm.IsActive);
+        Assert.Equal("", vm.CollapsedText);
+        Assert.Null(vm.LatestPeek);
+        Assert.Equal("antigravity", vm.FocusAgentKey);
+    }
+
+    [Fact]
+    public void TrySend_rejects_invalid_decisions_without_marking_sent()
+    {
+        var r = new Request("r1", "s1");
+
+        Assert.False(r.Pending.TrySend("maybe"));
+        Assert.False(r.Pending.TrySend(""));
+        Assert.False(r.Pending.TrySend("ALLOW"));
+        Assert.False(r.Pending.IsClosed);
+        Assert.Equal(0, r.ClosedCount);
+        Assert.Null(r.Decision);
+
+        Assert.True(r.Pending.TrySend("allow"));
+        Assert.Equal("allow", r.Decision);
+        Assert.True(r.Pending.IsClosed);
+        Assert.Equal(1, r.ClosedCount);
+    }
+
+    [Fact]
+    public void TrySend_write_failure_and_timeout_fire_Closed_and_complete_Replied()
+    {
+        var evt = new ClaudeHookEvent(
+            "s1", @"D:\work\isla", "PermissionRequest", null, "Bash", null,
+            DateTimeOffset.UnixEpoch, "claude", "r1", "ls", true);
+
+        // Exception path
+        var broken = new PendingPermission(evt, new BrokenPipeStream(), null);
+        var brokenClosed = 0;
+        broken.Closed += (_, _) => brokenClosed++;
+
+        Assert.False(broken.TrySend("allow"));
+        Assert.True(broken.Replied.IsCompleted);
+        Assert.True(broken.IsClosed);
+        Assert.Equal(1, brokenClosed);
+
+        // Timeout path
+        var hangingStream = new HangingPipeStream();
+        try
+        {
+            var timedOut = new PendingPermission(evt, hangingStream, null, TimeSpan.FromMilliseconds(30));
+            var timedOutClosed = 0;
+            timedOut.Closed += (_, _) => timedOutClosed++;
+
+            Assert.False(timedOut.TrySend("deny"));
+            Assert.True(timedOut.Replied.IsCompleted);
+            Assert.True(timedOut.IsClosed);
+            Assert.Equal(1, timedOutClosed);
+        }
+        finally
+        {
+            hangingStream.Release();
+        }
+    }
+
+    [Fact]
+    public void Already_closed_PendingPermission_leaves_no_zombie_row()
+    {
+        var vm = Make();
+        var r = new Request("r1", "s1");
+        r.Pending.RaiseClosed();
+        Assert.True(r.Pending.IsClosed);
+
+        // Direct PermissionRequestViewModel construction on an already-closed request starts finished.
+        var row = new PermissionRequestViewModel(r.Pending);
+        Assert.True(row.IsFinished);
+        row.ApproveCommand.Execute(null);
+        row.DenyCommand.Execute(null);
+        Assert.Null(r.Decision);
+
+        // Request arriving already closed creates no session or row.
+        source.Request(r.Pending);
+        Assert.Empty(vm.Sessions);
+        Assert.Null(vm.LatestPermission);
+        Assert.False(vm.IsActive);
+
+        // Even with an existing Working session, an already-closed request neither adds a row nor flips status.
+        Emit("s1", "UserPromptSubmit");
+        var session = Assert.Single(vm.Sessions);
+        source.Request(r.Pending);
+        Assert.Equal(ClaudeSessionStatus.Working, session.Status);
+        Assert.Empty(session.PendingPermissions);
+        Assert.Null(vm.LatestPermission);
+    }
+
+    [Fact]
+    public void DisplayTitle_guards_blank_tool_name_and_blank_summary()
+    {
+        var blankTool = new PermissionRequestViewModel(new Request("r1", "s1", tool: "", summary: "dotnet test").Pending);
+        Assert.Equal("dotnet test", blankTool.DisplayTitle);
+
+        var whitespaceTool = new PermissionRequestViewModel(new Request("r2", "s1", tool: "   ", summary: "git status").Pending);
+        Assert.Equal("git status", whitespaceTool.DisplayTitle);
+
+        var blankSummary = new PermissionRequestViewModel(new Request("r3", "s1", tool: "Bash", summary: "").Pending);
+        Assert.Equal("Bash", blankSummary.DisplayTitle);
+
+        var bothBlank = new PermissionRequestViewModel(new Request("r4", "s1", tool: "", summary: "").Pending);
+        Assert.Equal("Needs approval", bothBlank.DisplayTitle);
+
+        var bothPresent = new PermissionRequestViewModel(new Request("r5", "s1", tool: "Bash", summary: "ls").Pending);
+        Assert.Equal("Bash: ls", bothPresent.DisplayTitle);
+    }
+
+    [Fact]
+    public void App_sync_logs_error_when_EnsurePermissionTimeout_fails()
+    {
+        var tempDir = Path.Combine(Path.GetTempPath(), "IslaAppSyncLogTests", Guid.NewGuid().ToString("N"));
+        try
+        {
+            var log = new ErrorLog(tempDir);
+            var vm = Make();
+            var hooks = new FakeHookController
+            {
+                ClaudeConnected = true,
+                EnsureResult = false,
+                EnsureError = "permission denied writing settings.json",
+            };
+
+            App.SyncClaudeApproval(new AppSettings(), vm, hooks, onStartup: true, log: log);
+
+            var logPath = Path.Combine(tempDir, "error.log");
+            Assert.True(File.Exists(logPath));
+            Assert.Contains("permission denied writing settings.json", File.ReadAllText(logPath));
+        }
+        finally
+        {
+            if (Directory.Exists(tempDir))
+            {
+                Directory.Delete(tempDir, recursive: true);
+            }
+        }
     }
 }

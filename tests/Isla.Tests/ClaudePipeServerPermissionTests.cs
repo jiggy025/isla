@@ -156,4 +156,137 @@ public sealed class ClaudePipeServerPermissionTests : IDisposable
         // The connection is closed normally: the client sees end-of-stream (empty read).
         Assert.Equal("", await ReadLine(client));
     }
+
+    [Fact]
+    public async Task Request_id_within_limit_is_relayed_and_exceeding_max_length_is_treated_as_plain_event()
+    {
+        // Exact limit (128 chars) is still relayed with PendingPermission.
+        var pipeName = $"isla-test-{Guid.NewGuid():N}";
+        using var server = Make(pipeName, trusted: true);
+        var requested = new TaskCompletionSource<PendingPermission>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var plain = new TaskCompletionSource<ClaudeHookEvent>(TaskCreationOptions.RunContinuationsAsynchronously);
+        int requestCount = 0;
+        server.PermissionRequested += (_, p) =>
+        {
+            Interlocked.Increment(ref requestCount);
+            requested.TrySetResult(p);
+        };
+        server.EventReceived += (_, e) =>
+        {
+            if (e.RequestId?.Length > 128)
+            {
+                plain.TrySetResult(e);
+            }
+        };
+        server.Start();
+
+        var maxId = new string('a', 128);
+        var validFrame =
+            $$"""{"agent":"claude","session_id":"s1","cwd":"C:/work","hook_event_name":"PermissionRequest","tool_name":"Bash","ts":1764300000000,"request_id":"{{maxId}}","summary":"ls","summary_complete":true}""";
+
+        using var validClient = Connect(pipeName);
+        await SendLine(validClient, validFrame);
+        var pending = await requested.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(maxId, pending.RequestId);
+        Assert.True(pending.TrySend("allow"));
+        Assert.Equal($$"""{"request_id":"{{maxId}}","decision":"allow"}""" + "\n", await ReadLine(validClient));
+
+        // 129 chars exceeds the limit -> treated as plain event, no PendingPermission, connection closes.
+        var longId = new string('x', 129);
+        var oversizeFrame =
+            $$"""{"agent":"claude","session_id":"s2","cwd":"C:/work","hook_event_name":"PermissionRequest","tool_name":"Bash","ts":1764300000000,"request_id":"{{longId}}","summary":"ls","summary_complete":true}""";
+
+        using var oversizeClient = Connect(pipeName);
+        await SendLine(oversizeClient, oversizeFrame);
+
+        var evt = await plain.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal("PermissionRequest", evt.EventName);
+        Assert.Equal("s2", evt.SessionId);
+        await Task.Delay(300);
+        Assert.Equal(1, Volatile.Read(ref requestCount));
+        Assert.Equal("", await ReadLine(oversizeClient));
+    }
+
+    [Fact]
+    public async Task Dispose_during_hold_fires_Closed_and_client_sees_eof()
+    {
+        var pipeName = $"isla-test-{Guid.NewGuid():N}";
+        using var server = Make(pipeName, trusted: true);
+        var requested = new TaskCompletionSource<PendingPermission>(TaskCreationOptions.RunContinuationsAsynchronously);
+        server.PermissionRequested += (_, p) => requested.TrySetResult(p);
+        server.Start();
+
+        using var client = Connect(pipeName);
+        await SendLine(client, RequestFrame);
+        var pending = await requested.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        int closedCount = 0;
+        var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        pending.Closed += (_, _) =>
+        {
+            Interlocked.Increment(ref closedCount);
+            closed.TrySetResult();
+        };
+
+        server.Dispose();
+
+        await closed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await Task.Delay(100);
+        Assert.Equal(1, closedCount);
+        Assert.True(pending.IsClosed);
+        Assert.False(pending.TrySend("allow"));
+        Assert.Equal("", await ReadLine(client));
+    }
+
+    [Fact]
+    public async Task PermissionRequested_and_Closed_marshal_to_synchronization_context()
+    {
+        var pipeName = $"isla-test-{Guid.NewGuid():N}";
+        var syncContext = new RecordingSynchronizationContext();
+        using var server = new ClaudePipeServer(pipeName, new ErrorLog(tempDir), syncContext, _ => true);
+        var requested = new TaskCompletionSource<(PendingPermission Pending, bool OnSyncContext)>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        server.PermissionRequested += (_, p) => requested.TrySetResult((p, syncContext.IsCurrent));
+        server.Start();
+
+        var client = Connect(pipeName);
+        await SendLine(client, RequestFrame);
+
+        var (pending, requestedOnContext) = await requested.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.True(requestedOnContext);
+
+        var closed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        pending.Closed += (_, _) => closed.TrySetResult(syncContext.IsCurrent);
+
+        client.Dispose();
+        bool closedOnContext = await closed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.True(closedOnContext);
+        Assert.True(syncContext.PostCount >= 3);
+    }
+
+    private sealed class RecordingSynchronizationContext : SynchronizationContext
+    {
+        private readonly ThreadLocal<bool> onContext = new();
+        private int postCount;
+
+        public int PostCount => Volatile.Read(ref postCount);
+        public bool IsCurrent => onContext.Value;
+
+        public override void Post(SendOrPostCallback d, object? state)
+        {
+            Interlocked.Increment(ref postCount);
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                onContext.Value = true;
+                try
+                {
+                    d(state);
+                }
+                finally
+                {
+                    onContext.Value = false;
+                }
+            });
+        }
+    }
 }

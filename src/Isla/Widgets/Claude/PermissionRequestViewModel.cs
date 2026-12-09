@@ -20,6 +20,11 @@ public sealed class PermissionRequestViewModel
 
         ApproveCommand = new RelayCommand(Approve, () => CanApprove);
         DenyCommand = new RelayCommand(Deny);
+
+        if (pending.IsClosed)
+        {
+            Finish();
+        }
     }
 
     public string ToolName => pending.ToolName;
@@ -27,7 +32,18 @@ public sealed class PermissionRequestViewModel
     /// <summary>The command / file the tool wants to act on, never shortened by the island.</summary>
     public string Summary => pending.Summary;
 
+    /// <summary>Display header combining <see cref="ToolName"/> and <see cref="Summary"/> without leading colons.</summary>
+    public string DisplayTitle => (string.IsNullOrWhiteSpace(ToolName), string.IsNullOrWhiteSpace(Summary)) switch
+    {
+        (true, true) => "Needs approval",
+        (true, false) => Summary,
+        (false, true) => ToolName,
+        (false, false) => $"{ToolName}: {Summary}",
+    };
+
     public string Cwd => pending.Cwd;
+
+    internal bool IsFinished => finished;
 
     /// <summary>
     /// False when the hook had to cut the summary: the user could not see the whole command, so

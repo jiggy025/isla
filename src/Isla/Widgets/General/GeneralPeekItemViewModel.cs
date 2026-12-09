@@ -115,7 +115,7 @@ public sealed class GeneralPeekItemViewModel : ObservableObject
             notificationId: null,
             claudeSession: session,
             // The full summary, never shortened: the view wraps it.
-            title: $"{request.ToolName}: {request.Summary}",
+            title: request.DisplayTitle,
             body: request.Cwd,
             timestamp: session.UpdatedAt,
             isUrgent: true,
@@ -125,8 +125,8 @@ public sealed class GeneralPeekItemViewModel : ObservableObject
 
     internal static GeneralPeekItemViewModel FromClaudeSession(ClaudeSessionViewModel session)
     {
-        var isUrgent = session.Status == ClaudeSessionStatus.NeedsYou;
-        var isWorking = session.Status == ClaudeSessionStatus.Working;
+        var isUrgent = session.Status == ClaudeSessionStatus.NeedsYou || session.PendingPermissions.Count > 0;
+        var isWorking = !isUrgent && session.Status == ClaudeSessionStatus.Working;
         var statusLabel = isUrgent ? "Needs you" : isWorking ? "Working" : "Finished";
         var title = $"{session.ProjectName} · {statusLabel}";
         var body = !isUrgent && string.Equals(session.Detail, "Finished", StringComparison.OrdinalIgnoreCase)

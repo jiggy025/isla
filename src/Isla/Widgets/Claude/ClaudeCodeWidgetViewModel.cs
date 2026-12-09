@@ -22,6 +22,7 @@ public sealed class ClaudeCodeWidgetViewModel : ObservableObject, IWidget, IPeek
     private readonly ISoundPlayer sound;
     private readonly Func<bool> alertSoundOn;
     private long nextSequence;
+    private bool clearingPending;
 
     public ClaudeCodeWidgetViewModel(
         IClaudeEventSource source,
@@ -58,7 +59,7 @@ public sealed class ClaudeCodeWidgetViewModel : ObservableObject, IWidget, IPeek
     /// the agent of the newest session that needs you, else of the newest session.
     /// </summary>
     public string? FocusAgentKey =>
-        (Sessions.Where(s => s.IsNeedsYou).MaxBy(s => s.UpdatedAt)
+        (Sessions.Where(NeedsAttention).MaxBy(s => s.UpdatedAt)
          ?? Sessions.MaxBy(s => s.UpdatedAt))?.AgentKey;
 
     public event EventHandler? PeekRequested;
@@ -87,9 +88,20 @@ public sealed class ClaudeCodeWidgetViewModel : ObservableObject, IWidget, IPeek
             isApproveEnabled = value;
             if (!value)
             {
-                foreach (var session in Sessions)
+                var changed = false;
+                foreach (var session in Sessions.ToArray())
                 {
-                    ClearPending(session);
+                    if (session.PendingPermissions.Count > 0)
+                    {
+                        ClearPending(session);
+                        MoveSorted(session);
+                        changed = true;
+                    }
+                }
+
+                if (changed)
+                {
+                    RefreshDerivedState(newlyNeedingSession: null);
                 }
             }
         }
@@ -216,6 +228,11 @@ public sealed class ClaudeCodeWidgetViewModel : ObservableObject, IWidget, IPeek
 
     private void OnPermissionRequested(PendingPermission pending)
     {
+        if (pending.IsClosed)
+        {
+            return;
+        }
+
         if (!IsApproveEnabled)
         {
             pending.TrySend("none");
@@ -235,11 +252,17 @@ public sealed class ClaudeCodeWidgetViewModel : ObservableObject, IWidget, IPeek
             clock.Now);
 
         var row = new PermissionRequestViewModel(pending);
-        ApplyTransition(
+        if (row.IsFinished)
+        {
+            return;
+        }
+
+        var alerted = ApplyTransition(
             existing,
             evt,
             ClaudeSessionStatus.NeedsYou,
-            FormatWithTool(evt.ToolName, "Approve", "Needs approval"));
+            FormatWithTool(evt.ToolName, "Approve", "Needs approval"),
+            deferAlert: true);
 
         var session = FindSession(agentKey, pending.SessionId);
         if (session is null)
@@ -248,27 +271,82 @@ public sealed class ClaudeCodeWidgetViewModel : ObservableObject, IWidget, IPeek
             return;
         }
 
-        row.Finished += (_, _) =>
+        EventHandler? onFinished = null;
+        onFinished = (_, _) =>
         {
+            row.Finished -= onFinished;
             session.PendingPermissions.Remove(row);
             openRequests.Remove(row);
+
+            if (!clearingPending)
+            {
+                if (Sessions.Contains(session) && session.PendingPermissions.Count == 0)
+                {
+                    if (session.Status == ClaudeSessionStatus.NeedsYou)
+                    {
+                        session.Status = ClaudeSessionStatus.Working;
+                        session.Detail = "Working";
+                        session.UpdatedAt = clock.Now;
+                        session.Sequence = ++nextSequence;
+                    }
+
+                    MoveSorted(session);
+                }
+
+                RefreshDerivedState(newlyNeedingSession: null);
+            }
+
             LatestPermission = openRequests.Count > 0 ? openRequests[^1] : null;
         };
+        row.Finished += onFinished;
+
+        if (row.IsFinished)
+        {
+            row.Finished -= onFinished;
+            if (Sessions.Contains(session) && session.PendingPermissions.Count == 0 && session.Status == ClaudeSessionStatus.NeedsYou)
+            {
+                session.Status = ClaudeSessionStatus.Working;
+                session.Detail = "Working";
+                session.UpdatedAt = clock.Now;
+                session.Sequence = ++nextSequence;
+                MoveSorted(session);
+                RefreshDerivedState(newlyNeedingSession: null);
+            }
+            return;
+        }
+
         session.PendingPermissions.Add(row);
         openRequests.Add(row);
         LatestPermission = row;
+
+        if (alerted)
+        {
+            AlertUser();
+        }
     }
 
     /// <summary>Answers every open request of the session "none" and removes its rows.</summary>
-    private static void ClearPending(ClaudeSessionViewModel session)
+    private void ClearPending(ClaudeSessionViewModel session)
     {
-        var rows = session.PendingPermissions.ToArray();
-        foreach (var row in rows)
+        var wasClearing = clearingPending;
+        clearingPending = true;
+        try
         {
-            row.Answer("none");
-        }
+            var rows = session.PendingPermissions.ToArray();
+            foreach (var row in rows)
+            {
+                row.Answer("none");
+            }
 
-        session.PendingPermissions.Clear();
+            if (session.PendingPermissions.Count > 0)
+            {
+                session.PendingPermissions.Clear();
+            }
+        }
+        finally
+        {
+            clearingPending = wasClearing;
+        }
     }
 
     private static bool EndsTurn(string eventName) =>
@@ -324,11 +402,12 @@ public sealed class ClaudeCodeWidgetViewModel : ObservableObject, IWidget, IPeek
             _ => null,
         };
 
-    private void ApplyTransition(
+    private bool ApplyTransition(
         ClaudeSessionViewModel? existing,
         ClaudeHookEvent evt,
         ClaudeSessionStatus nextStatus,
-        string nextDetail)
+        string nextDetail,
+        bool deferAlert = false)
     {
         var wasNeedsYou = existing is not null && existing.Status == ClaudeSessionStatus.NeedsYou;
         var becameNeedsYou = !wasNeedsYou && nextStatus == ClaudeSessionStatus.NeedsYou;
@@ -376,15 +455,23 @@ public sealed class ClaudeCodeWidgetViewModel : ObservableObject, IWidget, IPeek
 
         RefreshDerivedState(becameNeedsYou ? session : null);
 
-        if (becameNeedsYou && IsAlertingEnabled)
+        var shouldAlert = becameNeedsYou && IsAlertingEnabled;
+        if (shouldAlert && !deferAlert)
         {
-            if (alertSoundOn())
-            {
-                sound.PlayChime();
-            }
-
-            PeekRequested?.Invoke(this, EventArgs.Empty);
+            AlertUser();
         }
+
+        return shouldAlert;
+    }
+
+    private void AlertUser()
+    {
+        if (alertSoundOn())
+        {
+            sound.PlayChime();
+        }
+
+        PeekRequested?.Invoke(this, EventArgs.Empty);
     }
 
     private void RefreshDerivedState(ClaudeSessionViewModel? newlyNeedingSession)
@@ -394,7 +481,7 @@ public sealed class ClaudeCodeWidgetViewModel : ObservableObject, IWidget, IPeek
         var allSameAgent = true;
         foreach (var session in Sessions)
         {
-            if (session.Status == ClaudeSessionStatus.NeedsYou)
+            if (NeedsAttention(session))
             {
                 if (firstNeeding is null)
                 {
@@ -413,7 +500,7 @@ public sealed class ClaudeCodeWidgetViewModel : ObservableObject, IWidget, IPeek
         {
             LatestPeek = newlyNeedingSession;
         }
-        else if (LatestPeek is null || !Sessions.Contains(LatestPeek) || LatestPeek.Status != ClaudeSessionStatus.NeedsYou)
+        else if (LatestPeek is null || !Sessions.Contains(LatestPeek) || !NeedsAttention(LatestPeek))
         {
             LatestPeek = firstNeeding;
         }
@@ -486,9 +573,12 @@ public sealed class ClaudeCodeWidgetViewModel : ObservableObject, IWidget, IPeek
         }
     }
 
+    private static bool NeedsAttention(ClaudeSessionViewModel session) =>
+        session.Status == ClaudeSessionStatus.NeedsYou || session.PendingPermissions.Count > 0;
+
     private static int CompareSessions(ClaudeSessionViewModel a, ClaudeSessionViewModel b)
     {
-        var rankCmp = StatusRank(a.Status).CompareTo(StatusRank(b.Status));
+        var rankCmp = SessionRank(a).CompareTo(SessionRank(b));
         if (rankCmp != 0)
         {
             return rankCmp;
@@ -503,12 +593,10 @@ public sealed class ClaudeCodeWidgetViewModel : ObservableObject, IWidget, IPeek
         return b.Sequence.CompareTo(a.Sequence);
     }
 
-    private static int StatusRank(ClaudeSessionStatus status) => status switch
-    {
-        ClaudeSessionStatus.NeedsYou => 0,
-        ClaudeSessionStatus.Working => 1,
-        _ => 2,
-    };
+    private static int SessionRank(ClaudeSessionViewModel session) =>
+        NeedsAttention(session) ? 0
+        : session.Status == ClaudeSessionStatus.Working ? 1
+        : 2;
 
     private static string FormatWithTool(string? toolName, string prefix, string fallback) =>
         string.IsNullOrWhiteSpace(toolName) ? fallback : $"{prefix} {toolName}";

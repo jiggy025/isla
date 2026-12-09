@@ -15,12 +15,17 @@ public sealed class PendingPermission
 
     private readonly Stream pipe;
     private readonly SynchronizationContext? uiContext;
+    private readonly TimeSpan writeTimeout;
     private readonly object sendLock = new();
     private readonly TaskCompletionSource replied = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private bool sent;
     private int closed;
 
-    internal PendingPermission(ClaudeHookEvent evt, Stream pipe, SynchronizationContext? uiContext)
+    internal PendingPermission(
+        ClaudeHookEvent evt,
+        Stream pipe,
+        SynchronizationContext? uiContext,
+        TimeSpan? writeTimeout = null)
     {
         RequestId = evt.RequestId ?? "";
         SessionId = evt.SessionId;
@@ -30,6 +35,7 @@ public sealed class PendingPermission
         Cwd = evt.Cwd;
         this.pipe = pipe;
         this.uiContext = uiContext;
+        this.writeTimeout = writeTimeout ?? WriteTimeout;
     }
 
     public string RequestId { get; }
@@ -44,15 +50,24 @@ public sealed class PendingPermission
     /// <summary>Raised once, on the UI context, when this request is no longer waiting for an answer.</summary>
     public event EventHandler? Closed;
 
+    /// <summary>True once <see cref="Closed"/> has been triggered (pipe gone or reply attempted).</summary>
+    internal bool IsClosed => Volatile.Read(ref closed) != 0;
+
     /// <summary>Completes when a reply was written, so the pipe reader can wind the connection down.</summary>
     internal Task Replied => replied.Task;
 
     /// <summary>
-    /// Writes <c>{"request_id":...,"decision":...}</c> once. Returns false if a reply was already
-    /// sent or the pipe is dead; never throws.
+    /// Writes <c>{"request_id":...,"decision":...}</c> once. Returns false if the decision is invalid,
+    /// a reply was already sent, or the pipe write fails/times out; never throws.
     /// </summary>
     public bool TrySend(string decision)
     {
+        if (decision is not ("allow" or "deny" or "none"))
+        {
+            return false;
+        }
+
+        bool ok;
         lock (sendLock)
         {
             if (sent || Volatile.Read(ref closed) != 0)
@@ -67,21 +82,19 @@ public sealed class PendingPermission
                     new Dictionary<string, string> { ["request_id"] = RequestId, ["decision"] = decision });
                 byte[] bytes = Encoding.UTF8.GetBytes(json + "\n");
                 // Async write + bounded wait: a stalled hook can never freeze the UI thread.
-                if (!pipe.WriteAsync(bytes).AsTask().Wait(WriteTimeout))
-                {
-                    return false;
-                }
+                ok = pipe.WriteAsync(bytes).AsTask().Wait(writeTimeout);
             }
             catch (Exception)
             {
-                // Hook already gone (broken pipe) or stream disposed; the reader raises Closed.
-                return false;
+                ok = false;
             }
         }
 
+        // Unblock HoldOpenAsync and notify listeners on timeout or write failure too so neither
+        // the hold task nor the UI row can remain stuck waiting on a broken or stalled pipe.
         replied.TrySetResult();
         RaiseClosed();
-        return true;
+        return ok;
     }
 
     /// <summary>Raises <see cref="Closed"/> exactly once, on the UI context when there is one.</summary>

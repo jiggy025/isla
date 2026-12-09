@@ -22,6 +22,7 @@ public sealed class ClaudePipeServer : IClaudeEventSource, IDisposable
     // After a reply, give the hook this long to read it and hang up before we drop the pipe.
     private static readonly TimeSpan ReplyGrace = TimeSpan.FromSeconds(2);
     private const int ReplyBufferBytes = 1024;
+    private const int MaxRequestIdChars = 128;
     private static readonly TimeSpan DisposeWaitTimeout = TimeSpan.FromSeconds(2);
 
     private readonly string pipeName;
@@ -413,7 +414,11 @@ public sealed class ClaudePipeServer : IClaudeEventSource, IDisposable
         // The plain event always fires so session state ("needs you") keeps working.
         DispatchEvent(evt);
 
-        if (evt.RequestId is null || evt.Agent != "claude" || Volatile.Read(ref disposed) != 0 || !IsTrusted(pipe))
+        if (evt.RequestId is null
+            || evt.RequestId.Length > MaxRequestIdChars
+            || evt.Agent != "claude"
+            || Volatile.Read(ref disposed) != 0
+            || !IsTrusted(pipe))
         {
             return null;
         }
@@ -443,7 +448,7 @@ public sealed class ClaudePipeServer : IClaudeEventSource, IDisposable
     /// </summary>
     private static bool IsInstalledHook(NamedPipeServerStream pipe)
     {
-        if (!NativeMethods.GetNamedPipeClientProcessId(pipe.SafePipeHandle.DangerousGetHandle(), out uint pid))
+        if (!NativeMethods.GetNamedPipeClientProcessId(pipe.SafePipeHandle, out uint pid))
         {
             return false;
         }
