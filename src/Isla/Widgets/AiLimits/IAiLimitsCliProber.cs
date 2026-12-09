@@ -441,7 +441,11 @@ public static partial class ClaudeUsageOutputParser
             return null;
         }
 
+        // Claude redraws /usage while "Refreshing…", so the same header appears several times.
+        // The newest copy has the freshest numbers but can be half drawn (cut off before its
+        // "Resets …" text): then keep the most recent reset time an earlier copy showed.
         StatusLineLimitWindow? best = null;
+        DateTimeOffset? lastKnownReset = null;
         foreach (Match match in matches)
         {
             var start = match.Index + match.Length;
@@ -477,7 +481,8 @@ public static partial class ClaudeUsageOutputParser
                 resetsAt = ParseResetTimestamp(resetMatch.Groups["phrase"].Value.Trim(), now);
             }
 
-            best = new StatusLineLimitWindow(usedPct, resetsAt);
+            lastKnownReset = resetsAt ?? lastKnownReset;
+            best = new StatusLineLimitWindow(usedPct, resetsAt ?? lastKnownReset);
         }
 
         return best;
@@ -862,8 +867,15 @@ internal static class ClaudeConPtyRunner
                         firstUsageSeenAtMs = sw.ElapsedMilliseconds;
                     }
 
-                    // Give "Refreshing usage…" ~1.2s to deliver fresh server numbers before exiting.
-                    if (sw.ElapsedMilliseconds - firstUsageSeenAtMs >= 1200)
+                    // Claude redraws the screen while refreshing; stopping mid-redraw cut off the
+                    // weekly "Resets …" text. Wait until the newest weekly line has its reset time,
+                    // then give "Refreshing usage…" ~1.2s for fresh numbers. If no reset time shows
+                    // up (it isn't always printed), stop after 4s as before rather than stalling.
+                    var lastWeekly = snapshot.LastIndexOf("Current week", StringComparison.OrdinalIgnoreCase);
+                    var weeklyHasReset = lastWeekly >= 0
+                        && snapshot.IndexOf("Resets", lastWeekly, StringComparison.OrdinalIgnoreCase) > lastWeekly;
+                    var waited = sw.ElapsedMilliseconds - firstUsageSeenAtMs;
+                    if ((weeklyHasReset && waited >= 1200) || waited >= 4000)
                     {
                         break;
                     }
