@@ -41,7 +41,7 @@
                 </TransformGroup>
             </Border.RenderTransform>
             <Border.ContextMenu>
-                <ContextMenu>
+                <ContextMenu Style="{StaticResource IslaMenu}">
                     <MenuItem Header="Hide for now" Command="{Binding HideForNowCommand}" />
                     <MenuItem Header="Settings…" Click="OnOpenSettingsClick" />
                     <Separator />
