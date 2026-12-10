@@ -80,6 +80,42 @@
         </Setter>
     </Style>
 
+    <!-- The two halves of a split pill ("Approve | ▾"): same look as IslaPillButton, with the
+         rounded corners only on the outer ends so the pair reads as one button. -->
+    <Style x:Key="IslaSplitPillMain" TargetType="Button" BasedOn="{StaticResource IslaPillButton}">
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Bg" Background="{DynamicResource IslaSubtle}" CornerRadius="8,0,0,8" Padding="8,2,6,2">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bg" Property="Background" Value="{DynamicResource IslaTrack}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+    <Style x:Key="IslaSplitPillArrow" TargetType="Button" BasedOn="{StaticResource IslaPillButton}">
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Bg" Background="{DynamicResource IslaSubtle}" CornerRadius="0,8,8,0" Padding="5,2,7,2"
+                            BorderBrush="{DynamicResource IslaTrack}" BorderThickness="1,0,0,0">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bg" Property="Background" Value="{DynamicResource IslaTrack}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <!-- Small pill-shaped "pick one" chip (used as a RadioButton). -->
     <Style x:Key="IslaChip" TargetType="RadioButton">
         <Setter Property="Foreground" Value="{DynamicResource IslaForeground}" />

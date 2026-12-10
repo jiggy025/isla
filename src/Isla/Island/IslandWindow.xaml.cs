@@ -50,6 +50,16 @@ public partial class IslandWindow : Window
         this.shape = shape;
         DataContext = vm; // every {Binding} in the XAML reads from the view model
 
+        // A peek's "Review" (e.g. on a Claude approval) opens the island just like clicking the peek.
+        AddHandler(IslandEvents.OpenFromPeekEvent, new RoutedEventHandler((_, e) =>
+        {
+            e.Handled = true;
+            if (vm.State == IslandState.Peek)
+            {
+                OnPillClick();
+            }
+        }));
+
         // Pre-allocate the cubic-Bézier metaball bridge geometry once so drag frames allocate nothing.
         bridgeLeftCurve = new BezierSegment();
         bridgeBottomLine = new LineSegment();

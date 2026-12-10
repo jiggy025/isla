@@ -114,9 +114,10 @@ public sealed class GeneralPeekItemViewModel : ObservableObject
             key: $"{group}:perm:{index:D4}",
             notificationId: null,
             claudeSession: session,
-            // The full summary, never shortened: the view wraps it.
-            title: request.DisplayTitle,
-            body: request.Cwd,
+            // With Claude's description, it leads and the full command sits underneath
+            // (never shortened: the view wraps it). Without one, the command is the title.
+            title: request.Description ?? request.DisplayTitle,
+            body: request.Description is null ? request.Cwd : request.Summary,
             timestamp: session.UpdatedAt,
             isUrgent: true,
             request: request,

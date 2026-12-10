@@ -395,8 +395,20 @@
                                                        FontSize="10"
                                                        Foreground="{DynamicResource IslaForeground}"
                                                        Opacity="0.65"
-                                                       TextTrimming="CharacterEllipsis"
-                                                       Visibility="{Binding HasBody, Converter={StaticResource BoolToVis}}" />
+                                                       Visibility="{Binding HasBody, Converter={StaticResource BoolToVis}}">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+                                                        <Style.Triggers>
+                                                            <!-- Under a description, the body is the full command: never cut. -->
+                                                            <DataTrigger Binding="{Binding IsPermissionRequest}" Value="True">
+                                                                <Setter Property="TextTrimming" Value="None" />
+                                                                <Setter Property="TextWrapping" Value="Wrap" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
                                             <StackPanel Orientation="Horizontal"
                                                         HorizontalAlignment="Right"
                                                         Margin="0,3,0,0"

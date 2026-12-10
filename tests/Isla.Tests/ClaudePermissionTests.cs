@@ -39,11 +39,11 @@ public class ClaudePermissionTests
     {
         private readonly MemoryStream written = new();
 
-        public Request(string requestId, string sessionId, string tool = "Bash", string summary = "git status", bool complete = true)
+        public Request(string requestId, string sessionId, string tool = "Bash", string summary = "git status", bool complete = true, string? description = null)
         {
             var evt = new ClaudeHookEvent(
                 sessionId, @"D:\work\isla", "PermissionRequest", null, tool, null,
-                DateTimeOffset.UnixEpoch, "claude", requestId, summary, complete);
+                DateTimeOffset.UnixEpoch, "claude", requestId, summary, complete, description);
             Pending = new PendingPermission(evt, written, null);
             Pending.Closed += (_, _) => ClosedCount++;
         }
@@ -75,6 +75,17 @@ public class ClaudePermissionTests
 
         Assert.Equal("Claude needs you · isla", request.PeekTitle); // cwd D:\work\isla
         Assert.Equal("New-Item -ItemType Directory -Path \"D:\\a\\b\"", request.Summary); // shown whole, no tool name
+    }
+
+    [Fact]
+    public void Peek_line_prefers_claudes_description_and_falls_back_to_the_command()
+    {
+        var described = new PermissionRequestViewModel(
+            new Request("r1", "s1", tool: "PowerShell", summary: "New-Item x", description: "Create an empty test folder").Pending);
+        Assert.Equal("Create an empty test folder", described.PeekDetail);
+
+        var plain = new PermissionRequestViewModel(new Request("r2", "s1", tool: "Edit", summary: @"D:\a\b.cs").Pending);
+        Assert.Equal(@"D:\a\b.cs", plain.PeekDetail);
     }
 
     private readonly FakeClock clock = new(new DateTimeOffset(2026, 12, 9, 9, 0, 0, TimeSpan.FromHours(8)));

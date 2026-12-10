@@ -390,10 +390,11 @@ public sealed class GeneralSpaceViewModelTests : IDisposable
     }
 
     private PendingPermission MakeRequest(
-        string requestId, string sessionId, string tool, string summary, bool complete = true, string cwd = @"D:\work\isla") =>
+        string requestId, string sessionId, string tool, string summary, bool complete = true, string cwd = @"D:\work\isla",
+        string? description = null) =>
         new(
             new ClaudeHookEvent(
-                sessionId, cwd, "PermissionRequest", null, tool, null, clock.Now, "claude", requestId, summary, complete),
+                sessionId, cwd, "PermissionRequest", null, tool, null, clock.Now, "claude", requestId, summary, complete, description),
             new MemoryStream(),
             null);
 
@@ -475,6 +476,23 @@ public sealed class GeneralSpaceViewModelTests : IDisposable
         Assert.False(tile.HasBadge);
         Assert.True(tile.ShowWorkingDot);
         Assert.DoesNotContain(tile.PeekItems, p => p.Request is not null);
+    }
+
+    [Fact]
+    public void Request_row_titles_with_the_description_and_shows_the_full_command_underneath()
+    {
+        var (vm, _, _) = CreateSut(Watch("claude", "Claude"));
+        claudeSource.Request(MakeRequest("r1", "s1", "PowerShell", "New-Item -Path D:\\x", description: "Create an empty test folder"));
+        claudeSource.Request(MakeRequest("r2", "s2", "Edit", @"D:\a\b.cs"));
+
+        var rows = vm.Tiles.Single(t => t.CanonicalKey == "claude").PeekItems.Where(p => p.IsPermissionRequest).ToList();
+        var described = rows.Single(r => r.ClaudeSession!.SessionId == "s1");
+        Assert.Equal("Create an empty test folder", described.Title);
+        Assert.Equal("New-Item -Path D:\\x", described.Body);
+
+        var plain = rows.Single(r => r.ClaudeSession!.SessionId == "s2");
+        Assert.Equal(@"Edit: D:\a\b.cs", plain.Title);
+        Assert.Equal(@"D:\work\isla", plain.Body);
     }
 
     [Fact]

@@ -45,24 +45,40 @@
                 <Button Content="Deny"
                         Style="{StaticResource IslaPillButton}"
                         Command="{Binding DenyCommand}" />
-                <Button Content="Approve"
-                        Style="{StaticResource IslaPillButton}"
-                        Command="{Binding ApproveCommand}"
-                        Margin="6,0,0,0"
-                        Visibility="{Binding CanApprove, Converter={StaticResource BoolToVis}}" />
+                <!-- Split button: the main half approves; ▾ offers Approve or Review (open the list
+                     with the full command). Hidden when the command arrived cut off. -->
+                <StackPanel Orientation="Horizontal" Margin="6,0,0,0"
+                            Visibility="{Binding CanApprove, Converter={StaticResource BoolToVis}}">
+                    <Button Content="Approve"
+                            Style="{StaticResource IslaSplitPillMain}"
+                            Command="{Binding ApproveCommand}" />
+                    <Button Content="▾"
+                            Style="{StaticResource IslaSplitPillArrow}"
+                            ToolTip="More"
+                            Click="OnApproveMenuClick">
+                        <Button.ContextMenu>
+                            <ContextMenu Placement="Bottom">
+                                <MenuItem Header="Approve" Command="{Binding ApproveCommand}" />
+                                <MenuItem Header="Review" Click="OnReviewClick" />
+                            </ContextMenu>
+                        </Button.ContextMenu>
+                    </Button>
+                </StackPanel>
             </StackPanel>
             <ScrollViewer VerticalScrollBarVisibility="Auto"
                           HorizontalScrollBarVisibility="Disabled"
                           VerticalAlignment="Center">
-                <!-- Who is asking first; the exact command underneath, smaller, wrapped (never cut). -->
+                <!-- Who is asking first; then Claude's description of the command (or the command
+                     itself when there is none). Hover shows the exact command. -->
                 <StackPanel>
                     <TextBlock Text="{Binding PeekTitle, Mode=OneWay}"
                                FontSize="12" FontWeight="SemiBold"
                                Foreground="{DynamicResource IslaForeground}"
                                TextTrimming="CharacterEllipsis" />
-                    <TextBlock Text="{Binding Summary, Mode=OneWay}" FontSize="10.5"
+                    <TextBlock Text="{Binding PeekDetail, Mode=OneWay}" FontSize="10.5"
                                Foreground="{DynamicResource IslaForeground}" Opacity="0.7"
-                               TextWrapping="Wrap" Margin="0,2,0,0" />
+                               TextWrapping="Wrap" Margin="0,2,0,0"
+                               ToolTip="{Binding Summary, Mode=OneWay}" />
                 </StackPanel>
             </ScrollViewer>
         </DockPanel>

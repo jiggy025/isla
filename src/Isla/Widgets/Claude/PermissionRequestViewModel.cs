@@ -48,6 +48,15 @@ public sealed class PermissionRequestViewModel
     /// The tool name stays out of it; the command itself is shown whole on the line below.
     /// Only Claude sends approvable requests (Antigravity keeps "needs you" only).
     /// </summary>
+    /// <summary>Claude's own plain-language label for the command, when it gave one.</summary>
+    public string? Description => pending.Description;
+
+    /// <summary>
+    /// The peek's second line: Claude's description ("Create an empty test folder") when there
+    /// is one, else the command / file itself. The full command is always one hover away.
+    /// </summary>
+    public string PeekDetail => Description ?? Summary;
+
     public string PeekTitle => $"Claude needs you · {ClaudeCodeWidgetViewModel.ProjectNameFrom(Cwd, pending.SessionId)}";
 
     internal bool IsFinished => finished;
