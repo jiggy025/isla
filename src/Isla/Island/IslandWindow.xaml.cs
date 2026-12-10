@@ -113,10 +113,10 @@ public partial class IslandWindow : Window
         dropCloseTimer.Tick += (_, _) => EndDrag();
         peekTimer.Tick += (_, _) =>
         {
-            if (!HoverPolicy.ShouldEndPeek(Pill.IsMouseOver, dragging: dragMode != DragMode.Idle))
+            var keepOpen = vm.PeekWidget is Isla.Widgets.IPeekSource { KeepPeekOpen: true };
+            if (!HoverPolicy.ShouldEndPeek(Pill.IsMouseOver, dragging: dragMode != DragMode.Idle, keepOpen: keepOpen))
             {
-                // You're reading it: keep it open, and check again shortly. Once you
-                // move away it shrinks after this short linger, not a fresh 3 s.
+                // Keep actionable prompts open until answered, and keep reading peeks open while hovered.
                 peekTimer.Interval = HoverPolicy.PeekLingerAfterHover;
                 return;
             }
@@ -417,6 +417,13 @@ public partial class IslandWindow : Window
         if (ReferenceEquals(sender, Pill) && vm.State == IslandState.Expanded)
         {
             return; // let the buttons, sliders and text inside work normally
+        }
+        if (ReferenceEquals(sender, Pill)
+            && vm.State == IslandState.Peek
+            && (IsInsideButton(e.OriginalSource as DependencyObject)
+                || IsInsideScrollBar(e.OriginalSource as DependencyObject)))
+        {
+            return; // let Approve/Deny buttons and the peek scrollbar work without starting a drag
         }
         if (ReferenceEquals(sender, ExpandedHeader))
         {
@@ -999,6 +1006,21 @@ public partial class IslandWindow : Window
         while (element is not null)
         {
             if (element is ButtonBase)
+            {
+                return true;
+            }
+            element = element is Visual or System.Windows.Media.Media3D.Visual3D
+                ? VisualTreeHelper.GetParent(element)
+                : LogicalTreeHelper.GetParent(element);
+        }
+        return false;
+    }
+
+    private static bool IsInsideScrollBar(DependencyObject? element)
+    {
+        while (element is not null)
+        {
+            if (element is ScrollBar)
             {
                 return true;
             }

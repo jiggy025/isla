@@ -19,6 +19,13 @@ public sealed class PermissionRelayTests
     }
 
     [Fact]
+    public void Describe_powershell_returns_the_command()
+    {
+        var input = Json("""{"command":"Get-ChildItem","description":"List files"}""");
+        Assert.Equal("Get-ChildItem", ToolSummary.Describe("PowerShell", input));
+    }
+
+    [Fact]
     public void Describe_file_tools_return_the_file_path()
     {
         var input = Json("""{"file_path":"D:\\a\\b.cs","old_string":"x","new_string":"y"}""");

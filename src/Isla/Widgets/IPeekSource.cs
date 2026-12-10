@@ -8,4 +8,11 @@ namespace Isla.Widgets;
 public interface IPeekSource
 {
     event EventHandler? PeekRequested;
+
+    /// <summary>
+    /// True while this widget is showing an actionable prompt (such as a pending
+    /// Claude permission request) that should stay open on the notch until the
+    /// user answers or explicitly hides it.
+    /// </summary>
+    bool KeepPeekOpen => false;
 }

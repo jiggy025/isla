@@ -40,7 +40,12 @@ public sealed class IslandViewModel : ObservableObject
         ExpandCommand = new RelayCommand(Expand);
         CollapseCommand = new RelayCommand(() =>
         {
-            if (State is IslandState.Expanded or IslandState.Peek)
+            if (State == IslandState.Expanded && FindPersistentPeekWidget() is { } persistent)
+            {
+                PeekWidget = persistent;
+                SetState(IslandState.Peek);
+            }
+            else if (State is IslandState.Expanded or IslandState.Peek)
             {
                 SetState(IslandState.Collapsed);
             }
@@ -58,7 +63,24 @@ public sealed class IslandViewModel : ObservableObject
                 SetState(IslandState.Hidden);
             }
         });
-        RestoreCommand = new RelayCommand(() => { if (State == IslandState.Hidden) SetState(IslandState.Collapsed); });
+        RestoreCommand = new RelayCommand(() =>
+        {
+            if (State != IslandState.Hidden)
+            {
+                return;
+            }
+
+            if (FindPersistentPeekWidget() is { } persistent)
+            {
+                peekFromHidden = false;
+                PeekWidget = persistent;
+                SetState(IslandState.Peek);
+            }
+            else
+            {
+                SetState(IslandState.Collapsed);
+            }
+        });
         NextWidgetCommand = new RelayCommand(() => Move(+1));
         PreviousWidgetCommand = new RelayCommand(() => Move(-1));
         SelectWidgetCommand = new RelayCommand<IWidget>(SelectWidget);
@@ -189,6 +211,15 @@ public sealed class IslandViewModel : ObservableObject
             || !(Widgets.Contains(widget) || alertOnly.Contains(widget)))
         {
             return; // open, hidden for now, or the widget is switched off in settings
+        }
+
+        // Don't let a transient peek (e.g. next song or volume tweak) bury a pending approval prompt.
+        if (State == IslandState.Peek
+            && PeekWidget is IPeekSource { KeepPeekOpen: true }
+            && !ReferenceEquals(PeekWidget, widget)
+            && widget is not IPeekSource { KeepPeekOpen: true })
+        {
+            return;
         }
 
         if (State != IslandState.Peek)
@@ -337,6 +368,9 @@ public sealed class IslandViewModel : ObservableObject
             RecomputeCollapsedWidget();
         }
     }
+
+    private IWidget? FindPersistentPeekWidget() =>
+        Widgets.Concat(alertOnly).FirstOrDefault(w => w is IPeekSource { KeepPeekOpen: true });
 
     private void RecomputeCollapsedWidget()
     {

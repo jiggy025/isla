@@ -21,7 +21,8 @@ public class ClaudePermissionTests
 
     private sealed class FakeSound : ISoundPlayer
     {
-        public void PlayChime() { }
+        public int Chimes { get; private set; }
+        public void PlayChime() => Chimes++;
         public void SetNoise(NoiseKind kind) { }
     }
 
@@ -67,10 +68,11 @@ public class ClaudePermissionTests
     }
 
     private readonly FakeClock clock = new(new DateTimeOffset(2026, 12, 9, 9, 0, 0, TimeSpan.FromHours(8)));
+    private readonly FakeSound sound = new();
     private readonly FakeSource source = new();
 
-    private ClaudeCodeWidgetViewModel Make() =>
-        new(source, clock, new FakeSound(), () => false);
+    private ClaudeCodeWidgetViewModel Make(bool alertSoundOn = false) =>
+        new(source, clock, sound, () => alertSoundOn);
 
     private void Emit(string session, string eventName, string? notificationType = null) =>
         source.Emit(new ClaudeHookEvent(session, @"D:\work\isla", eventName, notificationType, null, null, clock.Now));
@@ -538,16 +540,49 @@ public class ClaudePermissionTests
         Emit("s1", "PostToolUse");
         Assert.Equal(IslandState.Collapsed, island.State);
 
-        // Unrelated widget peeking stays open when Claude changes state.
+        // Active approval peek cannot be displaced by a transient media peek;
+        // once approval ends, an unrelated media peek stays open when Claude changes state.
         vm.IsApproveEnabled = true;
         var r5 = new Request("r5", "s1", "Bash", "git status");
         source.Request(r5.Pending);
+        Assert.True(vm.KeepPeekOpen);
         island.Peek(media);
-        Assert.Equal(IslandState.Peek, island.State);
-        Assert.Same(media, island.PeekWidget);
+        Assert.Same(vm, island.PeekWidget);
+
         r5.Pending.RaiseClosed();
+        Assert.False(vm.KeepPeekOpen);
+        Assert.Equal(IslandState.Collapsed, island.State);
+
+        island.Peek(media);
+        Assert.Same(media, island.PeekWidget);
+        Emit("s1", "Stop");
         Assert.Equal(IslandState.Peek, island.State);
         Assert.Same(media, island.PeekWidget);
+    }
+
+    [Fact]
+    public void Permission_request_after_EventReceived_still_raises_PeekRequested_without_duplicate_chime()
+    {
+        var vm = Make(alertSoundOn: true);
+        var peekCount = 0;
+        vm.PeekRequested += (_, _) => peekCount++;
+
+        // Mirrors real ClaudePipeServer order: plain EventReceived arrives first, then PermissionRequested.
+        Emit("s1", "PermissionRequest", "PowerShell");
+        Assert.Equal(1, peekCount);
+        Assert.Equal(1, sound.Chimes);
+
+        var r1 = new Request("r1", "s1", "PowerShell", "Get-ChildItem");
+        source.Request(r1.Pending);
+        Assert.True(vm.KeepPeekOpen);
+        Assert.Equal(2, peekCount);
+        Assert.Equal(1, sound.Chimes); // no duplicate chime
+
+        // A second concurrent request also re-requests the peek cleanly.
+        var r2 = new Request("r2", "s1", "Bash", "git status");
+        source.Request(r2.Pending);
+        Assert.Equal(3, peekCount);
+        Assert.Equal(1, sound.Chimes);
     }
 
     [Fact]

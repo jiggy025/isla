@@ -222,12 +222,14 @@ public class IslandViewModelTests
     private sealed class FakePagelessWidget : ObservableObject, IWidget, IPeekSource
     {
         private bool active;
+        private bool keepPeekOpen;
         public event EventHandler? PeekRequested;
         public string Id => "claude";
         public string Title => "AI sessions";
         public int Priority => 100;
         public bool HasPage => false;
         public bool IsActive { get => active; set => SetProperty(ref active, value); }
+        public bool KeepPeekOpen { get => keepPeekOpen; set => SetProperty(ref keepPeekOpen, value); }
         public void RaisePeek() => PeekRequested?.Invoke(this, EventArgs.Empty);
     }
 
@@ -564,5 +566,53 @@ public class IslandViewModelTests
         vm.CollapseCommand.Execute(null);
 
         Assert.Equal(0, count);
+    }
+
+    [Fact]
+    public void Persistent_peek_is_not_displaced_by_transient_peek()
+    {
+        var (vm, ai) = MakeWithPageless();
+        var media = vm.Widgets.Single(w => w.Id == "media");
+
+        ai.IsActive = true;
+        ai.KeepPeekOpen = true;
+        ai.RaisePeek();
+        Assert.Equal(IslandState.Peek, vm.State);
+        Assert.Same(ai, vm.PeekWidget);
+
+        vm.Peek(media);
+
+        Assert.Equal(IslandState.Peek, vm.State);
+        Assert.Same(ai, vm.PeekWidget);
+    }
+
+    [Fact]
+    public void Collapse_and_restore_return_to_persistent_peek_while_action_is_pending()
+    {
+        var (vm, ai) = MakeWithPageless();
+        ai.IsActive = true;
+        ai.KeepPeekOpen = true;
+        ai.RaisePeek();
+
+        // Clicking the peek expands General; collapsing without answering returns to the approval peek.
+        vm.ExpandCommand.Execute(null);
+        Assert.Equal(IslandState.Expanded, vm.State);
+
+        vm.CollapseCommand.Execute(null);
+        Assert.Equal(IslandState.Peek, vm.State);
+        Assert.Same(ai, vm.PeekWidget);
+
+        // Explicit "Hide for now" still hides cleanly; restoring brings back the approval peek.
+        vm.HideForNowCommand.Execute(null);
+        Assert.Equal(IslandState.Hidden, vm.State);
+
+        vm.RestoreCommand.Execute(null);
+        Assert.Equal(IslandState.Peek, vm.State);
+        Assert.Same(ai, vm.PeekWidget);
+
+        // Once answered, EndPeek collapses cleanly (even after Restore).
+        ai.KeepPeekOpen = false;
+        vm.EndPeek();
+        Assert.Equal(IslandState.Collapsed, vm.State);
     }
 }

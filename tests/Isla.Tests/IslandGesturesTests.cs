@@ -268,4 +268,12 @@ public class IslandGesturesTests
             throw failure;
         }
     }
+
+    [Fact]
+    public void ShouldEndPeek_returns_false_while_keepOpen_is_true()
+    {
+        Assert.True(HoverPolicy.ShouldEndPeek(mouseOver: false, dragging: false));
+        Assert.True(HoverPolicy.ShouldEndPeek(mouseOver: false, dragging: false, keepOpen: false));
+        Assert.False(HoverPolicy.ShouldEndPeek(mouseOver: false, dragging: false, keepOpen: true));
+    }
 }

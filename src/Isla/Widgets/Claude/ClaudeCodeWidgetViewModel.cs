@@ -126,8 +126,16 @@ public sealed class ClaudeCodeWidgetViewModel : ObservableObject, IWidget, IPeek
     public PermissionRequestViewModel? LatestPermission
     {
         get => latestPermission;
-        private set => SetProperty(ref latestPermission, value);
+        private set
+        {
+            if (SetProperty(ref latestPermission, value))
+            {
+                OnPropertyChanged(nameof(KeepPeekOpen));
+            }
+        }
     }
+
+    public bool KeepPeekOpen => LatestPermission is not null;
 
     /// <summary>Removes Done sessions older than 30 min and any session older than 2 h.</summary>
     public void PruneStale()
@@ -322,6 +330,12 @@ public sealed class ClaudeCodeWidgetViewModel : ObservableObject, IWidget, IPeek
         if (alerted)
         {
             AlertUser();
+        }
+        else if (IsAlertingEnabled)
+        {
+            // Even when EventReceived already set NeedsYou (or another request arrived),
+            // make sure the approval peek opens on the notch without chiming twice.
+            PeekRequested?.Invoke(this, EventArgs.Empty);
         }
     }
 

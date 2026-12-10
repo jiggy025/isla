@@ -229,10 +229,12 @@ public static class HoverPolicy
     public static readonly TimeSpan PeekLingerAfterHover = TimeSpan.FromSeconds(1);
 
     /// <summary>
-    /// True when a peek may shrink back now. Not while you're reading it with the
-    /// mouse on it, and not mid-drag (you're moving it).
+    /// True when a peek may shrink back now. Not while an actionable prompt needs
+    /// to stay open, not while you're reading it with the mouse on it, and not
+    /// mid-drag (you're moving it).
     /// </summary>
-    public static bool ShouldEndPeek(bool mouseOver, bool dragging) => !mouseOver && !dragging;
+    public static bool ShouldEndPeek(bool mouseOver, bool dragging, bool keepOpen = false) =>
+        !keepOpen && !mouseOver && !dragging;
 
     /// <summary>
     /// True when switching shape to Floating while tucked away should immediately
