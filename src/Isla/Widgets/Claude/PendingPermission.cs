@@ -32,6 +32,7 @@ public sealed class PendingPermission
         ToolName = evt.ToolName ?? "";
         Summary = evt.Summary ?? "";
         SummaryComplete = evt.SummaryComplete;
+        Description = string.IsNullOrWhiteSpace(evt.Description) ? null : evt.Description;
         Cwd = evt.Cwd;
         this.pipe = pipe;
         this.uiContext = uiContext;
@@ -45,6 +46,9 @@ public sealed class PendingPermission
 
     /// <summary>False when the hook had to truncate the summary, so the user should not trust it as the whole command.</summary>
     public bool SummaryComplete { get; }
+
+    /// <summary>Claude's own plain-language label for the command, if it gave one. Display only.</summary>
+    public string? Description { get; }
     public string Cwd { get; }
 
     /// <summary>Raised once, on the UI context, when this request is no longer waiting for an answer.</summary>

@@ -48,6 +48,23 @@ public sealed class PermissionRelayTests
     }
 
     [Fact]
+    public void Request_frame_carries_claudes_description_capped_at_200_chars()
+    {
+        const string raw = """{"session_id":"s1","hook_event_name":"PermissionRequest","cwd":"D:\\x","tool_name":"PowerShell","tool_input":{"command":"New-Item x","description":"Create an empty test folder"}}""";
+        var frame = Json(HookFraming.BuildPermissionRequestLine(raw, DateTimeOffset.UnixEpoch, "r1")!);
+        Assert.Equal("Create an empty test folder", frame.GetProperty("description").GetString());
+        Assert.Equal("New-Item x", frame.GetProperty("summary").GetString()); // the command still travels whole
+
+        var longRaw = raw.Replace("Create an empty test folder", new string('d', 500));
+        var longFrame = Json(HookFraming.BuildPermissionRequestLine(longRaw, DateTimeOffset.UnixEpoch, "r1")!);
+        Assert.Equal(200, longFrame.GetProperty("description").GetString()!.Length);
+
+        var noDescription = raw.Replace(",\"description\":\"Create an empty test folder\"", "");
+        Assert.False(Json(HookFraming.BuildPermissionRequestLine(noDescription, DateTimeOffset.UnixEpoch, "r1")!)
+            .TryGetProperty("description", out _));
+    }
+
+    [Fact]
     public void Decision_json_allow_and_deny_match_spec_and_unknown_is_null()
     {
         Assert.Equal(

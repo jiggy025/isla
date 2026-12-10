@@ -21,6 +21,9 @@ public static class HookFraming
     /// <summary>Mirrors Isla's <c>ClaudeEventParser.MaxLineBytes</c>: longer lines are dropped.</summary>
     public const int MaxFrameBytes = 64 * 1024;
 
+    /// <summary>Longest description (Claude's own label for a command) sent to Isla.</summary>
+    public const int MaxDescriptionChars = 200;
+
     internal const string SummaryTruncatedNote = "… open Claude to see all";
 
     /// <summary>
@@ -114,9 +117,20 @@ public static class HookFraming
             string summary = ToolSummary.Describe(toolName, toolInput);
             string? message = NormalizeMessage(GetOptionalString(root, "message"));
 
+            // Claude's own plain-language label for the command ("Create an empty test folder"),
+            // shown first on the island. Display text only: capped, and never the approval basis
+            // on its own (the full command still travels in "summary").
+            string? description = toolInput is { ValueKind: JsonValueKind.Object } input
+                ? GetOptionalString(input, "description")?.Trim()
+                : null;
+            if (description is { Length: > MaxDescriptionChars })
+            {
+                description = description[..MaxDescriptionChars];
+            }
+
             string Build(string s, bool complete) => WritePipeLine(
                 DefaultAgent, sessionId, cwd, hookEventName, GetOptionalString(root, "notification_type"),
-                toolName, message, now, requestId, s, complete);
+                toolName, message, now, requestId, s, complete, description);
 
             string line = Build(summary, true);
             if (Encoding.UTF8.GetByteCount(line) < MaxFrameBytes)
@@ -307,7 +321,8 @@ public static class HookFraming
         DateTimeOffset now,
         string? requestId = null,
         string? summary = null,
-        bool summaryComplete = true)
+        bool summaryComplete = true,
+        string? description = null)
     {
         // Utf8JsonWriter with default options writes compact single-line JSON
         // and escapes control characters, keeping one event per pipe line.
@@ -340,6 +355,10 @@ public static class HookFraming
             writer.WriteString("request_id", requestId);
             writer.WriteString("summary", summary ?? "");
             writer.WriteBoolean("summary_complete", summaryComplete);
+            if (!string.IsNullOrEmpty(description))
+            {
+                writer.WriteString("description", description);
+            }
         }
 
         writer.WriteNumber("ts", now.ToUnixTimeMilliseconds());

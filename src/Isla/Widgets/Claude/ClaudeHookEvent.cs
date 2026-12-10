@@ -20,7 +20,8 @@ public sealed record ClaudeHookEvent(
     string Agent = "claude",
     string? RequestId = null,
     string? Summary = null,
-    bool SummaryComplete = false);
+    bool SummaryComplete = false,
+    string? Description = null);
 
 /// <summary>
 /// Parses single-line UTF-8 JSON frames emitted by <c>Isla.Hook</c> into
@@ -92,7 +93,8 @@ public static class ClaudeEventParser
                 RequestId: TryGetNonEmptyString(root, "request_id"),
                 Summary: GetOptionalString(root, "summary"),
                 SummaryComplete: root.TryGetProperty("summary_complete", out JsonElement sc)
-                    && sc.ValueKind == JsonValueKind.True);
+                    && sc.ValueKind == JsonValueKind.True,
+                Description: GetOptionalString(root, "description"));
             return true;
         }
     }

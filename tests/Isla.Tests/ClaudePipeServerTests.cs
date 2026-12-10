@@ -54,6 +54,21 @@ public sealed class ClaudePipeServerTests : IDisposable
     }
 
     [Fact]
+    public void TryParse_reads_the_permission_description_into_the_pending_request()
+    {
+        Assert.True(ClaudeEventParser.TryParse(
+            """{"session_id":"s1","hook_event_name":"PermissionRequest","tool_name":"PowerShell","request_id":"r1","summary":"New-Item x","summary_complete":true,"description":"Create an empty test folder"}""",
+            out var evt));
+        Assert.Equal("Create an empty test folder", evt!.Description);
+        Assert.Equal("Create an empty test folder", new PendingPermission(evt, new MemoryStream(), null).Description);
+
+        Assert.True(ClaudeEventParser.TryParse(
+            """{"session_id":"s1","hook_event_name":"PermissionRequest","request_id":"r1","summary":"x"}""",
+            out var without));
+        Assert.Null(without!.Description);
+    }
+
+    [Fact]
     public void TryParse_reads_agent_field_and_defaults_to_claude_when_absent()
     {
         var okAntigravity = ClaudeEventParser.TryParse(
