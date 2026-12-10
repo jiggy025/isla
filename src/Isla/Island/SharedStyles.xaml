@@ -116,6 +116,52 @@
         </Setter>
     </Style>
 
+    <!-- A small drop-down menu in the island's own look (theme colours, rounded card, soft
+         hover), instead of the stock Windows menu. Used by the Approve ▾ split button.
+         HasDropShadow lets the popup be transparent, so the rounded corners show; the margin
+         leaves room for the shadow. -->
+    <Style x:Key="IslaMenuItem" TargetType="MenuItem">
+        <Setter Property="Foreground" Value="{DynamicResource IslaForeground}" />
+        <Setter Property="FontSize" Value="11.5" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="MenuItem">
+                    <Border x:Name="Bg" Background="Transparent" CornerRadius="7" Padding="12,6,20,6">
+                        <ContentPresenter ContentSource="Header" VerticalAlignment="Center" RecognizesAccessKey="True" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsHighlighted" Value="True">
+                            <Setter TargetName="Bg" Property="Background" Value="{DynamicResource IslaSubtle}" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.4" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+    <Style x:Key="IslaMenu" TargetType="ContextMenu">
+        <Setter Property="HasDropShadow" Value="True" />
+        <Setter Property="ItemContainerStyle" Value="{StaticResource IslaMenuItem}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ContextMenu">
+                    <Border Margin="6,4,6,10" Padding="4" MinWidth="110"
+                            Background="{DynamicResource IslaBackground}"
+                            BorderBrush="{DynamicResource IslaSubtle}" BorderThickness="1"
+                            CornerRadius="11">
+                        <Border.Effect>
+                            <DropShadowEffect BlurRadius="12" ShadowDepth="3" Direction="270" Opacity="0.25" />
+                        </Border.Effect>
+                        <StackPanel IsItemsHost="True" KeyboardNavigation.DirectionalNavigation="Cycle" />
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <!-- Small pill-shaped "pick one" chip (used as a RadioButton). -->
     <Style x:Key="IslaChip" TargetType="RadioButton">
         <Setter Property="Foreground" Value="{DynamicResource IslaForeground}" />

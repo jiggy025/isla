@@ -57,7 +57,7 @@
                             ToolTip="More"
                             Click="OnApproveMenuClick">
                         <Button.ContextMenu>
-                            <ContextMenu Placement="Bottom">
+                            <ContextMenu Placement="Bottom" Style="{StaticResource IslaMenu}">
                                 <MenuItem Header="Approve" Command="{Binding ApproveCommand}" />
                                 <MenuItem Header="Review" Click="OnReviewClick" />
                             </ContextMenu>
