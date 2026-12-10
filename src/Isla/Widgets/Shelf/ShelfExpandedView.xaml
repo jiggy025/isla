@@ -128,7 +128,7 @@
                                   PreviewMouseMove="OnTileMouseMove"
                                   PreviewMouseLeftButtonUp="OnTileMouseUp">
                                 <Grid.ContextMenu>
-                                    <ContextMenu>
+                                    <ContextMenu Style="{StaticResource IslaMenu}">
                                         <MenuItem Header="Open"
                                                   Command="{Binding PlacementTarget.Tag.OpenCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
                                                   CommandParameter="{Binding}" />

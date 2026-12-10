@@ -46,7 +46,7 @@
                                 Template="{StaticResource TileTemplate}"
                                 Width="76" Height="70" Margin="2" Cursor="Hand">
                             <Button.ContextMenu>
-                                <ContextMenu>
+                                <ContextMenu Style="{StaticResource IslaMenu}">
                                     <MenuItem Header="Remove"
                                               Command="{Binding PlacementTarget.Tag.RemoveCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
                                               CommandParameter="{Binding}" />
@@ -85,7 +85,7 @@
                                 Template="{StaticResource TileTemplate}"
                                 Width="76" Height="70" Margin="2" Cursor="Hand">
                             <Button.ContextMenu>
-                                <ContextMenu>
+                                <ContextMenu Style="{StaticResource IslaMenu}">
                                     <MenuItem Header="Add app or file…" Click="OnAddFileClick" />
                                     <MenuItem Header="Add folder…" Click="OnAddFolderClick" />
                                 </ContextMenu>
