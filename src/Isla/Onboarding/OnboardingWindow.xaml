@@ -22,6 +22,8 @@
         <SolidColorBrush x:Key="IslaForeground" Color="#FFFFFFFF" />
         <SolidColorBrush x:Key="IslaSubtle" Color="#20FFFFFF" />
         <SolidColorBrush x:Key="IslaTrack" Color="#44FFFFFF" />
+        <!-- The welcome screen is always dark: the shared toggle's "on" knob uses this. -->
+        <SolidColorBrush x:Key="IslaSurfaceBackground" Color="#FF141414" />
 
         <Style x:Key="SectionLabel" TargetType="TextBlock">
             <Setter Property="FontSize" Value="10.5" />
@@ -83,30 +85,6 @@
                     <Setter Property="Background" Value="#FF242424" />
                 </DataTrigger>
             </Style.Triggers>
-        </Style>
-
-        <Style x:Key="WelcomeToggle" TargetType="CheckBox">
-            <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="VerticalAlignment" Value="Center" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="CheckBox">
-                        <Border x:Name="Track" Width="40" Height="22" CornerRadius="11"
-                                Background="#FF2B2B2B" BorderBrush="#26FFFFFF" BorderThickness="1">
-                            <Ellipse x:Name="Knob" Width="16" Height="16" Margin="2,0"
-                                     Fill="#CCFFFFFF" HorizontalAlignment="Left" VerticalAlignment="Center" />
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="Track" Property="Background" Value="#FFFFFFFF" />
-                                <Setter TargetName="Track" Property="BorderBrush" Value="#FFFFFFFF" />
-                                <Setter TargetName="Knob" Property="Fill" Value="#FF141414" />
-                                <Setter TargetName="Knob" Property="HorizontalAlignment" Value="Right" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
         </Style>
 
         <Style x:Key="PrimaryCta" TargetType="Button">
@@ -176,7 +154,7 @@
                     <Button DockPanel.Dock="Right" Style="{StaticResource PrimaryCta}"
                             Content="Get Started" Command="{Binding FinishCommand}" />
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <CheckBox Style="{StaticResource WelcomeToggle}"
+                        <CheckBox Style="{StaticResource IslaToggle}"
                                   IsChecked="{Binding StartWithWindows}" Margin="0,0,10,0" />
                         <TextBlock Text="Start with Windows" FontSize="12" Foreground="#CCFFFFFF"
                                    VerticalAlignment="Center" />
