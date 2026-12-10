@@ -124,3 +124,15 @@ wait (or Isla only offers buttons for Desktop sessions). Desktop is documented a
 ## Left to the builder
 Wire format of the request/reply lines, class names, where the pending-request state lives, test
 names. Exact wording of "Denied from Isla" may stay as is.
+
+## Change (2026-12-10, decided by Jiggy): description first, Approve as a split button
+- The peek shows Claude's own plain-language `description` of the command (from `tool_input.description`,
+  e.g. "Create an empty test folder") instead of the raw command. No description (e.g. file edits) →
+  the existing summary (file path / command) as before.
+- Hovering the description shows the full command (tooltip).
+- Buttons: `Deny` and a split `Approve ▾`: the main part approves; ▾ opens a menu with `Approve` and
+  `Review`. Review expands the island on General's list, where the row shows the description and the
+  full command underneath.
+- Risk accepted by Jiggy: the default click approves on Claude's description rather than the literal
+  command (a confused or prompt-injected Claude could describe a command misleadingly). Mitigations kept:
+  the command is one hover / one Review away; Approve stays hidden when the command arrived cut off.
