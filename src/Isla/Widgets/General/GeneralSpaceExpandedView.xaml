@@ -121,7 +121,7 @@
                                     Margin="2.5"
                                     Padding="4,5">
                                 <Button.ContextMenu>
-                                    <ContextMenu>
+                                    <ContextMenu Style="{StaticResource IslaMenu}">
                                         <MenuItem Header="{Binding PlacementTarget.DataContext.ToggleHooksMenuText, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
                                                   Visibility="{Binding PlacementTarget.DataContext.SupportsLiveHooks, RelativeSource={RelativeSource AncestorType=ContextMenu}, Converter={StaticResource BoolToVis}}"
                                                   Command="{Binding PlacementTarget.Tag.ToggleHooksCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
