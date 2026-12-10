@@ -67,6 +67,16 @@ public class ClaudePermissionTests
         }
     }
 
+    [Fact]
+    public void Peek_title_leads_with_the_ai_and_project_and_keeps_the_full_command()
+    {
+        var request = new PermissionRequestViewModel(
+            new Request("r1", "s1", tool: "PowerShell", summary: "New-Item -ItemType Directory -Path \"D:\\a\\b\"").Pending);
+
+        Assert.Equal("Claude needs you · isla", request.PeekTitle); // cwd D:\work\isla
+        Assert.Equal("New-Item -ItemType Directory -Path \"D:\\a\\b\"", request.Summary); // shown whole, no tool name
+    }
+
     private readonly FakeClock clock = new(new DateTimeOffset(2026, 12, 9, 9, 0, 0, TimeSpan.FromHours(8)));
     private readonly FakeSound sound = new();
     private readonly FakeSource source = new();

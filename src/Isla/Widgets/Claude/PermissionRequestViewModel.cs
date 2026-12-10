@@ -43,6 +43,13 @@ public sealed class PermissionRequestViewModel
 
     public string Cwd => pending.Cwd;
 
+    /// <summary>
+    /// The peek's headline: who is asking and in which project ("Claude needs you · Isla").
+    /// The tool name stays out of it; the command itself is shown whole on the line below.
+    /// Only Claude sends approvable requests (Antigravity keeps "needs you" only).
+    /// </summary>
+    public string PeekTitle => $"Claude needs you · {ClaudeCodeWidgetViewModel.ProjectNameFrom(Cwd, pending.SessionId)}";
+
     internal bool IsFinished => finished;
 
     /// <summary>
