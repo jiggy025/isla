@@ -90,6 +90,30 @@ try {
     if (-not (Test-Path (Join-Path $publishDir "Isla.exe"))) { throw "Published Isla.exe missing." }
     if (-not (Test-Path (Join-Path $publishDir "Isla.Hook.exe"))) { throw "Published Isla.Hook.exe missing." }
 
+    # Package identity for the Inbox: a small signed "sparse" package shipped next to Isla.exe.
+    # The installer hooks register it for the install folder (see SparsePackageSetup.cs).
+    # Needs the Windows SDK and the CN=Isla code-signing cert; without them (e.g. CI) the
+    # release still builds, just without notifications.
+    Write-Host "==> Building package identity (Isla.Identity.msix)..." -ForegroundColor Cyan
+    $identityMsix = Join-Path $publishDir "Isla.Identity.msix"
+    $signTool = Get-ChildItem -Path "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" -ErrorAction SilentlyContinue |
+        Sort-Object { $v = [version]::new(0, 0); [void][version]::TryParse($_.Directory.Parent.Name, [ref]$v); $v } -Descending |
+        Select-Object -First 1
+    $identityCert = Get-ChildItem -Path "Cert:\CurrentUser\My" |
+        Where-Object {
+            $_.HasPrivateKey -and $_.Subject -eq "CN=Isla" -and $_.NotAfter -gt (Get-Date) -and
+            ($_.EnhancedKeyUsageList | Where-Object { $_.ObjectId -eq "1.3.6.1.5.5.7.3.3" })
+        } |
+        Sort-Object NotAfter -Descending | Select-Object -First 1
+    if (-not $signTool -or -not $identityCert) {
+        Write-Warning "Skipping Isla.Identity.msix (needs signtool.exe and the CN=Isla certificate). The Inbox will stay off in this build."
+    } else {
+        & (Join-Path $repoRoot "src\Isla.Package\Register-SparsePackage.ps1") -BuildOnly -OutputMsix $identityMsix | Out-Null
+        & $signTool.FullName sign /fd SHA256 /sha1 $identityCert.Thumbprint $identityMsix | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw "Signing Isla.Identity.msix failed." }
+        Write-Host "    signed with $($identityCert.Thumbprint)"
+    }
+
     if (-not [string]::IsNullOrWhiteSpace($ModulesDir)) {
         if (-not (Test-Path $ModulesDir)) {
             throw "ModulesDir '$ModulesDir' does not exist."
