@@ -45,10 +45,15 @@ public static class PermissionRelay
         }
     }
 
-    public static void Run(string rawJson, string pipeName, TextWriter stdout)
+    /// <returns>
+    /// False only when Isla could not be reached at all (no pipe within the connect timeout),
+    /// so the caller can fall back to the one-way send and the session still shows "needs you".
+    /// True once connected, even to an untrusted server: never send anything to that pipe.
+    /// </returns>
+    public static bool Run(string rawJson, string pipeName, TextWriter stdout)
         => Run(rawJson, pipeName, stdout, IsTrustedServer, ReplyTimeoutMs);
 
-    internal static void Run(
+    internal static bool Run(
         string rawJson,
         string pipeName,
         TextWriter stdout,
@@ -61,17 +66,24 @@ public static class PermissionRelay
             string? line = HookFraming.BuildPermissionRequestLine(rawJson, DateTimeOffset.UtcNow, requestId);
             if (line is null)
             {
-                return;
+                return false;
             }
 
             using var client = new NamedPipeClientStream(
                 ".", pipeName, PipeDirection.InOut, PipeOptions.CurrentUserOnly | PipeOptions.Asynchronous);
-            client.Connect(ConnectTimeoutMs);
+            try
+            {
+                client.Connect(ConnectTimeoutMs);
+            }
+            catch (Exception ex) when (ex is TimeoutException or IOException)
+            {
+                return false; // Isla not listening (not running, or busy for 150 ms)
+            }
 
             // Never send the request (or believe a reply) unless the server is the real Isla.
             if (!isTrustedServer(client))
             {
-                return;
+                return true;
             }
 
             byte[] payload = Encoding.UTF8.GetBytes(line + "\n");
@@ -85,10 +97,13 @@ public static class PermissionRelay
                 stdout.WriteLine(json);
                 stdout.Flush();
             }
+
+            return true;
         }
         catch
         {
             // Fail open: any error means "no decision" and Claude shows its normal prompt.
+            return true;
         }
     }
 
@@ -98,10 +113,31 @@ public static class PermissionRelay
         using var cts = new CancellationTokenSource(timeoutMs);
         try
         {
-            using var reader = new StreamReader(stream, new UTF8Encoding(false), false, 1024, leaveOpen: true);
-            return reader.ReadLineAsync(cts.Token).AsTask().GetAwaiter().GetResult() is { Length: <= MaxReplyChars } line
-                ? line
-                : null;
+            // Read byte by byte up to the newline, and stop as soon as the reply is longer than
+            // any real answer: a broken or hostile server can't make the hook buffer an endless line.
+            // (Isla's reply is ASCII JSON under 200 bytes, so bytes == chars here.)
+            var bytes = new List<byte>(256);
+            var one = new byte[1];
+            while (true)
+            {
+                int read = stream.ReadAsync(one, cts.Token).AsTask().GetAwaiter().GetResult();
+                if (read == 0)
+                {
+                    return null; // closed before a full line
+                }
+
+                if (one[0] == (byte)'\n')
+                {
+                    return Encoding.UTF8.GetString(bytes.ToArray()).TrimEnd('\r');
+                }
+
+                if (bytes.Count >= MaxReplyChars)
+                {
+                    return null;
+                }
+
+                bytes.Add(one[0]);
+            }
         }
         catch (OperationCanceledException)
         {

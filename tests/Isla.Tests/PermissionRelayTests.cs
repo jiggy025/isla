@@ -205,6 +205,93 @@ public sealed class PermissionRelayTests
     }
 
     [Fact]
+    public async Task Relay_reports_whether_it_reached_isla_so_the_hook_can_fall_back()
+    {
+        // No server at all: not reached, so the hook falls back to the one-way "needs you" send.
+        Assert.False(PermissionRelay.Run(
+            RawPermissionRequest(), $"isla-relay-missing-{Guid.NewGuid():N}", new StringWriter(), _ => true, 5000));
+
+        // Reached and answered.
+        string pipe = $"isla-relay-{Guid.NewGuid():N}";
+        var server = StartServer(pipe, req => $$"""{"request_id":"{{IdOf(req)}}","decision":"allow"}""");
+        Assert.True(PermissionRelay.Run(RawPermissionRequest(), pipe, new StringWriter(), _ => true, 5000));
+        await server;
+
+        // Connected but not the real Isla: counts as reached (never send to an untrusted pipe).
+        string fake = $"isla-relay-{Guid.NewGuid():N}";
+        var fakeServer = StartServer(fake, _ => null);
+        Assert.True(PermissionRelay.Run(RawPermissionRequest(), fake, new StringWriter(), _ => false, 5000));
+        await fakeServer;
+    }
+
+    [Fact]
+    public async Task Relay_gives_up_on_an_endless_reply_without_waiting_for_the_timeout()
+    {
+        string pipe = $"isla-relay-{Guid.NewGuid():N}";
+        var server = new NamedPipeServerStream(pipe, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+        var serverTask = Task.Run(async () =>
+        {
+            using (server)
+            {
+                await server.WaitForConnectionAsync();
+                using var reader = new StreamReader(server, new UTF8Encoding(false), false, 1024, leaveOpen: true);
+                await reader.ReadLineAsync();
+                // 10 KB with no newline, then keep the pipe open. The relay hangs up after 4 KB,
+                // so the write may hit a closed pipe: that's the behaviour under test.
+                try
+                {
+                    await server.WriteAsync(Encoding.UTF8.GetBytes(new string('a', 10_000)));
+                    await server.FlushAsync();
+                    await Task.Delay(3000);
+                }
+                catch (IOException)
+                {
+                }
+            }
+        });
+
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        string output = RunRelay(pipe, replyTimeoutMs: 5000);
+        clock.Stop();
+
+        Assert.Equal("", output);
+        Assert.True(clock.ElapsedMilliseconds < 2000, $"waited {clock.ElapsedMilliseconds} ms");
+        await serverTask;
+    }
+
+    [Fact]
+    public void Describe_notebook_edit_returns_the_notebook_path()
+    {
+        var input = Json("""{"notebook_path":"D:\\n.ipynb","new_source":"x"}""");
+        Assert.Equal(@"D:\n.ipynb", ToolSummary.Describe("NotebookEdit", input));
+    }
+
+    [Theory]
+    [InlineData("\"")]      // escapes to \" (2 bytes each)
+    [InlineData("\u0001")]  // control char escapes to \u0001 (6 bytes each)
+    [InlineData("漢")]      // 3 UTF-8 bytes, escaped as \uXXXX by the default encoder
+    [InlineData("😀")]      // surrogate pair: must never be cut in half
+    public void Oversized_summary_shrinks_to_a_valid_frame_with_escape_heavy_text(string unit)
+    {
+        string command = string.Concat(Enumerable.Repeat(unit, 70_000));
+        string raw = JsonSerializer.Serialize(new
+        {
+            session_id = "s1", hook_event_name = "PermissionRequest", cwd = @"D:\x",
+            tool_name = "Bash", tool_input = new { command }
+        });
+
+        string line = HookFraming.BuildPermissionRequestLine(raw, DateTimeOffset.UnixEpoch, "r1")!;
+
+        Assert.True(Encoding.UTF8.GetByteCount(line) < HookFraming.MaxFrameBytes);
+        var frame = Json(line);
+        Assert.False(frame.GetProperty("summary_complete").GetBoolean());
+        string summary = frame.GetProperty("summary").GetString()!;
+        Assert.False(summary.Length > 0 && char.IsHighSurrogate(summary[^1]));
+        Assert.DoesNotContain('\uFFFD', summary); // no broken character
+        Assert.StartsWith(unit, summary);          // kept a real chunk, not just the note
+    }
+
+    [Fact]
     public async Task Relay_prints_nothing_when_request_id_does_not_match()
     {
         string pipe = $"isla-relay-{Guid.NewGuid():N}";

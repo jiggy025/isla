@@ -554,9 +554,11 @@ public static class Program
 
             // Desktop-session permission requests wait for the user's answer from Isla;
             // everything else keeps the fire-and-forget send below.
-            if (PermissionRelay.ShouldRelay(agent, rawJson, getEnvironmentVariable ?? Environment.GetEnvironmentVariable))
+            // If Isla can't be reached for the two-way relay, fall through to the one-way send
+            // so the session still shows "needs you".
+            if (PermissionRelay.ShouldRelay(agent, rawJson, getEnvironmentVariable ?? Environment.GetEnvironmentVariable)
+                && PermissionRelay.Run(rawJson, pipeName, stdout ?? Console.Out))
             {
-                PermissionRelay.Run(rawJson, pipeName, stdout ?? Console.Out);
                 return 0;
             }
 

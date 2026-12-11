@@ -20,7 +20,8 @@ public static class ToolSummary
         string? primaryKey = name switch
         {
             "Bash" or "PowerShell" => "command",
-            "Edit" or "Write" or "Read" or "NotebookEdit" => "file_path",
+            "Edit" or "Write" or "Read" => "file_path",
+            "NotebookEdit" => "notebook_path",
             _ => null
         };
 
