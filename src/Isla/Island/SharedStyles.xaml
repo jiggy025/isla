@@ -178,9 +178,11 @@
 
     <!-- Pill toggle switch in the island's soft style (Settings and the welcome screen): theme fill (no hard outline), a knob
          with a faint shadow that slides across instead of jumping.
-         The knob always sits at the left; a TranslateTransform moves it. Track 38 wide minus
-         3 padding each side leaves 32; minus the 16 knob = 16 px of travel. The IsChecked
-         trigger's EnterActions slide it right, its ExitActions slide it back. -->
+         Position and motion are separate: the IsChecked trigger puts the knob on the right
+         instantly, so a window opening with switches already on draws them in place. The
+         slide comes from EventTriggers on Checked/Unchecked, which only fire when the value
+         changes (a click): the knob starts 16 px back where it came from (track 38 - 2x3 padding
+         - 16 knob = 16) and eases to 0 via a TranslateTransform. -->
     <Style x:Key="IslaToggle" TargetType="CheckBox">
         <Setter Property="Cursor" Value="Hand" />
         <Setter Property="VerticalAlignment" Value="Center" />
@@ -208,31 +210,32 @@
                             <Setter TargetName="Track" Property="Background" Value="{DynamicResource IslaForeground}" />
                             <Setter TargetName="Knob" Property="Fill" Value="{DynamicResource IslaSurfaceBackground}" />
                             <Setter TargetName="Knob" Property="Opacity" Value="1" />
-                            <Trigger.EnterActions>
-                                <BeginStoryboard>
-                                    <Storyboard>
-                                        <DoubleAnimation Storyboard.TargetName="KnobShift" Storyboard.TargetProperty="X"
-                                                         To="16" Duration="0:0:0.15">
-                                            <DoubleAnimation.EasingFunction>
-                                                <CubicEase EasingMode="EaseOut" />
-                                            </DoubleAnimation.EasingFunction>
-                                        </DoubleAnimation>
-                                    </Storyboard>
-                                </BeginStoryboard>
-                            </Trigger.EnterActions>
-                            <Trigger.ExitActions>
-                                <BeginStoryboard>
-                                    <Storyboard>
-                                        <DoubleAnimation Storyboard.TargetName="KnobShift" Storyboard.TargetProperty="X"
-                                                         To="0" Duration="0:0:0.15">
-                                            <DoubleAnimation.EasingFunction>
-                                                <CubicEase EasingMode="EaseOut" />
-                                            </DoubleAnimation.EasingFunction>
-                                        </DoubleAnimation>
-                                    </Storyboard>
-                                </BeginStoryboard>
-                            </Trigger.ExitActions>
+                            <Setter TargetName="Knob" Property="HorizontalAlignment" Value="Right" />
                         </Trigger>
+                        <EventTrigger RoutedEvent="ToggleButton.Checked">
+                            <BeginStoryboard>
+                                <Storyboard>
+                                    <DoubleAnimation Storyboard.TargetName="KnobShift" Storyboard.TargetProperty="X"
+                                                     From="-16" To="0" Duration="0:0:0.15">
+                                        <DoubleAnimation.EasingFunction>
+                                            <CubicEase EasingMode="EaseOut" />
+                                        </DoubleAnimation.EasingFunction>
+                                    </DoubleAnimation>
+                                </Storyboard>
+                            </BeginStoryboard>
+                        </EventTrigger>
+                        <EventTrigger RoutedEvent="ToggleButton.Unchecked">
+                            <BeginStoryboard>
+                                <Storyboard>
+                                    <DoubleAnimation Storyboard.TargetName="KnobShift" Storyboard.TargetProperty="X"
+                                                     From="16" To="0" Duration="0:0:0.15">
+                                        <DoubleAnimation.EasingFunction>
+                                            <CubicEase EasingMode="EaseOut" />
+                                        </DoubleAnimation.EasingFunction>
+                                    </DoubleAnimation>
+                                </Storyboard>
+                            </BeginStoryboard>
+                        </EventTrigger>
                         <MultiTrigger>
                             <MultiTrigger.Conditions>
                                 <Condition Property="IsChecked" Value="True" />
