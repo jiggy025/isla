@@ -320,6 +320,21 @@ public partial class App : Application
         SystemEvents.TimeChanged += OnTimeChanged;
         SystemEvents.PowerModeChanged += OnPowerModeChanged;
 
+        // Self-repair: if this install has no package identity and nothing is registered,
+        // register it in the background. Identity only applies to later launches, so the
+        // Inbox turns on the next time Isla starts.
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                SparsePackageSetup.Repair(PackageIdentity.HasIdentity, AppContext.BaseDirectory, new WindowsPackageRegistry());
+            }
+            catch (Exception ex)
+            {
+                errorLog.Append(ex);
+            }
+        });
+
         // Request notification access after the island and pipe server are live so
         // Windows' modal permission prompt never blocks startup.
         await notificationSource.RequestAccessAsync();
