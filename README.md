@@ -10,6 +10,10 @@ Drag files into your notch to stash them, watch live album-art music visualizers
 [![Platform: Windows 10/11](https://img.shields.io/badge/Platform-Windows%2010%20%7C%2011-0078D6?style=flat-square)](https://github.com/jiggy025/isla/releases/latest)
 [![.NET 10](https://img.shields.io/badge/.NET-10%20Native%20WPF-512BD4?style=flat-square)](https://github.com/jiggy025/isla)
 
+[![Isla: live music bars, then approving Claude right from the island](docs/demo.gif)](docs/isla-launch.mp4)
+
+*[Watch the 42-second launch film](docs/isla-launch.mp4)*
+
 ### [Download Isla for Windows (`Isla-win-Setup.exe`)](https://github.com/jiggy025/isla/releases/latest)
 *No admin prompt · No separate .NET install · Automatic background updates · 100% Open Source*
 
